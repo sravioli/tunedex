@@ -1,9 +1,9 @@
-"""Self-check for organize_music.py: run `python3 test_organize_music.py`."""
+"""Self-check for tunedex.py: run `python3 test_tunedex.py`."""
 
 import sys
 from pathlib import Path
 
-import organize_music as om
+import tunedex as om
 
 
 def test_qrc_keeps_chorus_that_repeats_title():
@@ -128,6 +128,34 @@ def test_incomplete_albums():
             *[f"46\t2\tMuse - Showbiz\t/l/{n}.flac" for n in (1, 2)],
             "47\t\tNo Total\t/l/x.flac"]
     assert om.incomplete_albums(rows) == ["Muse - Origin of Symmetry: 1 of 11 tracks"]
+
+
+def test_strip_edition():
+    try:
+        from beetsplug.title_retry import strip_edition
+    except ImportError:
+        print("skip test_strip_edition: run with the beets python")
+        return
+    assert strip_edition("Nevermind (Remastered 2021)") == "Nevermind"
+    assert strip_edition("S.C.I.E.N.C.E. [Explicit] (Deluxe Edition)") == "S.C.I.E.N.C.E."
+    assert strip_edition("Origin of Symmetry (XX Anniversary RemiXX)") == "Origin of Symmetry"
+    assert strip_edition("Steal This Album!") == "Steal This Album!"
+    assert strip_edition("(Remastered)") == ""
+
+
+def test_diff_libraries():
+    hi, cd = (1, 24, 96000, 0), (1, 16, 44100, 0)
+    a = {("muse", "showbiz"): {"name": "Muse - Showbiz", "tracks": {"sunburn": "Sunburn", "fillip": "Fillip"}, "quality": cd},
+         ("muse", "absolution"): {"name": "Muse - Absolution", "tracks": {"apocalypse": "Apocalypse"}, "quality": cd}}
+    b = {("muse", "showbiz"): {"name": "Muse - Showbiz (Remastered)", "tracks": {"sunburn": "Sunburn"}, "quality": hi},
+         ("tool", "lateralus"): {"name": "Tool - Lateralus", "tracks": {"parabola": "Parabola"}, "quality": (0, 0, 0, 320_000)}}
+    assert om.diff_libraries(a, b, "A", "B") == [
+        "\nOnly in A (1):", "  Muse - Absolution (1 tracks, 16-bit/44.1 kHz)",
+        "\nOnly in B (1):", "  Tool - Lateralus (1 tracks, lossy 320 kbps)",
+        "\nIn both, but tracks differ (1):", "  Muse - Showbiz: missing in B: Fillip",
+        "\nBetter quality in B (1):", "  Muse - Showbiz: 16-bit/44.1 kHz vs 24-bit/96 kHz",
+        "\n2 album(s) in A, 2 in B, 1 in both.",
+    ]
 
 
 if __name__ == "__main__":

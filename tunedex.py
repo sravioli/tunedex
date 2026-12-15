@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import an artist/album music tree into a clean beets-managed library.
+"""tunedex: import an artist/album music tree into a clean beets-managed library.
 
 Expected input layout:
     source/
@@ -88,7 +88,8 @@ def make_config(
     yaml_force = "yes" if force else "no"
     # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
     # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
-    plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "inline", "zero"]
+    # title_retry: a very bad match is searched again without "(Remastered 2021)" etc.
+    plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
     # Without --force, a duplicate album replaces only the tracks it has in better
     # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
     if not force and not preview:
@@ -124,6 +125,10 @@ fetchart:
   minwidth: 1000
   maxwidth: 3000
   enforce_ratio: 1%
+  # A FLAC picture block holds at most 16 MB: a large PNG scan can't be embedded.
+  # JPEG and a size cap (resized with ImageMagick) keep every cover embeddable.
+  cover_format: JPEG
+  max_filesize: 8000000
 # Replace the bundled low-res embedded cover; kept as-is if nothing better was found.
 embedart:
   auto: yes
@@ -231,7 +236,7 @@ asciify_paths: no
 
 def organizer_data_dir() -> Path:
     data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    database_dir = data_home / "music-organizer"
+    database_dir = data_home / "tunedex"
     database_dir.mkdir(parents=True, exist_ok=True)
     return database_dir
 
@@ -269,7 +274,7 @@ def preview_albums(
     Nothing is copied or written: the import leaves files where they are and
     `beet move --pretend` only reports where they would go.
     """
-    with tempfile.TemporaryDirectory(prefix="music-organizer-preview-") as temp_name:
+    with tempfile.TemporaryDirectory(prefix="tunedex-preview-") as temp_name:
         temp_root = Path(temp_name)
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
@@ -290,7 +295,7 @@ def preview_albums(
 
 # Extra synchronized-lyrics providers. These are deliberately best-effort:
 # unofficial endpoints can change or rate-limit clients without notice.
-LYRICS_USER_AGENT = "MusicOrganizer/0.3"
+LYRICS_USER_AGENT = "tunedex/0.3"
 LYRICSPLUS_HOSTS = (
     "https://lyricsplus.binimum.org",
     "https://lyricsplus.atomix.one",
@@ -627,7 +632,7 @@ def fetch_lyricsplus(title: str, artist: str, album: str, duration: float, isrc:
     if isrc:
         query["isrc"] = isrc
     params = urllib.parse.urlencode({k: v for k, v in query.items() if v})
-    headers = {"X-Client-Package": "MusicOrganizer/0.3"}
+    headers = {"X-Client-Package": "tunedex/0.3"}
     for host in LYRICSPLUS_HOSTS:
         response = http_get(f"{host}/v1/ttml/get?{params}", headers=headers, timeout=7)
         if response:
@@ -911,7 +916,7 @@ def run_extra_lyrics_worker(beet: str, track_paths: list[Path], jobs: int, force
     if not python:
         print("Could not locate Python inside the uv beets environment; skipping extra lyrics providers.", file=sys.stderr)
         return 2
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".txt", prefix="music-organizer-tracks-", delete=False) as manifest:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".txt", prefix="tunedex-tracks-", delete=False) as manifest:
         manifest_path = Path(manifest.name)
         for path in track_paths:
             manifest.write(str(path.resolve()) + "\n")
@@ -1219,6 +1224,107 @@ def import_log_summary(log_text: str, source: Path) -> list[str]:
     return lines
 
 
+CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "tunedex" / "config.toml"
+
+
+# Marks a LIBRARY option given without a folder. Not a str: argparse would turn "" into Path(".").
+USE_CONFIGURED_LIBRARY = object()
+
+
+def configured_library() -> Path | None:
+    """The `library = "..."` folder from CONFIG_PATH, if set."""
+    if not CONFIG_PATH.exists():
+        return None
+    import tomllib
+    with CONFIG_PATH.open("rb") as config_file:
+        library = tomllib.load(config_file).get("library")
+    if library is not None and not isinstance(library, str):
+        raise ValueError(f"`library` in {CONFIG_PATH} must be a string path")
+    return Path(library).expanduser() if library else None
+
+
+LOSSLESS_EXTENSIONS = {".flac", ".wav", ".aif", ".aiff", ".ape", ".wv"}
+
+
+def track_quality(path: Path, info) -> tuple[int, int, int, int]:
+    """Same ranking as beetsplug/quality_upgrade.py: lossless, bit depth, sample rate; bitrate only if lossy."""
+    if path.suffix.lower() in LOSSLESS_EXTENSIONS or str(getattr(info, "codec", "")).startswith("alac"):
+        return (1, getattr(info, "bits_per_sample", 0) or 0, getattr(info, "sample_rate", 0) or 0, 0)
+    return (0, 0, 0, getattr(info, "bitrate", 0) or 0)
+
+
+def describe_quality(quality: tuple[int, int, int, int]) -> str:
+    lossless, bits, rate, bitrate = quality
+    return f"{bits}-bit/{rate / 1000:g} kHz" if lossless else f"lossy {bitrate // 1000} kbps"
+
+
+def diff_libraries(a: dict, b: dict, a_name: str, b_name: str) -> list[str]:
+    """Compare two library indexes: {album key: {"name", "tracks": {key: title}, "quality"}}."""
+    def album_line(album: dict) -> str:
+        return f"  {album['name']} ({len(album['tracks'])} tracks, {describe_quality(album['quality'])})"
+
+    sections: list[tuple[str, list[str]]] = [
+        (f"Only in {a_name}", [album_line(a[k]) for k in sorted(a.keys() - b.keys())]),
+        (f"Only in {b_name}", [album_line(b[k]) for k in sorted(b.keys() - a.keys())]),
+    ]
+    differ, better_a, better_b = [], [], []
+    for key in sorted(a.keys() & b.keys()):
+        album_a, album_b = a[key], b[key]
+        missing = []
+        for side, own, other in ((a_name, album_a, album_b), (b_name, album_b, album_a)):
+            titles = [other["tracks"][t] for t in sorted(other["tracks"].keys() - own["tracks"].keys())]
+            if titles:
+                missing.append(f"missing in {side}: {', '.join(titles)}")
+        if missing:
+            differ.append(f"  {album_a['name']}: {'; '.join(missing)}")
+        qualities = f"{describe_quality(album_a['quality'])} vs {describe_quality(album_b['quality'])}"
+        if album_a["quality"] > album_b["quality"]:
+            better_a.append(f"  {album_a['name']}: {qualities}")
+        elif album_b["quality"] > album_a["quality"]:
+            better_b.append(f"  {album_a['name']}: {qualities}")
+    sections += [("In both, but tracks differ", differ),
+                 (f"Better quality in {a_name}", better_a), (f"Better quality in {b_name}", better_b)]
+    lines = []
+    for title, entries in sections:
+        if entries:
+            lines += [f"\n{title} ({len(entries)}):", *entries]
+    lines.append(f"\n{len(a)} album(s) in {a_name}, {len(b)} in {b_name}, {len(a.keys() & b.keys())} in both.")
+    return lines
+
+
+def library_index(root: Path) -> dict:
+    """Index a folder by its tags, so it needs no beets database. Runs under the beets python."""
+    from mutagen import File as MutagenFile
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from beetsplug.title_retry import strip_edition
+
+    index: dict = {}
+    for path in sorted(audio_files(root)):
+        try:
+            audio = MutagenFile(path, easy=True)
+        except Exception:
+            audio = None
+        if audio is None:
+            print(f"Unreadable, skipped: {path}", file=sys.stderr)
+            continue
+        tags = audio.tags or {}
+        artist = get_easy_tag(tags, "albumartist", "artist") or path.parent.parent.name
+        album = get_easy_tag(tags, "album") or path.parent.name
+        title = get_easy_tag(tags, "title") or path.stem
+        # Edition suffixes differ between sources ("(Remastered 2021)"), so names match without them.
+        key = (norm_match(artist), norm_match(strip_edition(album) or album))
+        entry = index.setdefault(key, {"name": f"{artist} - {album}", "tracks": {}, "quality": (0, 0, 0, 0)})
+        entry["tracks"][norm_match(strip_edition(title) or title)] = title
+        entry["quality"] = max(entry["quality"], track_quality(path, audio.info))
+    return index
+
+
+def diff_worker(a: Path, b: Path) -> int:
+    print(f"Reading tags in {a} and {b}...", flush=True)
+    print("\n".join(diff_libraries(library_index(a), library_index(b), str(a), str(b))))
+    return 0
+
+
 def run_check(beet: str, data_dir: Path, library: Path, tracks: list[Path] | None = None) -> int:
     """Check `tracks` (default: the whole library, plus the beets DB) and print fixes."""
     python = beets_python_interpreter(beet)
@@ -1255,14 +1361,19 @@ def main() -> int:
             print(f"Cannot read lyrics-worker manifest: {exc}", file=sys.stderr)
             return 2
         return lyrics_worker(paths, int(sys.argv[3]), sys.argv[4] == "1")
+    if len(sys.argv) == 4 and sys.argv[1] == "--diff-worker":
+        return diff_worker(Path(sys.argv[2]), Path(sys.argv[3]))
     if len(sys.argv) >= 3 and sys.argv[1] == "--check-worker":
         return check_worker(Path(sys.argv[2]), [Path(arg) for arg in sys.argv[3:]])
 
     parser = argparse.ArgumentParser(
-        description="Normalize and tag a source/artist/album music tree with beets."
+        description="Normalize and tag a source/artist/album music tree with beets.",
+        epilog=f"Set a default library in {CONFIG_PATH}: library = \"~/Music/flac\". "
+               "It is then used when DESTINATION or LIBRARY is left out.",
     )
     parser.add_argument("source", type=Path, nargs="?", help="Root containing artist folders")
-    parser.add_argument("destination", type=Path, nargs="?", help="New organized music library")
+    parser.add_argument("destination", type=Path, nargs="?",
+                        help="Organized music library (default: `library` from the config file)")
     parser.add_argument(
         "--dry-run", action="store_true",
         help="Resolve MusicBrainz matches and show exact output paths without changing source/destination",
@@ -1290,20 +1401,25 @@ def main() -> int:
         help="Do not fetch lyrics at all (faster imports)",
     )
     parser.add_argument(
-        "--lyrics-only", type=Path, metavar="LIBRARY",
+        "--lyrics-only", type=Path, nargs="?", const=USE_CONFIGURED_LIBRARY, metavar="LIBRARY",
         help="Only run the word-synced lyrics pass over every track in an organized LIBRARY "
              "(retry after a failed or interrupted pass); no import is done",
     )
     parser.add_argument(
-        "--find-hires", type=Path, metavar="LIBRARY",
+        "--find-hires", type=Path, nargs="?", const=USE_CONFIGURED_LIBRARY, metavar="LIBRARY",
         help="List albums in LIBRARY under 24-bit, with a Qobuz search link for each. "
              "Changes nothing",
     )
     parser.add_argument(
-        "--check", type=Path, metavar="LIBRARY",
+        "--check", type=Path, nargs="?", const=USE_CONFIGURED_LIBRARY, metavar="LIBRARY",
         help="Check every track in an organized LIBRARY: decodes the audio, checks "
              "basic tags, ReplayGain, embedded cover, lyrics and the beets database. "
              "Changes nothing; exits 1 when a check fails",
+    )
+    parser.add_argument(
+        "--diff", type=Path, nargs="+", metavar="LIBRARY",
+        help="Compare two libraries by their tags: albums only in one, missing tracks, "
+             "better quality. One LIBRARY: compare the configured library with it. Changes nothing",
     )
     parser.add_argument(
         # The APIs rate-limit (iTunes Search: ~20 requests/min), so keep this low.
@@ -1313,6 +1429,21 @@ def main() -> int:
     args = parser.parse_args()
     if args.lyrics_jobs < 1:
         parser.error("--lyrics-jobs must be at least 1.")
+    try:
+        default_library = configured_library()
+    except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
+        parser.error(f"Cannot read {CONFIG_PATH}: {exc}")
+
+    def library_arg(value, option: str) -> Path:
+        """An option's LIBRARY, or the configured library when it was left out."""
+        if value is USE_CONFIGURED_LIBRARY:
+            if default_library is None:
+                parser.error(f"{option} needs a LIBRARY, or set `library` in {CONFIG_PATH}.")
+            value = default_library
+        library = Path(value).expanduser().resolve()
+        if not library.is_dir():
+            parser.error(f"Library directory does not exist: {library}")
+        return library
     # Isolate from the user's own beets config (e.g. `autotag: no` would disable matching).
     data_dir = organizer_data_dir()
     os.environ["BEETSDIR"] = str(data_dir)
@@ -1326,11 +1457,24 @@ def main() -> int:
         )
         return 2
 
-    if args.find_hires:
-        library = args.find_hires.expanduser().resolve()
+    if args.diff is not None:
+        if len(args.diff) > 2:
+            parser.error("--diff takes one or two LIBRARY folders.")
+        a, b = [USE_CONFIGURED_LIBRARY, *args.diff] if len(args.diff) == 1 else args.diff
+        a, b = library_arg(a, "--diff"), library_arg(b, "--diff")
+        python = beets_python_interpreter(beet)
+        if not python:
+            print("Could not locate Python inside the uv beets environment.", file=sys.stderr)
+            return 2
+        return subprocess.run(
+            [python, str(Path(__file__).resolve()), "--diff-worker", str(a), str(b)], check=False,
+        ).returncode
+
+    if args.find_hires is not None:
+        library = library_arg(args.find_hires, "--find-hires")
         library_db = organizer_library_db(library)
         if not library_db.exists():
-            parser.error(f"No organizer database for {library}: import it with this script first.")
+            parser.error(f"No tunedex database for {library}: import it with tunedex first.")
         result = subprocess.run(
             [beet, "-c", str(write_config(library, library_db)), "ls", "-f",
              "$albumartist\t$album\t$bitdepth"], capture_output=True, text=True,
@@ -1345,20 +1489,16 @@ def main() -> int:
               "has a Hi-Res edition (the label on each album shows bit depth and kHz).")
         return 0
 
-    if args.check:
-        if args.source or args.destination or args.lyrics_only:
+    if args.check is not None:
+        if args.source or args.destination or args.lyrics_only is not None:
             parser.error("--check takes only a LIBRARY directory.")
-        library = args.check.expanduser().resolve()
-        if not library.is_dir():
-            parser.error(f"Library directory does not exist: {library}")
+        library = library_arg(args.check, "--check")
         return run_check(beet, data_dir, library)
 
-    if args.lyrics_only:
+    if args.lyrics_only is not None:
         if args.source or args.destination or args.no_lyrics or args.dry_run or args.move:
             parser.error("--lyrics-only takes no source/destination and no --dry-run/--no-lyrics/--move.")
-        library = args.lyrics_only.expanduser().resolve()
-        if not library.is_dir():
-            parser.error(f"Library directory does not exist: {library}")
+        library = library_arg(args.lyrics_only, "--lyrics-only")
         library_db = organizer_library_db(library)
         # A folder never imported by this script has no DB to keep in sync.
         sync_db = library_db.exists()
@@ -1367,8 +1507,9 @@ def main() -> int:
                     sync_db=sync_db)
         return 0
 
+    args.destination = args.destination or default_library
     if not args.source or not args.destination:
-        parser.error("source and destination are required (or use --lyrics-only/--check LIBRARY).")
+        parser.error(f"SOURCE is required, and DESTINATION unless `library` is set in {CONFIG_PATH}.")
     source = args.source.expanduser().resolve()
     destination = args.destination.expanduser().resolve()
 
@@ -1408,7 +1549,7 @@ def main() -> int:
     library_db = organizer_library_db(destination)
     config_path = write_config(destination, library_db)
     with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", suffix=".yaml", prefix="music-organizer-run-", delete=False,
+        "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
     ) as run_config:
         run_config.write(make_config(
             destination, library_db, lyrics=not args.no_lyrics, force=args.force, move=args.move,
@@ -1425,7 +1566,7 @@ def main() -> int:
         print("Albums already in the library replace only tracks they have in better quality; "
               f"replaced files go to {library_db.with_suffix('.replaced')} "
               "(use --force to re-import whole albums).")
-    print(f"Organizer database: {library_db}")
+    print(f"tunedex database: {library_db}")
     print("This database is isolated from your regular beets library. Manage it later with:")
     print(f"  BEETSDIR={data_dir} beet -c {config_path} ls")
     if args.auto:

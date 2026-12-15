@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install `organize-music` as a command: beets (with the plugins the script
+# Install `tunedex` as a command: beets (with the plugins the script
 # uses) through uv, and a link in ~/.local/bin to this checkout, so a
 # `git pull` updates the command too.
 set -eu
@@ -13,10 +13,12 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 uv tool install --upgrade 'beets[lyrics,chroma,lastgenre,reflink]==2.15.0'
 
-chmod +x "$repo/organize_music.py"
+chmod +x "$repo/tunedex.py"
 mkdir -p "$bin_dir"
-ln -sfn "$repo/organize_music.py" "$bin_dir/organize-music"
-echo "Installed: $bin_dir/organize-music -> $repo/organize_music.py"
+ln -sfn "$repo/tunedex.py" "$bin_dir/tunedex"
+# The command's former name.
+[ -L "$bin_dir/organize-music" ] && rm "$bin_dir/organize-music"
+echo "Installed: $bin_dir/tunedex -> $repo/tunedex.py"
 
 for tool in ffmpeg flac; do
     command -v "$tool" >/dev/null 2>&1 || echo "Warning: $tool not found (needed for ReplayGain and --check)." >&2
