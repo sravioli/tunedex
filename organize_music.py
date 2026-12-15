@@ -171,12 +171,14 @@ import:
   quiet_fallback: skip
   timid: {"no" if auto else "yes"}
 
-# Search by year too. Not label/country/catalognum/media: downloaded files often
-# carry junk there (label: PMEDIA), which misleads the search.
+# Search by year and by the folder's track count, so a 14-track deluxe folder
+# ranks the 14-track edition first. Not label/country/catalognum/media:
+# downloaded files often carry junk there (label: PMEDIA), which misleads the search.
 musicbrainz:
-  extra_tags: [year]
-  # Each candidate is one rate-limited (1 req/s) request; 3 nearly always holds the right one.
-  search_limit: 3
+  extra_tags: [year, tracks]
+  # Albums have many same-titled editions; beets scores every candidate and the
+  # track-count penalty picks the closest. Each costs ~1 s (MusicBrainz 1 req/s).
+  search_limit: 10
   # Genres come from MusicBrainz: Last.fm now refuses beets' shared API key.
   genres: yes
 
