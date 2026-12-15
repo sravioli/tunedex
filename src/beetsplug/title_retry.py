@@ -11,25 +11,11 @@ titles such as "Origin of Symmetry (XX Anniversary RemiXX)" are kept.
 
 from __future__ import annotations
 
-import re
-
 from beets.autotag import match
 from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
-# A trailing (...) or [...] that names an edition, not the album itself.
-EDITION_SUFFIX = re.compile(
-    r"\s*[(\[][^()\[\]]*\b(remaster(ed)?|deluxe|expanded|edition|explicit|"
-    r"anniversary|bonus|reissue|version)\b[^()\[\]]*[)\]]\s*$",
-    re.IGNORECASE,
-)
-
-
-def strip_edition(title: str) -> str:
-    while (stripped := EDITION_SUFFIX.sub("", title)) != title:
-        title = stripped
-    return title.strip()
-
+from tunedex.text import strip_edition
 
 class TitleRetryPlugin(BeetsPlugin):
     def __init__(self) -> None:

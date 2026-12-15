@@ -1,9 +1,14 @@
-"""Self-check for tunedex.py: run `python3 test_tunedex.py`."""
+"""Tests for tunedex: run `uv run pytest`."""
 
-import sys
+import io
 from pathlib import Path
 
-import tunedex as om
+from beetsplug.quality_upgrade import quality
+from PIL import Image
+
+from tunedex import check, config, diff, hires, importer, scan
+from tunedex.lyrics import formats, tags
+from tunedex.text import strip_edition
 
 
 def test_qrc_keeps_chorus_that_repeats_title():
@@ -13,7 +18,7 @@ def test_qrc_keeps_chorus_that_repeats_title():
         "[2000,1000]First(2000,500) line(2500,500)",
         "[3000,1000]Lucky(3000,500) You(3500,500)",
     ])
-    lrc = om.qrc_to_enhanced_lrc(f'<QrcInfos><Lyric LyricContent="{body}"/></QrcInfos>', "Lucky You", "Deftones")
+    lrc = formats.qrc_to_enhanced_lrc(f'<QrcInfos><Lyric LyricContent="{body}"/></QrcInfos>', "Lucky You", "Deftones")
     lines = lrc.splitlines()
     assert len(lines) == 2, lines
     assert lines[0] == "[00:02.00]<00:02.00>First<00:02.50> line"
@@ -24,25 +29,29 @@ def test_ttml_word_timing():
     ttml = ('<tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
             '<p begin="1.5s"><span begin="1.5s">Hello</span> <span begin="2s">world</span></p>'
             '</div></body></tt>')
-    assert om.ttml_to_enhanced_lrc(ttml) == ("[00:01.50]<00:01.50>Hello <00:02.00>world", True)
+    assert formats.ttml_to_enhanced_lrc(ttml) == ("[00:01.50]<00:01.50>Hello <00:02.00>world", True)
 
 
 def test_m4a_lyrics_are_read():
     class Audio:
         tags = {"\xa9lyr": ["[00:01.00]<00:01.00>hi"]}
-    assert om.is_word_synced(om.read_embedded_lyrics(Audio(), Path("a.m4a")))
+    assert formats.is_word_synced(tags.read_embedded_lyrics(Audio(), Path("a.m4a")))
 
 
-PNG_1200x1000 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (1200).to_bytes(4, "big") + (1000).to_bytes(4, "big")
-# SOI, an APP0 segment to skip, then SOF0 with height 300 and width 400.
-JPEG_400x300 = (b"\xff\xd8" + b"\xff\xe0\x00\x04ab"
-                + b"\xff\xc0\x00\x11\x08" + (300).to_bytes(2, "big") + (400).to_bytes(2, "big") + b"\x00" * 10)
+def image_bytes(size: tuple[int, int], image_format: str) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", size).save(buffer, image_format)
+    return buffer.getvalue()
+
+
+PNG_1200x1000 = image_bytes((1200, 1000), "PNG")
+JPEG_400x300 = image_bytes((400, 300), "JPEG")
 
 
 def test_image_size():
-    assert om.image_size(PNG_1200x1000) == (1200, 1000)
-    assert om.image_size(JPEG_400x300) == (400, 300)
-    assert om.image_size(b"not an image") is None
+    assert check.image_size(PNG_1200x1000) == (1200, 1000)
+    assert check.image_size(JPEG_400x300) == (400, 300)
+    assert check.image_size(b"not an image") is None
 
 
 def test_track_report_across_formats():
@@ -54,7 +63,7 @@ def test_track_report_across_formats():
                 "MUSICBRAINZ_ALBUMID": ["x"], "REPLAYGAIN_TRACK_GAIN": ["-1 dB"],
                 "REPLAYGAIN_ALBUM_GAIN": ["-1 dB"], "LYRICS": ["[00:01.00]line"]}
         pictures = [Picture()]
-    report = om.track_report(Flac(), Path("a.flac"))
+    report = check.track_report(Flac(), Path("a.flac"))
     assert report == {"track_gain": True, "album_gain": True, "cover": True, "cover_size": (1200, 1000),
                       "lyrics": "line", "musicbrainz": True, "missing_tags": [], "junk": False}, report
 
@@ -62,32 +71,26 @@ def test_track_report_across_formats():
         tags = {"\xa9nam": ["t"], "----:com.apple.iTunes:replaygain_track_gain": [b"-1 dB"],
                 "----:com.apple.iTunes:MusicBrainz Album Id": [b"x"], "covr": [JPEG_400x300],
                 "\xa9cmt": ["Downloaded from PMEDIA"]}
-    report = om.track_report(M4a(), Path("a.m4a"))
+    report = check.track_report(M4a(), Path("a.m4a"))
     assert report == {"track_gain": True, "album_gain": False, "cover": True, "cover_size": (400, 300),
                       "lyrics": "none", "musicbrainz": True,
                       "missing_tags": ["artist", "album", "track number"], "junk": True}, report
 
 
 def test_config_flags():
-    preview = om.make_config(Path("/d"), Path("/x.db"), preview=True)
+    preview = config.make_config(Path("/d"), Path("/x.db"), preview=True)
     assert "copy: no" in preview and "move: no" in preview and "write: no" in preview
-    normal = om.make_config(Path("/d"), Path("/x.db"))
+    normal = config.make_config(Path("/d"), Path("/x.db"))
     assert "copy: no" in normal and "reflink: auto" in normal and "write: yes" in normal
     assert "- quality_upgrade" in normal and "replaced_dir:" in normal
-    assert "- quality_upgrade" not in om.make_config(Path("/d"), Path("/x.db"), force=True)
-    moved = om.make_config(Path("/d"), Path("/x.db"), move=True)
+    assert "- quality_upgrade" not in config.make_config(Path("/d"), Path("/x.db"), force=True)
+    moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
     assert "incremental_skip_later: yes" in normal
 
 
 def test_quality_ranking():
-    try:  # beets is only importable from its uv environment.
-        sys.path.insert(0, str(Path(__file__).parent))
-        from beetsplug.quality_upgrade import quality
-    except ImportError:
-        print("skip test_quality_ranking: run with the beets python")
-        return
     from types import SimpleNamespace as T
     flac16 = T(format="FLAC", bitdepth=16, samplerate=44100, bitrate=600_000)
     flac16_bigger = T(format="FLAC", bitdepth=16, samplerate=44100, bitrate=900_000)
@@ -102,8 +105,8 @@ def test_quality_ranking():
 def test_hires_candidates():
     rows = ["Muse\tSunburn\t16", "Muse\tSunburn\t16", "Deftones\tWhite Pony\t24",
             "Deftones\tWhite Pony\t16", "Incubus\tMorning View\t", ""]
-    assert om.hires_candidates(rows) == [("Incubus", "Morning View", 0), ("Muse", "Sunburn", 16)]
-    assert om.qobuz_search_url("Muse", "Sunburn").endswith("search?q=Muse+Sunburn")
+    assert hires.hires_candidates(rows) == [("Incubus", "Morning View", 0), ("Muse", "Sunburn", 16)]
+    assert hires.qobuz_search_url("Muse", "Sunburn").endswith("search?q=Muse+Sunburn")
 
 
 def test_import_log_summary():
@@ -113,7 +116,7 @@ def test_import_log_summary():
         "duplicate-keep /src/Deftones/Gore",
         "asis /other/Album; /other/Album/CD2",
     ])
-    assert om.import_log_summary(log, Path("/src")) == [
+    assert importer.import_log_summary(log, Path("/src")) == [
         "\nSkipped, no confident match (run `tunedex retry` to choose one) (1):",
         "  Muse/Origin of Symmetry",
         "\nImported as-is, without a MusicBrainz match (1):",
@@ -127,15 +130,10 @@ def test_incomplete_albums():
     rows = ["45\t11\tMuse - Origin of Symmetry\t/l/a.flac",
             *[f"46\t2\tMuse - Showbiz\t/l/{n}.flac" for n in (1, 2)],
             "47\t\tNo Total\t/l/x.flac"]
-    assert om.incomplete_albums(rows) == ["Muse - Origin of Symmetry: 1 of 11 tracks"]
+    assert check.incomplete_albums(rows) == ["Muse - Origin of Symmetry: 1 of 11 tracks"]
 
 
 def test_strip_edition():
-    try:
-        from beetsplug.title_retry import strip_edition
-    except ImportError:
-        print("skip test_strip_edition: run with the beets python")
-        return
     assert strip_edition("Nevermind (Remastered 2021)") == "Nevermind"
     assert strip_edition("S.C.I.E.N.C.E. [Explicit] (Deluxe Edition)") == "S.C.I.E.N.C.E."
     assert strip_edition("Origin of Symmetry (XX Anniversary RemiXX)") == "Origin of Symmetry"
@@ -149,7 +147,7 @@ def test_diff_libraries():
          ("muse", "absolution"): {"name": "Muse - Absolution", "tracks": {"apocalypse": "Apocalypse"}, "quality": cd}}
     b = {("muse", "showbiz"): {"name": "Muse - Showbiz (Remastered)", "tracks": {"sunburn": "Sunburn"}, "quality": hi},
          ("tool", "lateralus"): {"name": "Tool - Lateralus", "tracks": {"parabola": "Parabola"}, "quality": (0, 0, 0, 320_000)}}
-    assert om.diff_libraries(a, b, "A", "B") == [
+    assert diff.diff_libraries(a, b, "A", "B") == [
         "\nOnly in A (1):", "  Muse - Absolution (1 tracks, 16-bit/44.1 kHz)",
         "\nOnly in B (1):", "  Tool - Lateralus (1 tracks, lossy 320 kbps)",
         "\nIn both, but tracks differ (1):", "  Muse - Showbiz: missing in B: Fillip",
@@ -158,35 +156,28 @@ def test_diff_libraries():
     ]
 
 
-def test_album_directories():
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        for rel in ["Muse/Showbiz/01.flac", "Muse/Absolution/CD1/01.flac", "Muse/Absolution/CD2/01.flac",
-                    "Tool/01.flac", "Album/CD1/01.flac", "Album/CD2/01.flac"]:
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (root / rel).touch()
-        assert om.album_directories(root) == [root / "Album", root / "Muse/Absolution",
-                                              root / "Muse/Showbiz", root / "Tool"]
-        assert om.album_directories(root / "Album") == [root / "Album"]  # one multi-disc album
-        assert om.album_directories(root / "Tool") == [root / "Tool"]  # one album, tracks directly
-        assert not om.still_downloading(root / "Album")
-        (root / "Album/CD2/02.flac.!qB").touch()
-        assert om.still_downloading(root / "Album")
-        log = (f"import started Tue\nskip {root}/Album/CD1; {root}/Album/CD2\n"
-               f"skip {root}/Gone\nasis {root}/Tool\nskip {root}/Muse/Showbiz\nskip {root}/Album\n")
-        assert om.skipped_albums(log) == [root / "Album", root / "Muse/Showbiz"]
+def test_album_directories(tmp_path):
+    root = tmp_path
+    for rel in ["Muse/Showbiz/01.flac", "Muse/Absolution/CD1/01.flac", "Muse/Absolution/CD2/01.flac",
+                "Tool/01.flac", "Album/CD1/01.flac", "Album/CD2/01.flac"]:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).touch()
+    assert scan.album_directories(root) == [root / "Album", root / "Muse/Absolution",
+                                          root / "Muse/Showbiz", root / "Tool"]
+    assert scan.album_directories(root / "Album") == [root / "Album"]  # one multi-disc album
+    assert scan.album_directories(root / "Tool") == [root / "Tool"]  # one album, tracks directly
+    assert not scan.still_downloading(root / "Album")
+    (root / "Album/CD2/02.flac.!qB").touch()
+    assert scan.still_downloading(root / "Album")
+    log = (f"import started Tue\nskip {root}/Album/CD1; {root}/Album/CD2\n"
+           f"skip {root}/Gone\nasis {root}/Tool\nskip {root}/Muse/Showbiz\nskip {root}/Album\n")
+    assert importer.skipped_albums(log) == [root / "Album", root / "Muse/Showbiz"]
+
 
 
 def test_parse_album_numbers():
-    assert om.parse_album_numbers("4 1,4", 5) == [1, 4]
-    assert om.parse_album_numbers("", 5) == []
-    assert om.parse_album_numbers("6", 5) is None
-    assert om.parse_album_numbers("0 x", 5) is None
+    assert hires.parse_album_numbers("4 1,4", 5) == [1, 4]
+    assert hires.parse_album_numbers("", 5) == []
+    assert hires.parse_album_numbers("6", 5) is None
+    assert hires.parse_album_numbers("0 x", 5) is None
 
-
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("ok", name)

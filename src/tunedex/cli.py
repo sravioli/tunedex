@@ -1,0 +1,186 @@
+"""Command line: `tunedex COMMAND`."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from . import diff, hires, importer
+from .check import run_check
+from .config import CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db, write_config
+from .importer import skipped_albums
+from .lyrics import lyrics_pass
+from .scan import album_directories, audio_files, paths_overlap
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        prog="tunedex",
+        description="Import music folders into a clean beets library, and look after it.",
+        epilog=f"LIBRARY and DESTINATION default to `library` in {CONFIG_PATH}, "
+               'for example: library = "~/Music/flac". Run `tunedex COMMAND -h` for its options.',
+    )
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    library_help = "Organized library (default: `library` from the config file)"
+
+    lyrics_jobs = argparse.ArgumentParser(add_help=False)
+    lyrics_jobs.add_argument(
+        # The APIs rate-limit (iTunes Search: ~20 requests/min), so keep this low.
+        "--lyrics-jobs", type=int, default=4, metavar="N",
+        help="Tracks to look up lyrics for in parallel (default: %(default)s)",
+    )
+    import_options = argparse.ArgumentParser(add_help=False, parents=[lyrics_jobs])
+    import_options.add_argument(
+        "--dry-run", action="store_true",
+        help="Resolve MusicBrainz matches and show exact output paths without changing source/destination",
+    )
+    import_options.add_argument(
+        "--force", action="store_true",
+        help="Redo work already done: re-import albums already in the library (replacing "
+             "them) and refetch lyrics, genres and ReplayGain. Without it, re-runs change nothing.",
+    )
+    import_options.add_argument(
+        "--fingerprint", action="store_true",
+        help="Also match by audio fingerprint (AcoustID): helps badly tagged files, slower",
+    )
+    import_options.add_argument(
+        "--move", action="store_true",
+        help="Move files out of the source instead of copying (stops torrent seeding)",
+    )
+    import_options.add_argument(
+        "--no-lyrics", action="store_true",
+        help="Do not fetch lyrics at all (faster imports)",
+    )
+
+    command = commands.add_parser(
+        "import", parents=[import_options], help="Import SOURCE into the library",
+        description="Copy SOURCE into the library, matched and tagged with MusicBrainz.",
+    )
+    command.add_argument("source", type=Path,
+                         help="Root containing artist folders, or one artist or album folder")
+    command.add_argument("destination", type=Path, nargs="?", help=library_help)
+    command.add_argument(
+        "--auto", action="store_true",
+        help="Unattended: apply strong MusicBrainz matches without asking and skip "
+             "uncertain albums (choose their matches later with `tunedex retry`)",
+    )
+
+    command = commands.add_parser(
+        "retry", parents=[import_options], help="Choose matches for the albums that imports skipped",
+        description="Import again, with prompts, the albums that earlier imports into LIBRARY skipped.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.set_defaults(auto=False)
+
+    command = commands.add_parser(
+        "check", help="Check every track of the library",
+        description="Decode every track and check basic tags, ReplayGain, embedded cover, "
+                    "lyrics, missing tracks and the beets database. Changes nothing; "
+                    "exits 1 when a check fails.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+
+    command = commands.add_parser(
+        "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
+        description="Run the word-synced lyrics pass over every track of LIBRARY, for example "
+                    "after a failed or interrupted import. Imports nothing.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--force", action="store_true", help="Look up tracks that already have lyrics too")
+
+    command = commands.add_parser(
+        "hires", help="List the albums under 24-bit",
+        description="List the albums under 24-bit with a Qobuz search link for each, then "
+                    "record the ones Qobuz has only in 16-bit so they are not listed again.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--open", action="store_true", help="Open every Qobuz link in your browser")
+
+    command = commands.add_parser(
+        "diff", help="Compare the library with another folder",
+        description="Compare two libraries by their tags: albums only in one, missing tracks, "
+                    "better quality. With one folder, compare the library with it. Changes nothing.",
+    )
+    command.add_argument("first", type=Path, metavar="LIBRARY")
+    command.add_argument("second", type=Path, nargs="?", metavar="OTHER")
+
+    args = parser.parse_args()
+    if getattr(args, "lyrics_jobs", 1) < 1:
+        parser.error("--lyrics-jobs must be at least 1.")
+    try:
+        default_library = configured_library()
+    except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
+        parser.error(f"Cannot read {CONFIG_PATH}: {exc}")
+
+    def library_arg(value: Path | None) -> Path:
+        """A LIBRARY argument, or the configured library when it was left out."""
+        if value is None:
+            if default_library is None:
+                parser.error(f"{args.command} needs a LIBRARY, or set `library` in {CONFIG_PATH}.")
+            value = default_library
+        library = Path(value).expanduser().resolve()
+        if not library.is_dir():
+            parser.error(f"Library directory does not exist: {library}")
+        return library
+    # Isolate from the user's own beets config (e.g. `autotag: no` would disable matching).
+    data_dir = organizer_data_dir()
+    os.environ["BEETSDIR"] = str(data_dir)
+
+    if args.command == "diff":
+        a, b = (None, args.first) if args.second is None else (args.first, args.second)
+        a, b = library_arg(a), library_arg(b)
+        return diff.run(a, b)
+
+    if args.command == "hires":
+        library = library_arg(args.library)
+        library_db = organizer_library_db(library)
+        if not library_db.exists():
+            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        return hires.run(library, library_db, args.open)
+
+    if args.command == "check":
+        return run_check(data_dir, library_arg(args.library))
+
+    if args.command == "lyrics":
+        library = library_arg(args.library)
+        library_db = organizer_library_db(library)
+        # A folder never imported by this script has no DB to keep in sync.
+        sync_db = library_db.exists()
+        config_path = write_config(library, library_db)
+        lyrics_pass(config_path, sorted(audio_files(library)), args.lyrics_jobs, args.force,
+                    sync_db=sync_db)
+        return 0
+
+    if args.command == "retry":
+        destination = library_arg(args.library)
+        import_log = organizer_library_db(destination).with_suffix(".import.log")
+        albums = skipped_albums(import_log.read_text(encoding="utf-8", errors="replace")
+                                if import_log.exists() else "")
+        if not albums:
+            print("No skipped album to retry.")
+            return 0
+        # Albums imported since they were skipped are passed over by beets (incremental import).
+        source = Path(os.path.commonpath([album.parent for album in albums]))
+    else:
+        args.destination = args.destination or default_library
+        if not args.destination:
+            parser.error(f"import needs a DESTINATION, or set `library` in {CONFIG_PATH}.")
+        source = args.source.expanduser().resolve()
+        destination = args.destination.expanduser().resolve()
+
+        if not source.is_dir():
+            parser.error(f"Source directory does not exist: {source}")
+        if paths_overlap(source, destination):
+            parser.error("Source and destination must be separate, non-overlapping directories.")
+
+        albums = album_directories(source)
+        if not albums:
+            print(
+                "No audio found. Expected a directory shaped like source/Artist/Album/track.flac.",
+                file=sys.stderr,
+            )
+            return 1
+
+    return importer.run(source, destination, albums, args, data_dir)

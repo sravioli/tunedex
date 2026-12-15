@@ -1,7 +1,6 @@
 #!/bin/sh
-# Install `tunedex` as a command: beets (with the plugins the script
-# uses) through uv, and a link in ~/.local/bin to this checkout, so a
-# `git pull` updates the command too.
+# Install the `tunedex` and `beet` commands with uv, from this checkout in
+# editable mode: a `git pull` updates the commands too.
 set -eu
 
 repo=$(cd "$(dirname "$0")" && pwd)
@@ -11,14 +10,14 @@ if ! command -v uv >/dev/null 2>&1; then
     echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/" >&2
     exit 1
 fi
-uv tool install --upgrade 'beets[lyrics,chroma,lastgenre,reflink]==2.15.0'
-
-chmod +x "$repo/tunedex.py"
-mkdir -p "$bin_dir"
-ln -sfn "$repo/tunedex.py" "$bin_dir/tunedex"
-# The command's former name.
-[ -L "$bin_dir/organize-music" ] && rm "$bin_dir/organize-music"
-echo "Installed: $bin_dir/tunedex -> $repo/tunedex.py"
+# Earlier installs: a separate beets tool (it would own `beet`) and symlinks to the script.
+uv tool list 2>/dev/null | grep -q '^beets ' && uv tool uninstall beets
+for old in tunedex organize-music; do
+    [ -L "$bin_dir/$old" ] && rm "$bin_dir/$old"
+done
+# `beet` comes from the same environment, so it can load tunedex's beets plugins.
+uv tool install --force --editable "$repo" --with-executables-from beets
+echo "Installed: tunedex and beet in $bin_dir"
 
 for tool in ffmpeg flac; do
     command -v "$tool" >/dev/null 2>&1 || echo "Warning: $tool not found (needed for ReplayGain and tunedex check)." >&2

@@ -9,8 +9,9 @@ MusicBrainz tags, full-size covers, ReplayGain and word-synced lyrics.
 ./install.sh
 ```
 
-The script installs beets 2.15.0 with uv and links `~/.local/bin/tunedex`.
-Install ffmpeg and flac yourself.
+The script installs the `tunedex` and `beet` commands with uv, from this
+checkout in editable mode, so a `git pull` updates them. Install ffmpeg and
+flac yourself.
 
 ## Configuration
 
@@ -95,8 +96,20 @@ Each library has its own beets database and import log in
 `~/.local/share/tunedex/`. To use beets on it directly, run the `beet` command
 that tunedex prints at the start of an import.
 
+## Code layout
+
+| Path | Contents |
+|---|---|
+| `src/tunedex/cli.py` | Command line: parses the commands and calls the modules below. |
+| `src/tunedex/config.py` | Paths, `config.toml` and the beets config that tunedex writes. |
+| `src/tunedex/scan.py` | Finds the album folders in a source. |
+| `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
+| `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
+| `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hires` and `diff` commands. |
+| `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |
+
 ## Tests
 
 ```sh
-python3 test_tunedex.py
+uv run pytest
 ```
