@@ -5,12 +5,32 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 # beets runs in this interpreter's environment, so it always matches the installed version.
 BEET = [sys.executable, "-m", "beets"]
+
+
+def run_beets(command: list[str], **popen_options) -> int:
+    """Run a beets command that writes files or the database, and return its exit code.
+
+    Ctrl+C reaches beets too, and beets then stops on its own. subprocess.run
+    would kill it 0.25 s later, perhaps in the middle of writing a file.
+    """
+    process = subprocess.Popen(command, **popen_options)
+    try:
+        return process.wait()
+    except KeyboardInterrupt:
+        print("\nWaiting for beets to stop (press Ctrl+C again to kill it)...", file=sys.stderr, flush=True)
+        try:
+            process.wait()
+        except KeyboardInterrupt:
+            process.kill()
+            process.wait()
+        raise
 
 
 def make_config(

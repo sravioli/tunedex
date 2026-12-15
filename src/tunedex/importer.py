@@ -5,14 +5,13 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
-import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
 
 from .check import run_check
-from .config import BEET, make_config, organizer_library_db, write_config
+from .config import BEET, make_config, run_beets, organizer_library_db, write_config
 from .lyrics import lyrics_pass
 from .scan import audio_files, still_downloading
 
@@ -57,13 +56,13 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
-        result = subprocess.run(beet_import_command(config_path, album_dirs), check=False)
+        result = run_beets(beet_import_command(config_path, album_dirs))
         if result.returncode != 0:
             print(f"Preview import failed (exit code {result.returncode}).", file=sys.stderr)
             return result.returncode
         print("\nProposed destination paths:", flush=True)
         # Exits non-zero with "No matching items found" when every album was skipped.
-        return subprocess.run([*BEET, "-c", str(config_path), "move", "--pretend"], check=False).returncode
+        return run_beets([*BEET, "-c", str(config_path), "move", "--pretend"])
 
 
 IMPORT_LOG_GROUPS = {
@@ -163,21 +162,22 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
 
     # One beets run for all albums: its threaded pipeline reads, fingerprints and
     # looks up the next albums while you answer the prompt for the current one.
+    interrupted = False
     try:
-        result = subprocess.run(
-            beet_import_command(run_config_path, albums, import_log), check=False,
-        )
-        failures = int(result.returncode != 0)
+        returncode = run_beets(beet_import_command(run_config_path, albums, import_log))
+        failures = int(returncode != 0)
         if failures:
-            print(f"Beets exited with code {result.returncode}.", file=sys.stderr)
+            print(f"Beets exited with code {returncode}.", file=sys.stderr)
     except KeyboardInterrupt:
-        print("\nInterrupted. Completed imports remain in the destination; "
-              f"run `tunedex lyrics {destination}` to fetch their lyrics.", file=sys.stderr)
-        return 130
+        interrupted, failures = True, 1
     finally:
         run_config_path.unlink(missing_ok=True)
 
-    print(f"\nFinished. Albums attempted: {len(albums)}{'; beets reported an error' if failures else ''}.")
+    if interrupted:
+        print("\nInterrupted. The albums imported so far stay in the library; run the same "
+              "command again to import the rest.")
+    else:
+        print(f"\nFinished. Albums attempted: {len(albums)}{'; beets reported an error' if failures else ''}.")
     print(f"Organized library: {destination}")
     if import_log.exists():
         with import_log.open(encoding="utf-8", errors="replace") as log:
@@ -195,9 +195,18 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     if not newly_imported:
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")
         return 1 if failures else 0
-    if not args.no_lyrics:
-        lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
-    print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
-    check_failed = run_check(data_dir, destination, newly_imported) != 0
+    if interrupted:
+        print(f"Their lyrics and checks were skipped: run `tunedex lyrics {destination}` "
+              "and `tunedex check`.")
+        return 130
+    try:
+        if not args.no_lyrics:
+            lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
+        print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
+        check_failed = run_check(data_dir, destination, newly_imported) != 0
+    except KeyboardInterrupt:
+        print("\nInterrupted. The import is complete; run `tunedex lyrics` and `tunedex check` "
+              "to finish the lyrics and checks.", file=sys.stderr)
+        return 130
     return 1 if failures or check_failed else 0
 

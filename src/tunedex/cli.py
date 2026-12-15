@@ -16,6 +16,14 @@ from .scan import album_directories, audio_files, paths_overlap
 
 
 def main() -> int:
+    try:
+        return run()
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+
+
+def run() -> int:
     parser = argparse.ArgumentParser(
         prog="tunedex",
         description="Import music folders into a clean beets library, and look after it.",

@@ -5,12 +5,13 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
 from pathlib import Path
 
 from mutagen import File as MutagenFile
 
-from ..config import BEET
+from ..config import BEET, run_beets
+from ..pool import thread_pool
 from .formats import is_word_synced, qrc_to_enhanced_lrc, ttml_to_enhanced_lrc
 from .providers import (
     fetch_amll, fetch_better_lyrics, fetch_better_lyrics_qq, fetch_lyricsplus,
@@ -98,7 +99,7 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool) -> int:
           f"({jobs} in parallel).")
     counts = {"upgraded": 0, "kept": 0, "miss": 0}
     # Each task writes only its own file, so threads never touch the same tags.
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
+    with thread_pool(jobs) as pool:
         futures = [
             pool.submit(upgrade_track_lyrics, path, index, len(tracks), force)
             for index, path in enumerate(tracks, start=1)
@@ -118,18 +119,23 @@ def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bo
     """Upgrade lyrics in the files, then copy them into the beets DB so a later
     `beet write` cannot restore the older LRCLIB lyrics."""
     print("\nFetching higher-resolution synchronized lyrics from Zarz/Paxsenix Apple Music, Better Lyrics/lrc.red, QQ, LyricsPlus and AMLL...", flush=True)
+    interrupted = False
     try:
         lyrics_worker(track_paths, jobs, force)
+    except KeyboardInterrupt:
+        interrupted = True  # Still copy the lyrics written so far into the database.
     except Exception as exc:  # A lyrics provider bug must not stop the import's checks.
         print(f"Additional lyrics pass failed ({exc}); Beets' LRCLIB/LRCMUX lyrics are retained.", file=sys.stderr)
-    if not sync_db:
-        return
+    if sync_db:
+        sync_lyrics_to_db(config_path)
+    if interrupted:
+        raise KeyboardInterrupt
+
+
+def sync_lyrics_to_db(config_path: Path) -> None:
     # update only re-reads files whose mtime changed, so this stays cheap.
     # stdout would print every changed lyric in full.
-    result = subprocess.run(
-        [*BEET, "-c", str(config_path), "update", "-M", "-F", "lyrics"],
-        check=False, stdout=subprocess.DEVNULL,
-    )
-    if result.returncode != 0:
+    if run_beets([*BEET, "-c", str(config_path), "update", "-M", "-F", "lyrics"],
+                 stdout=subprocess.DEVNULL) != 0:
         print("Could not sync upgraded lyrics into the beets database.", file=sys.stderr)
 
