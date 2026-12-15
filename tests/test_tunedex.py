@@ -192,3 +192,64 @@ def test_not_imported(tmp_path):
     albums = [Path("/m/Muse/Showbiz"), Path("/m/Tool/Album"), Path("/m/Muse/Absolution")]
     assert importer.not_imported(albums, statefile) == [Path("/m/Muse/Absolution")]
     assert importer.not_imported(albums, tmp_path / "missing.pickle") == albums
+
+
+def test_playlist_read_and_match(tmp_path):
+    from tunedex import playlist
+    exported = tmp_path / "road_trip.csv"
+    exported.write_text(
+        '"Track URI","Track Name","Album Name","Artist Name(s)","Duration (ms)","ISRC"\n'
+        '"spotify:track:1","Bored","Adrenaline","Deftones;Some Guest","246000","USMV29500022"\n'
+        '"spotify:track:2","Smells Like Teen Spirit - Remastered 2021","Nevermind","Nirvana","301000",""\n'
+        '"spotify:track:3","She\'s So Unusual","Unusual","Cyndi Lauper","200000",""\n'
+        '"spotify:track:4","Muscle Museum","Showbiz","Muse","220000",""\n', encoding="utf-8")
+    wanted = playlist.read_exportify(exported)
+    assert [song.title for song in wanted][:2] == ["Bored", "Smells Like Teen Spirit - Remastered 2021"]
+    assert wanted[0].duration == 246.0 and wanted[0].isrc == "USMV29500022"
+    assert wanted[0].artists == ["Deftones", "Some Guest"]
+
+    def track(title, artist, album, duration, isrcs=(), quality=(16, 44100)):
+        return playlist.Track(title, playlist.norm_match(artist), album, duration, set(isrcs),
+                              tmp_path / f"{title}.flac", quality)
+    library = [
+        track("Bored", "Deftones", "Adrenaline", 246.5, ["USMV29500022"]),
+        track("Smells Like Teen Spirit", "Nirvana", "Nevermind", 301.0),
+        track("Smells Like Teen Spirit", "Nirvana", "Nevermind (Remastered 2021)", 301.2, quality=(24, 96000)),
+        track("Muscle Musuem", "Muse", "Showbiz", 221.0),  # Misspelled in the tags.
+        track("Muscle Museum", "Some Cover Band", "Covers", 220.0),
+    ]
+    results = playlist.match(wanted, library)
+    assert [how for _, _, how in results] == ["isrc", "title", "", "close title"]
+    assert results[1][1].quality == (24, 96000)  # Same album after stripping the edition: best quality.
+    assert results[3][1].artist == "muse"
+
+    output = tmp_path / "Road trip.m3u8"
+    text = playlist.m3u8_text(output, "Road trip", [(song, found) for song, found, _ in results if found])
+    lines = text.splitlines()
+    assert lines[:4] == ["#EXTM3U", "#PLAYLIST:Road trip", "#EXTINF:246,Deftones, Some Guest - Bored", "Bored.flac"]
+
+
+def test_finished_downloads(tmp_path):
+    import os
+    import time
+    from tunedex import playlist
+    since = time.time() - 1
+    (tmp_path / "Mix.csv").write_text("")  # Firefox: empty until the download is done.
+    (tmp_path / "Mix.csv.part").write_text("partial")
+    (tmp_path / "Old.csv").write_text("old")  # Downloaded before the command started.
+    os.utime(tmp_path / "Old.csv", (since - 100, since - 100))
+    assert playlist.finished_downloads(tmp_path, since) == {}
+    (tmp_path / "Mix.csv.part").unlink()
+    (tmp_path / "Mix.csv").write_text("Track Name\n")
+    assert playlist.finished_downloads(tmp_path, since) == {tmp_path / "Mix.csv": 11}
+
+
+def test_playlist_update():
+    from tunedex import playlist
+    assert playlist.playlist_name(Path("Road_Trip (1).csv")) == "Road Trip"
+    assert playlist.playlist_name(Path("Jam(2).csv")) == "Jam"
+    old = "#EXTM3U\n#EXTINF:1,a\nA/1.flac\n#EXTINF:1,b\nB/2.flac\n"
+    new = "#EXTM3U\n#EXTINF:1,b\nB/2.flac\n#EXTINF:1,c\nC/3.flac\n"
+    assert playlist.playlist_changes(old, new, Path("/m")) == (["c"], ["a"])
+    # The same file written with another relative path is no change.
+    assert playlist.playlist_changes(old, old.replace("A/1.flac", "A/../A/1.flac"), Path("/m")) == ([], [])

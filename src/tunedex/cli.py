@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import diff, hires, importer
+from . import diff, hires, importer, playlist
 from .check import run_check
 from .config import CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db, write_config
 from .importer import not_imported, skipped_albums
@@ -118,6 +118,23 @@ def run() -> int:
                          help="Also list the albums recorded as 16-bit only on Qobuz")
 
     command = commands.add_parser(
+        "playlist", help="Make a playlist of library tracks from a Spotify playlist",
+        description="Read a Spotify playlist exported as CSV with Exportify (https://exportify.net) "
+                    "and write an M3U8 playlist of the matching library tracks, with paths "
+                    "relative to the playlist file (Namida reads them). Lists the tracks "
+                    "not in the library. Without CSV, open Exportify in the browser and wait "
+                    "for the CSV in the downloads folder.",
+    )
+    command.add_argument("csv", type=Path, nargs="?", metavar="CSV",
+                         help="The playlist, exported with Exportify (default: export it now)")
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("-o", "--output", type=Path, metavar="FILE",
+                         help="Where to write the playlist (default: LIBRARY/NAME.m3u8)")
+    command.add_argument("-n", "--name", help="Playlist name (default: the CSV file name)")
+    command.add_argument("-y", "--yes", action="store_true",
+                         help="Update an existing playlist without asking")
+
+    command = commands.add_parser(
         "diff", help="Compare the library with another folder",
         description="Compare two libraries by their tags: albums only in one, missing tracks, "
                     "better quality. With one folder, compare the library with it. Changes nothing.",
@@ -158,6 +175,16 @@ def run() -> int:
         if not library_db.exists():
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
         return hires.run(library, library_db, args.open, args.all)
+
+    if args.command == "playlist":
+        if args.csv and args.csv.expanduser().is_dir() and args.library is None:
+            args.csv, args.library = None, args.csv  # `tunedex playlist LIBRARY`: no CSV yet.
+        library = library_arg(args.library)
+        library_db = organizer_library_db(library)
+        if not library_db.exists():
+            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        output = args.output.expanduser().resolve() if args.output else None
+        return playlist.run(args.csv and args.csv.expanduser(), library, library_db, output, args.name, args.yes)
 
     if args.command == "check":
         return run_check(data_dir, library_arg(args.library), decode=not args.fast)
