@@ -85,6 +85,7 @@ def test_config_flags():
     assert "copy: no" in normal and "reflink: auto" in normal and "write: yes" in normal
     assert "- quality_upgrade" in normal and "replaced_dir:" in normal
     assert "- quality_upgrade" not in config.make_config(Path("/d"), Path("/x.db"), force=True)
+    assert "- exact_art\n  - fetchart" in normal
     moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
@@ -285,3 +286,11 @@ def test_keep_lyrics_reads_unsyncedlyrics(tmp_path):
     audio.save()
     assert other_lyrics(str(tmp_path / "a.flac")) == "[00:01.00]line"
     assert other_lyrics(str(tmp_path / "missing.flac")) == ""
+
+
+def test_exact_art_drops_itunes_guesses():
+    from beetsplug import exact_art, fetchart
+    match = fetchart.MetadataMatch
+    candidates = [type("C", (), {"match": m})() for m in (match.EXACT, match.FALLBACK)]
+    get = exact_art.without_guesses(lambda self, *a, **k: iter(candidates))
+    assert [c.match for c in get(None)] == [match.EXACT]
