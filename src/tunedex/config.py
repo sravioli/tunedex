@@ -55,7 +55,8 @@ def make_config(
             # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
             # keeping embedded art, before beets writes its own tags.
             # keep_lyrics first: it saves UNSYNCEDLYRICS from scrub.
-            "keep_lyrics", "scrub", "replaygain", *(["lyrics"] if lyrics else []), "fetchart", "embedart",
+            # exact_art: no iTunes cover of another album when iTunes lacks this one.
+            "keep_lyrics", "scrub", "replaygain", *(["lyrics"] if lyrics else []), "exact_art", "fetchart", "embedart",
         ]
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
