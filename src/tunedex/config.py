@@ -57,7 +57,8 @@ def make_config(
             # keeping embedded art, before beets writes its own tags.
             # keep_lyrics first: it saves UNSYNCEDLYRICS from scrub.
             # exact_art: no iTunes cover of another album when iTunes lacks this one.
-            "keep_lyrics", "scrub", "replaygain", *(["lyrics"] if lyrics else []), "exact_art", "fetchart", "embedart",
+            # deezer_art: a Deezer source, which fetchart only sees if loaded first.
+            "keep_lyrics", "scrub", "replaygain", *(["lyrics"] if lyrics else []), "exact_art", "deezer_art", "fetchart", "embedart",
         ]
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
@@ -80,6 +81,8 @@ lyrics:
 # minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
 fetchart:
   auto: yes
+  # beets' default sources, then Deezer as the last resort (beetsplug/deezer_art.py).
+  sources: [filesystem, coverart, itunes, amazon, albumart, cover_art_url, deezer]
   high_resolution: yes
   minwidth: 1000
   maxwidth: 3000

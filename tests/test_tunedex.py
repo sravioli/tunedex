@@ -90,7 +90,7 @@ def test_config_flags():
     assert "keep_all: no" in normal
     forced = config.make_config(Path("/d"), Path("/x.db"), force=True)
     assert "- quality_upgrade" in forced and "keep_all: yes" in forced  # --force keeps the old files too.
-    assert "- exact_art\n  - fetchart" in normal
+    assert "- exact_art\n  - deezer_art\n  - fetchart" in normal and "cover_art_url, deezer]" in normal
     moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
@@ -348,3 +348,13 @@ def test_loose_tracks_in_source_are_reported(tmp_path, capsys):
         (tmp_path / rel).touch()
     scan.album_directories(tmp_path / "Album")
     assert "skipping 1 loose track(s) in" in capsys.readouterr().err
+
+
+def test_deezer_art_takes_only_the_same_album():
+    from beetsplug.deezer_art import exact_matches
+    results = [{"artist": {"name": "Muse"}, "title": "Absolution XX Anniversary", "cover_xl": "xx"},
+               {"artist": {"name": "Muse"}, "title": "Sing for Absolution", "cover_xl": "single"},
+               {"artist": {"name": "Luke Richards"}, "title": "Absolution", "cover_xl": "other"},
+               {"artist": {"name": "MUSE"}, "title": "Absolution", "cover_xl": "right"},
+               {"artist": {"name": "Muse"}, "title": "Absolution"}]  # No cover.
+    assert exact_matches(results, "Muse", "Absolution") == ["right"]
