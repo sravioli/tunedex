@@ -55,7 +55,7 @@ All of these change nothing, except `--lyrics-only`.
 | Command | Effect |
 |---|---|
 | `tunedex --check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. |
-| `tunedex --find-hires` | List the albums under 24-bit, with a Qobuz search link for each. |
+| `tunedex --find-hires` | List the albums under 24-bit, with a Qobuz search link for each. Add `--open` to open every link in your browser. |
 | `tunedex --diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. |
 | `tunedex --lyrics-only` | Fetch lyrics again for every track (for example, after an interrupted run). |
 
