@@ -1,0 +1,1121 @@
+#!/usr/bin/env python3
+"""Import an artist/album music tree into a clean beets-managed library.
+
+Expected input layout:
+    source/
+      Artist/
+        Album/
+          Disc 1/        # optional
+          Disc 2/        # optional
+          track.flac
+
+The script copies (does not move) audio into the destination, asks beets to
+match album metadata against MusicBrainz, writes tags, and fetches synced lyrics
+through LRCLIB/LRCMUX plus best-effort Apple Music, Better Lyrics/lrc.red,
+LyricsPlus and community TTML/QQ providers.
+
+In --dry-run mode, albums are matched in place into a temporary database
+(nothing is copied or written), and `beet move --pretend` prints the exact
+output paths. The source and requested destination are not modified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+AUDIO_EXTENSIONS = {
+    ".flac", ".mp3", ".m4a", ".m4b", ".mp4", ".ogg", ".opus",
+    ".oga", ".wav", ".aif", ".aiff", ".ape", ".wv", ".wma",
+}
+
+
+def has_audio(directory: Path) -> bool:
+    return any(
+        item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS
+        for item in directory.rglob("*")
+    )
+
+
+def album_directories(source: Path) -> list[Path]:
+    """Return source/artist/album directories, including multi-disc albums."""
+    found: list[Path] = []
+
+    for artist_dir in sorted(p for p in source.iterdir() if p.is_dir()):
+        albums = [
+            child for child in sorted(artist_dir.iterdir())
+            if child.is_dir() and has_audio(child)
+        ]
+
+        if albums:
+            found.extend(albums)
+            loose = [p.name for p in artist_dir.iterdir()
+                     if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS]
+            if loose:
+                print(f"Warning: skipping {len(loose)} loose track(s) in {artist_dir} "
+                      "(move them into an album folder to import them).", file=sys.stderr)
+        elif has_audio(artist_dir):
+            # Also support an artist folder containing tracks directly.
+            found.append(artist_dir)
+
+    return found
+
+
+def make_config(
+    destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
+    force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
+) -> str:
+    """Build a beets config; preview keeps only the plugins needed for matching.
+
+    Without force every step keeps work already done, so a re-run changes nothing.
+    """
+    yaml_force = "yes" if force else "no"
+    # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
+    # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
+    plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "inline", "zero"]
+    if not preview:
+        plugin_names += [
+            # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
+            # keeping embedded art, before beets writes its own tags.
+            "scrub", "replaygain", *(["lyrics"] if lyrics else []), "fetchart", "embedart",
+        ]
+    plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
+
+    optional_plugins = ""
+    if not preview:
+        optional_plugins = '''
+# First pass: LRCLIB plus LRCMUX. LRCMUX currently aggregates Deezer,
+# KuGou and YouTube Music. The post-import pass tries higher-resolution
+# Apple/TTML sources before accepting this line-synced fallback.
+lyrics:
+  auto: yes
+  force: {yaml_force}
+  keep_synced: yes
+  synced: yes
+  sources: [lrclib, lrcmux]
+  lrcmux:
+    sources: [deezer, kugou, ytmusic]
+
+# Fetch full-size artwork (Cover Art Archive/iTunes originals, not thumbnails).
+# minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
+fetchart:
+  auto: yes
+  high_resolution: yes
+  minwidth: 1000
+  maxwidth: 3000
+  enforce_ratio: 1%
+# Replace the bundled low-res embedded cover; kept as-is if nothing better was found.
+embedart:
+  auto: yes
+  ifempty: no
+
+# ReplayGain 2.0 track and album gain, computed locally with ffmpeg, all tracks in
+# parallel. Sample peak: true peak resamples 4x and is ~2.5x slower at 96 kHz.
+replaygain:
+  auto: yes
+  backend: ffmpeg
+  parallel_on_import: yes
+  peak: sample
+  overwrite: {yaml_force}
+'''.format(yaml_force=yaml_force)
+
+    destination_yaml = json.dumps(str(destination))
+    library_yaml = json.dumps(str(library_db))
+    # Per-library state file: the global one would let dry runs mark albums as imported.
+    statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")))
+    # Idempotent default: skip albums already imported; --force replaces them.
+    duplicate_action = "remove" if force else "skip"
+    incremental = "no" if force else "yes"
+    # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
+    copy, move_files = ("no", "no") if preview else ("no", "yes") if move else ("yes", "no")
+    return f'''directory: {destination_yaml}
+library: {library_yaml}
+statefile: {statefile_yaml}
+
+plugins:
+{plugin_yaml}
+
+import:
+  autotag: yes
+  copy: {copy}
+  move: {move_files}
+  write: {"no" if preview else "yes"}
+  # Drop source tags (e.g. a release group's PMEDIA label/comments) before
+  # applying the MusicBrainz match, so stale fields can't survive.
+  from_scratch: yes
+  duplicate_action: {duplicate_action}
+  incremental: {incremental}
+  # Skipped albums (e.g. uncertain --auto matches) are not recorded as done,
+  # so the next run offers them again.
+  incremental_skip_later: yes
+  resume: yes
+  # --auto: apply only strong matches without asking; skip uncertain albums
+  # (they stay in the source, so a later interactive re-run can handle them).
+  quiet: {"yes" if auto else "no"}
+  quiet_fallback: skip
+  timid: {"no" if auto else "yes"}
+
+# Search by year too. Not label/country/catalognum/media: downloaded files often
+# carry junk there (label: PMEDIA), which misleads the search.
+musicbrainz:
+  extra_tags: [year]
+  # Each candidate is one rate-limited (1 req/s) request; 3 nearly always holds the right one.
+  search_limit: 3
+  # Genres come from MusicBrainz: Last.fm now refuses beets' shared API key.
+  genres: yes
+
+# Digital rips: rank digital/CD releases above vinyl or cassette editions.
+match:
+  # --auto applies matches of 90%+ (default 96%): junk tags in downloads cost ~5-8%.
+  strong_rec_thresh: {"0.10" if auto else "0.04"}
+  preferred:
+    media: ["Digital Media|File", CD]
+
+# Number tracks independently on each disc (01-01, 02-01, ...).
+per_disc_numbering: yes
+
+# Use the original album year (not a reissue's), falling back to the release year.
+item_fields:
+  folder_year: "str(original_year or year or 'Unknown Year')"
+  disc_track: 'f"{{int(disc or 1):02d}}-{{int(track or 0):02d}}"'
+
+paths:
+  default: "$albumartist/$folder_year - $album%aunique{{}}/$disc_track - $title"
+  comp: "$albumartist/$folder_year - $album%aunique{{}}/$disc_track - $title"
+
+# Also clean release-group junk on albums imported as-is (no match applied).
+zero:
+  fields: comments label
+  comments: [pmedia]
+  label: [pmedia]
+  update_database: yes
+{optional_plugins}
+asciify_paths: no
+'''
+
+
+def organizer_data_dir() -> Path:
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    database_dir = data_home / "music-organizer"
+    database_dir.mkdir(parents=True, exist_ok=True)
+    return database_dir
+
+
+def organizer_library_db(destination: Path) -> Path:
+    """Return a persistent, destination-specific DB isolated from normal beets."""
+    destination_id = hashlib.sha256(os.fsencode(str(destination))).hexdigest()[:16]
+    return organizer_data_dir() / f"beets-{destination_id}.db"
+
+
+def paths_overlap(source: Path, destination: Path) -> bool:
+    return (
+        source == destination
+        or source in destination.parents
+        or destination in source.parents
+    )
+
+
+def beet_import_command(beet: str, config_path: Path, album_dirs: list[Path],
+                        log: Path | None = None) -> list[str]:
+    return [
+        # No --group-albums: it records files, not the folder, so incremental
+        # re-runs would never recognise the album as already imported.
+        beet, "-c", str(config_path), "import", *(["-l", str(log)] if log else []),
+        *map(str, album_dirs),
+    ]
+
+
+def preview_albums(
+    beet: str, album_dirs: list[Path], final_destination: Path,
+    auto: bool = False, fingerprint: bool = False,
+) -> int:
+    """Match albums into a throwaway DB, in place, and print beets' planned paths.
+
+    Nothing is copied or written: the import leaves files where they are and
+    `beet move --pretend` only reports where they would go.
+    """
+    with tempfile.TemporaryDirectory(prefix="music-organizer-preview-") as temp_name:
+        temp_root = Path(temp_name)
+        config_path = temp_root / "beets.yaml"
+        config_path.write_text(
+            make_config(final_destination, temp_root / "library.db", preview=True, auto=auto,
+                        fingerprint=fingerprint),
+            encoding="utf-8",
+        )
+        print("Matching releases...", flush=True)
+        result = subprocess.run(beet_import_command(beet, config_path, album_dirs), check=False)
+        if result.returncode != 0:
+            print(f"Preview import failed (exit code {result.returncode}).", file=sys.stderr)
+            return result.returncode
+        print("\nProposed destination paths:", flush=True)
+        # Exits non-zero with "No matching items found" when every album was skipped.
+        return subprocess.run([beet, "-c", str(config_path), "move", "--pretend"], check=False).returncode
+
+
+
+# Extra synchronized-lyrics providers. These are deliberately best-effort:
+# unofficial endpoints can change or rate-limit clients without notice.
+LYRICS_USER_AGENT = "MusicOrganizer/0.3"
+LYRICSPLUS_HOSTS = (
+    "https://lyricsplus.binimum.org",
+    "https://lyricsplus.atomix.one",
+    # Community mirrors from the upstream AmLyrics client.
+    "https://lyricsplus-seven.vercel.app",
+    "https://lyricsplus.prjktla.workers.dev",
+    "https://lyrics-plus-backend.vercel.app",
+)
+BETTER_LYRICS_HOSTS = (
+    # Current documented API, followed by its legacy-compatible host.
+    "https://api.betterlyrics.org",
+    "https://lyrics-api.boidu.dev",
+)
+# Formats write_embedded_lyrics() can tag.
+LYRICS_WRITABLE = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".wv", ".ape", ".m4a", ".m4b", ".mp4"}
+LYRICSPLUS_SOURCES = "apple,lyricsplus,musixmatch,spotify,qq,deezer,musixmatch-word"
+WORD_TIMESTAMP_RE = re.compile(r"<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>")
+LRC_LINE_RE = re.compile(r"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
+
+
+_refused_hosts: set[str] = set()
+
+
+def http_get(url: str, *, headers: dict[str, str] | None = None, timeout: float = 7.0) -> tuple[bytes, dict[str, str]] | None:
+    request_headers = {"User-Agent": LYRICS_USER_AGENT, "Accept": "application/json, application/xml, text/xml, text/plain, */*"}
+    if headers:
+        request_headers.update(headers)
+    request = urllib.request.Request(url, headers=request_headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read(), dict(response.headers.items())
+    except urllib.error.HTTPError as exc:
+        host = urllib.parse.urlsplit(url).netloc
+        if exc.code in (403, 429) and host not in _refused_hosts:
+            _refused_hosts.add(host)
+            print(f"  Warning: {host} answered HTTP {exc.code} (rate limit?); "
+                  "try a lower --lyrics-jobs.", file=sys.stderr, flush=True)
+        return None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None
+
+
+def response_ttml(payload: bytes, headers: dict[str, str]) -> str | None:
+    """Accept raw TTML or the common JSON wrappers used by lyric APIs."""
+    text = payload.decode("utf-8-sig", errors="replace").strip()
+    content_type = next((v for k, v in headers.items() if k.lower() == "content-type"), "")
+    if "json" in content_type.lower() or text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(data, dict):
+            candidates = [data.get("ttml"), data.get("ttmlContent"), data.get("lyrics")]
+            for key in ("data", "result", "payload"):
+                nested = data.get(key)
+                if isinstance(nested, dict):
+                    candidates.extend((nested.get("ttml"), nested.get("ttmlContent"), nested.get("lyrics")))
+            for candidate in candidates:
+                if isinstance(candidate, str) and "<" in candidate and ("<tt" in candidate or "<body" in candidate):
+                    return candidate
+        return None
+    if "<tt" in text or "<body" in text:
+        return text
+    return None
+
+
+def parse_ttml_time(value: str | None) -> int | None:
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        if value.endswith("ms"):
+            return int(float(value[:-2]))
+        if value.endswith("s"):
+            return int(float(value[:-1]) * 1000)
+        parts = value.split(":")
+        if len(parts) == 3:
+            hours, minutes, seconds = parts
+            return int((float(hours) * 3600 + float(minutes) * 60 + float(seconds)) * 1000)
+        if len(parts) == 2:
+            minutes, seconds = parts
+            return int((float(minutes) * 60 + float(seconds)) * 1000)
+    except ValueError:
+        return None
+    return None
+
+
+def format_lrc_time(milliseconds: int) -> str:
+    milliseconds = max(0, milliseconds)
+    minutes, remainder = divmod(milliseconds, 60_000)
+    seconds, millis = divmod(remainder, 1000)
+    return f"{minutes:02d}:{seconds:02d}.{millis // 10:02d}"
+
+
+def ttml_to_enhanced_lrc(ttml: str) -> tuple[str, bool] | None:
+    """Convert TTML spans into Enhanced LRC word timestamps."""
+    try:
+        root = ET.fromstring(ttml)
+    except ET.ParseError:
+        return None
+
+    def local(node) -> str:
+        return node.tag.rsplit("}", 1)[-1].lower()
+
+    def timed_spans(node) -> list:
+        return [n for n in node.iter() if n is not node and local(n) == "span" and n.attrib.get("begin")]
+
+    def render(node, pieces: list[str], starts: list[int]) -> None:
+        # Background vocals nest timed spans inside a timed span: time only the
+        # innermost ones, or the words are emitted twice.
+        for child in node:
+            if local(child) == "span" and child.attrib.get("begin") and not timed_spans(child):
+                start = parse_ttml_time(child.attrib.get("begin"))
+                content = "".join(child.itertext())
+                if start is not None:
+                    starts.append(start)
+                    pieces.append(f"<{format_lrc_time(start)}>{content}")
+                else:
+                    pieces.append(content)
+            else:
+                if child.text:
+                    pieces.append(child.text)
+                render(child, pieces, starts)
+            if child.tail:
+                pieces.append(child.tail)
+
+    lines: list[str] = []
+    has_word_timing = False
+    for paragraph in (node for node in root.iter() if local(node) == "p"):
+        line_start = parse_ttml_time(paragraph.attrib.get("begin"))
+        pieces: list[str] = [paragraph.text or ""]
+        starts: list[int] = []
+        render(paragraph, pieces, starts)
+        # One timed span can be a whole line; two or more means word/syllable timing.
+        if len(starts) > 1:
+            has_word_timing = True
+        content = "".join(pieces).strip()
+        if not content:
+            continue
+        if line_start is None and starts:
+            # Some TTML documents omit paragraph timing but time every span.
+            line_start = starts[0]
+        lines.append(f"[{format_lrc_time(line_start)}]{content}" if line_start is not None else content)
+
+    if not lines:
+        return None
+    result = "\n".join(lines).strip()
+    if not re.search(r"\[\d{2}:\d{2}\.\d{2}\]", result):
+        return None
+    return result, has_word_timing
+
+
+def norm_match(value: str) -> str:
+    value = unicodedata.normalize("NFKD", value or "").casefold()
+    return "".join(ch for ch in value if ch.isalnum())
+
+
+def lookup_apple_track_id(title: str, artist: str, album: str, duration: float) -> str | None:
+    """Resolve an Apple catalogue track ID using the public iTunes Search API."""
+    term = urllib.parse.urlencode({"term": f"{title} {artist}", "entity": "song", "limit": 12, "country": "us"})
+    response = http_get(f"https://itunes.apple.com/search?{term}", timeout=6)
+    if not response:
+        return None
+    try:
+        data = json.loads(response[0].decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+    target_title = norm_match(title)
+    target_artist = norm_match(artist)
+    target_album = norm_match(album)
+    best_id: str | None = None
+    best_score = 0.0
+    for row in data.get("results", []):
+        if not isinstance(row, dict) or not row.get("trackId"):
+            continue
+        candidate_title = norm_match(str(row.get("trackName", "")))
+        candidate_artist = norm_match(str(row.get("artistName", "")))
+        candidate_album = norm_match(str(row.get("collectionName", "")))
+        title_score = difflib.SequenceMatcher(None, target_title, candidate_title).ratio()
+        artist_score = difflib.SequenceMatcher(None, target_artist, candidate_artist).ratio()
+        album_score = difflib.SequenceMatcher(None, target_album, candidate_album).ratio() if target_album and candidate_album else 0.5
+        candidate_duration = float(row.get("trackTimeMillis", 0) or 0) / 1000
+        duration_score = 1.0 if duration <= 0 or candidate_duration <= 0 else max(0.0, 1.0 - abs(duration - candidate_duration) / 8.0)
+        score = title_score * 0.55 + artist_score * 0.25 + album_score * 0.10 + duration_score * 0.10
+        if title_score >= 0.88 and artist_score >= 0.72 and score > best_score:
+            best_score = score
+            best_id = str(row["trackId"])
+    return best_id
+
+
+def fetch_paxsenix(track_id: str) -> str | None:
+    """Apple Music TTML through the Paxsenix proxy (best-effort fallback)."""
+    url = f"https://lyrics.paxsenix.org/apple-music/lyrics?id={urllib.parse.quote(track_id)}&ttml=true"
+    response = http_get(url, timeout=6)
+    return response_ttml(*response) if response else None
+
+
+def fetch_zarz(track_id: str) -> str | None:
+    """Fetch Apple Music TTML from Zarz-LRC."""
+    url = f"https://api.zarz.moe/apple-music/lyrics?id={urllib.parse.quote(track_id)}&v=1"
+    response = http_get(url, timeout=6)
+    if not response:
+        return None
+    payload = response_ttml(*response)
+    if payload:
+        return payload
+    try:
+        data = json.loads(response[0].decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return None
+    if isinstance(data, dict):
+        candidate = data.get("ttmlContent")
+        if not isinstance(candidate, str) and isinstance(data.get("data"), dict):
+            candidate = data["data"].get("ttmlContent")
+        if isinstance(candidate, str) and "<tt" in candidate:
+            return candidate
+    return None
+
+
+def better_lyrics_headers(host: str) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    api_key = os.environ.get("BETTERLYRICS_API_KEY")
+    # Only the documented host gets the key, not the legacy mirror.
+    if api_key and host == BETTER_LYRICS_HOSTS[0]:
+        headers["X-API-Key"] = api_key
+    return headers
+
+
+def fetch_better_lyrics(title: str, artist: str, album: str, duration: float) -> str | None:
+    """Fetch syllable-timed TTML; API checks lrc.red by ISRC before upstream."""
+    params = urllib.parse.urlencode({"s": title, "a": artist, "al": album, "d": str(max(1, int(round(duration))))})
+    for host in BETTER_LYRICS_HOSTS:
+        response = http_get(f"{host}/getLyrics?{params}", headers=better_lyrics_headers(host), timeout=6)
+        if not response:
+            continue
+        payload = response_ttml(*response)
+        if payload:
+            return payload
+    return None
+
+
+def fetch_better_lyrics_qq(title: str, artist: str, album: str, duration: float) -> str | None:
+    """Fetch QQ's QRC response, which contains per-word start/duration cues."""
+    params = urllib.parse.urlencode({"s": title, "a": artist, "al": album, "d": str(max(1, int(round(duration))) )})
+    for host in BETTER_LYRICS_HOSTS:
+        response = http_get(f"{host}/qq/getLyrics?{params}", headers=better_lyrics_headers(host), timeout=6)
+        if not response:
+            continue
+        try:
+            data = json.loads(response[0].decode("utf-8-sig", errors="replace"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            qrc = data.get("lyrics")
+            if isinstance(qrc, str) and "QrcInfos" in qrc:
+                return qrc
+    return None
+
+
+def qrc_to_enhanced_lrc(qrc: str, title: str, artist: str) -> str | None:
+    """Convert QQ QRC's absolute millisecond word cues into Enhanced LRC."""
+    # QQ wraps the actual QRC text in a LyricContent XML attribute. XML
+    # normalizes literal newlines inside attributes to spaces, so extract the
+    # raw attribute first and then decode XML entities to retain line breaks.
+    raw_body = re.search(r'LyricContent="([\s\S]*?)"\s*/?>', qrc)
+    if raw_body:
+        body = html.unescape(raw_body.group(1))
+    elif "QrcInfos" not in qrc:
+        body = qrc
+    else:
+        return None
+
+    lines: list[str] = []
+    normalized_title = norm_match(title)
+    normalized_artist = norm_match(artist)
+    credit_prefixes = (
+        "lyricsby", "composedby", "arrangedby", "producer:",
+        "作词", "作曲", "编曲", "制作人",
+    )
+    line_header = re.compile(r"^\[(\d+),(\d+)\](.*)$")
+    word_token = re.compile(r"\((\d+),(\d+)\)")
+
+    for raw_line in body.splitlines():
+        raw_line = raw_line.strip()
+        match = line_header.match(raw_line)
+        if not match:
+            continue
+        line_start = int(match.group(1))
+        rest = match.group(3)
+        parts: list[str] = []
+        cursor = 0
+        word_count = 0
+        for token in word_token.finditer(rest):
+            word = rest[cursor:token.start()]
+            word_start = int(token.group(1))
+            if word:
+                parts.append(f"<{format_lrc_time(word_start)}>{word}")
+                word_count += 1
+            cursor = token.end()
+        tail = rest[cursor:]
+        if tail:
+            parts.append(tail)
+        text_only = "".join(re.sub(r"<\d{2}:\d{2}\.\d{2}>", "", part) for part in parts).strip()
+        normalized_line = norm_match(text_only)
+        if not text_only or not parts:
+            continue
+        # Only before the first sung line: choruses often repeat the title.
+        if not lines:
+            if normalized_line in {normalized_title, normalized_artist}:
+                continue
+            if normalized_title and normalized_artist and normalized_line.startswith(normalized_title + normalized_artist):
+                continue
+            folded = text_only.casefold().replace(" ", "")
+            if any(folded.startswith(prefix) for prefix in credit_prefixes):
+                continue
+        if word_count == 0:
+            continue
+        line = f"[{format_lrc_time(line_start)}]{''.join(parts)}"
+        lines.append(line)
+
+    return "\n".join(lines) if lines else None
+
+
+def fetch_lyricsplus(title: str, artist: str, album: str, duration: float, isrc: str) -> str | None:
+    """Query LyricsPlus' synced TTML endpoint and rotate its public mirrors."""
+    query = {
+        "title": title,
+        "artist": artist,
+        "album": album,
+        "duration": f"{duration:.3f}" if duration else "",
+        "source": LYRICSPLUS_SOURCES,
+    }
+    if isrc:
+        query["isrc"] = isrc
+    params = urllib.parse.urlencode({k: v for k, v in query.items() if v})
+    headers = {"X-Client-Package": "MusicOrganizer/0.3"}
+    for host in LYRICSPLUS_HOSTS:
+        response = http_get(f"{host}/v1/ttml/get?{params}", headers=headers, timeout=7)
+        if response:
+            payload = response_ttml(*response)
+            if payload:
+                return payload
+    return None
+
+
+def fetch_amll(apple_track_id: str) -> str | None:
+    if not apple_track_id:
+        return None
+    url = "https://api.amll.dev/v1/lyrics/get?" + urllib.parse.urlencode({"appleMusicId": apple_track_id})
+    response = http_get(url, timeout=6)
+    if not response:
+        return None
+    payload = response_ttml(*response)
+    if payload:
+        return payload
+    try:
+        data = json.loads(response[0].decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return None
+    if isinstance(data, dict):
+        nested = data.get("data")
+        candidate = nested.get("lyrics") if isinstance(nested, dict) else None
+        if isinstance(candidate, str) and "<tt" in candidate:
+            return candidate
+    return None
+
+
+def get_easy_tag(tags, *names: str) -> str:
+    for name in names:
+        value = tags.get(name)
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else ""
+        if value:
+            return str(value).strip()
+    return ""
+
+
+def read_embedded_lyrics(audio, path: Path) -> str:
+    tags = getattr(audio, "tags", None)
+    if not tags:
+        return ""
+    if path.suffix.lower() == ".mp3":
+        try:
+            synced_frames = tags.getall("SYLT")
+            unsynced_frames = tags.getall("USLT")
+            plain_text = str(unsynced_frames[0].text or "") if unsynced_frames else ""
+            if synced_frames:
+                if not plain_text:
+                    # No plain-text companion; don't risk replacing a
+                    # synchronized frame whose granularity we cannot inspect.
+                    return "[<00:00.00>SYNCED-LYRICS-FRAME]"
+                segments = getattr(synced_frames[0], "text", []) or []
+                segment_count = len(segments)
+                lyric_word_count = len(re.findall(r"\S+", plain_text))
+                # Beets writes one SYLT entry per timed lyric segment. A
+                # line-synced file has roughly one segment per line; a
+                # word-synced file has many more, usually near the word count.
+                if segment_count >= 5 and lyric_word_count and lyric_word_count / segment_count <= 2.0:
+                    return "[<00:00.00>WORD-SYNCED-SYLT]"
+            if plain_text:
+                return plain_text
+        except AttributeError:
+            pass
+    for key in ("LYRICS", "lyrics", "UNSYNCEDLYRICS", "\xa9lyr"):
+        try:
+            value = tags.get(key)
+        except AttributeError:
+            value = None
+        if value:
+            if isinstance(value, (list, tuple)):
+                return str(value[0])
+            return str(value)
+    return ""
+
+
+def is_word_synced(lyrics: str) -> bool:
+    return bool(WORD_TIMESTAMP_RE.search(lyrics or ""))
+
+
+def lrc_timestamp_to_ms(line: str) -> int | None:
+    match = LRC_LINE_RE.match(line)
+    if not match:
+        return None
+    minutes, seconds, fraction = match.groups()
+    millis = int((fraction or "0").ljust(3, "0")[:3])
+    return (int(minutes) * 60 + int(seconds)) * 1000 + millis
+
+
+def write_embedded_lyrics(path: Path, lyrics: str, provider: str) -> bool:
+    """Write enhanced LRC into the file's native lyric tag/frame."""
+    try:
+        from mutagen import File as MutagenFile
+        from mutagen.id3 import SYLT, TXXX, USLT
+    except ImportError:
+        print("  mutagen is unavailable in the beets environment; skipping provider lyrics.", file=sys.stderr)
+        return False
+
+    suffix = path.suffix.lower()
+    try:
+        audio = MutagenFile(path, easy=False)
+        if audio is None:
+            return False
+
+        if suffix == ".mp3":
+            if audio.tags is None:
+                audio.add_tags()
+            audio.tags.delall("USLT")
+            audio.tags.delall("SYLT")
+            audio.tags.delall("TXXX:LYRICS_SOURCE")
+            audio.tags.add(USLT(encoding=3, lang="eng", desc="", text=lyrics))
+            timed_lines = []
+            word_tag = re.compile(r"<([0-9]{1,2}):([0-9]{2})(?:\.([0-9]{1,3}))?>")
+            for line in lyrics.splitlines():
+                body = LRC_LINE_RE.sub("", line, count=1).strip()
+                matches = list(word_tag.finditer(body))
+                if matches:
+                    # ID3 SYLT supports a timestamp for each text segment;
+                    # retain word-level timing instead of collapsing it to
+                    # one timestamp for the complete lyric line.
+                    for word_index, match in enumerate(matches):
+                        end = matches[word_index + 1].start() if word_index + 1 < len(matches) else len(body)
+                        text_segment = body[match.end():end]
+                        if not text_segment:
+                            continue
+                        fraction = (match.group(3) or "0").ljust(3, "0")[:3]
+                        timestamp = (int(match.group(1)) * 60 + int(match.group(2))) * 1000 + int(fraction)
+                        timed_lines.append((text_segment, timestamp))
+                else:
+                    timestamp = lrc_timestamp_to_ms(line)
+                    if timestamp is not None:
+                        clean = body.strip()
+                        if clean:
+                            timed_lines.append((clean, timestamp))
+            if timed_lines:
+                audio.tags.add(SYLT(encoding=3, lang="eng", format=2, type=1, desc="", text=timed_lines))
+            audio.tags.add(TXXX(encoding=3, desc="LYRICS_SOURCE", text=provider))
+        elif suffix in {".flac", ".ogg", ".oga", ".opus", ".wv", ".ape"}:
+            if audio.tags is None:
+                audio.add_tags()
+            audio["LYRICS"] = [lyrics]
+            audio["LYRICS_SOURCE"] = [provider]
+        elif suffix in {".m4a", ".m4b", ".mp4"}:
+            audio["\xa9lyr"] = [lyrics]
+            audio["----:com.apple.iTunes:LYRICS_SOURCE"] = [provider.encode("utf-8")]
+        else:
+            return False
+        audio.save()
+        return True
+    except Exception as exc:
+        print(f"  Could not write lyrics to {path.name}: {exc}", file=sys.stderr)
+        return False
+
+
+def beets_python_interpreter(beet: str) -> str | None:
+    """Find the Python interpreter in uv's isolated beets environment."""
+    executable = Path(beet).resolve()
+    candidate = executable.parent / "python"
+    if candidate.is_file():
+        return str(candidate)
+    if executable.is_file():
+        try:
+            first_line = executable.open("r", encoding="utf-8", errors="ignore").readline().strip()
+            if first_line.startswith("#!"):
+                shebang = first_line[2:].split()[0]
+                if Path(shebang).is_file():
+                    return shebang
+        except OSError:
+            pass
+    return None
+
+
+def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tuple[str, list[str]]:
+    """Try to upgrade one track; return (upgraded|kept|miss, log lines)."""
+    from mutagen import File as MutagenFile
+
+    log: list[str] = []
+    looked_up = False
+    try:
+        easy_audio = MutagenFile(path, easy=True)
+        if easy_audio is None:
+            return "miss", log
+        tags = easy_audio.tags or {}
+        title = get_easy_tag(tags, "title") or path.stem
+        artist = get_easy_tag(tags, "artist", "albumartist", "album artist")
+        album = get_easy_tag(tags, "album")
+        isrc = get_easy_tag(tags, "isrc")
+        duration = float(getattr(getattr(easy_audio, "info", None), "length", 0) or 0)
+        raw_audio = MutagenFile(path, easy=False)
+        current = read_embedded_lyrics(raw_audio, path) if raw_audio else ""
+        if is_word_synced(current) and not force:
+            return "kept", log
+        looked_up = True
+
+        log.append(f"  [{index}/{total}] {artist} — {title}")
+        apple_id = lookup_apple_track_id(title, artist, album, duration)
+        # Providers are lazy and queried in priority order; stop at the
+        # first usable word/syllable-timed result instead of hammering every API.
+        provider_calls = []
+        # Prioritize the dedicated Apple Music TTML mirrors, then the
+        # Better Lyrics cache (which checks lrc.red by ISRC), then QQ,
+        # LyricsPlus and the smaller AMLL community catalogue.
+        if apple_id:
+            provider_calls.append(("Zarz-LRC / Apple Music", "ttml", lambda: fetch_zarz(apple_id)))
+            provider_calls.append(("Paxsenix / Apple Music", "ttml", lambda: fetch_paxsenix(apple_id)))
+        provider_calls.append(("Better Lyrics (lrc.red first)", "ttml", lambda: fetch_better_lyrics(title, artist, album, duration)))
+        provider_calls.append(("Better Lyrics QQ (word-timed)", "qrc", lambda: fetch_better_lyrics_qq(title, artist, album, duration)))
+        provider_calls.append(("LyricsPlus", "ttml", lambda: fetch_lyricsplus(title, artist, album, duration, isrc)))
+        if apple_id:
+            provider_calls.append(("AMLL", "ttml", lambda: fetch_amll(apple_id)))
+
+        for provider, format_name, fetch in provider_calls:
+            payload = fetch()
+            if not payload:
+                continue
+            if format_name == "qrc":
+                lrc = qrc_to_enhanced_lrc(payload, title, artist)
+                word_timed = bool(lrc)
+            else:
+                converted = ttml_to_enhanced_lrc(payload)
+                if not converted:
+                    continue
+                lrc, word_timed = converted
+            if not word_timed or not lrc:
+                continue
+            if write_embedded_lyrics(path, lrc, provider):
+                log.append(f"      upgraded with {provider} (word/syllable timing)")
+                return "upgraded", log
+        if current:
+            log.append("      kept existing embedded lyrics (no higher-resolution match)")
+        else:
+            log.append("      no additional word-synced match; LRCLIB/LRCMUX results remain if found")
+        return "miss", log
+    except Exception as exc:
+        log.append(f"      lyrics lookup failed for {path.name}: {exc}")
+        return "miss", log
+    finally:
+        # Keep polite spacing between lookups made by the same worker.
+        if looked_up:
+            time.sleep(0.25)
+
+
+def lyrics_worker(track_paths: list[Path], jobs: int, force: bool) -> int:
+    """Fill line-synced lyrics with word/syllable-timed TTML where available."""
+    try:
+        import mutagen  # noqa: F401
+    except ImportError:
+        print("Cannot import mutagen. Install beets with uv: uv tool install 'beets[lyrics]'.", file=sys.stderr)
+        return 2
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    tracks = sorted(
+        path for path in track_paths
+        if path.is_file() and path.suffix.lower() in LYRICS_WRITABLE
+    )
+    print(f"Checking {len(tracks)} newly imported track(s) for higher-resolution synced lyrics "
+          f"({jobs} in parallel).")
+    counts = {"upgraded": 0, "kept": 0, "miss": 0}
+    # Each task writes only its own file, so threads never touch the same tags.
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = [
+            pool.submit(upgrade_track_lyrics, path, index, len(tracks), force)
+            for index, path in enumerate(tracks, start=1)
+        ]
+        for future in as_completed(futures):
+            status, log = future.result()
+            counts[status] += 1
+            if log:
+                print("\n".join(log), flush=True)
+
+    print(f"Lyrics pass complete: upgraded {counts['upgraded']}; already word-synced {counts['kept']}; "
+          f"no upgrade {counts['miss']}.")
+    return 0
+
+
+def run_extra_lyrics_worker(beet: str, track_paths: list[Path], jobs: int, force: bool) -> int:
+    python = beets_python_interpreter(beet)
+    if not python:
+        print("Could not locate Python inside the uv beets environment; skipping extra lyrics providers.", file=sys.stderr)
+        return 2
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".txt", prefix="music-organizer-tracks-", delete=False) as manifest:
+        manifest_path = Path(manifest.name)
+        for path in track_paths:
+            manifest.write(str(path.resolve()) + "\n")
+    try:
+        return subprocess.run(
+            [python, str(Path(__file__).resolve()), "--lyrics-worker", str(manifest_path), str(jobs), str(int(force))],
+            check=False,
+        ).returncode
+    finally:
+        manifest_path.unlink(missing_ok=True)
+
+
+def write_config(destination: Path, library_db: Path, **options) -> Path:
+    """Write the library's config next to its DB; it stays for later `beet` use.
+
+    Only defaults belong here: a run's --force/--move/--auto must not leak into
+    later manual `beet import` runs, so main() puts those in a temporary config.
+    """
+    config_path = library_db.with_suffix(".yaml")
+    config_path.write_text(make_config(destination, library_db, **options), encoding="utf-8")
+    return config_path
+
+
+def lyrics_pass(beet: str, config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True) -> None:
+    """Upgrade lyrics in the files, then copy them into the beets DB so a later
+    `beet write` cannot restore the older LRCLIB lyrics."""
+    print("\nFetching higher-resolution synchronized lyrics from Zarz/Paxsenix Apple Music, Better Lyrics/lrc.red, QQ, LyricsPlus and AMLL...", flush=True)
+    if run_extra_lyrics_worker(beet, track_paths, jobs, force) != 0:
+        print("Additional lyrics pass did not complete successfully; Beets' LRCLIB/LRCMUX lyrics are retained.", file=sys.stderr)
+    if not sync_db:
+        return
+    # update only re-reads files whose mtime changed, so this stays cheap.
+    # stdout would print every changed lyric in full.
+    result = subprocess.run(
+        [beet, "-c", str(config_path), "update", "-M", "-F", "lyrics"],
+        check=False, stdout=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        print("Could not sync upgraded lyrics into the beets database.", file=sys.stderr)
+
+
+def audio_files(directory: Path) -> set[Path]:
+    return {
+        path.resolve() for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS
+    }
+
+
+def main() -> int:
+    if len(sys.argv) == 5 and sys.argv[1] == "--lyrics-worker":
+        manifest = Path(sys.argv[2]).expanduser().resolve()
+        try:
+            paths = [Path(line).expanduser() for line in manifest.read_text(encoding="utf-8").splitlines() if line.strip()]
+        except OSError as exc:
+            print(f"Cannot read lyrics-worker manifest: {exc}", file=sys.stderr)
+            return 2
+        return lyrics_worker(paths, int(sys.argv[3]), sys.argv[4] == "1")
+
+    parser = argparse.ArgumentParser(
+        description="Normalize and tag a source/artist/album music tree with beets."
+    )
+    parser.add_argument("source", type=Path, nargs="?", help="Root containing artist folders")
+    parser.add_argument("destination", type=Path, nargs="?", help="New organized music library")
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="Resolve MusicBrainz matches and show exact output paths without changing source/destination",
+    )
+    parser.add_argument(
+        "--force", action="store_true",
+        help="Redo work already done: re-import albums already in the library (replacing "
+             "them) and refetch lyrics, genres and ReplayGain. Without it, re-runs change nothing.",
+    )
+    parser.add_argument(
+        "--auto", action="store_true",
+        help="Unattended: apply strong MusicBrainz matches without asking and skip "
+             "uncertain albums (re-run without --auto to handle those)",
+    )
+    parser.add_argument(
+        "--fingerprint", action="store_true",
+        help="Also match by audio fingerprint (AcoustID): helps badly tagged files, slower",
+    )
+    parser.add_argument(
+        "--move", action="store_true",
+        help="Move files out of the source instead of copying (stops torrent seeding)",
+    )
+    parser.add_argument(
+        "--no-lyrics", action="store_true",
+        help="Do not fetch lyrics at all (faster imports)",
+    )
+    parser.add_argument(
+        "--lyrics-only", type=Path, metavar="LIBRARY",
+        help="Only run the word-synced lyrics pass over every track in an organized LIBRARY "
+             "(retry after a failed or interrupted pass); no import is done",
+    )
+    parser.add_argument(
+        # The APIs rate-limit (iTunes Search: ~20 requests/min), so keep this low.
+        "--lyrics-jobs", type=int, default=4, metavar="N",
+        help="Tracks to look up in parallel (default: %(default)s)",
+    )
+    args = parser.parse_args()
+    if args.lyrics_jobs < 1:
+        parser.error("--lyrics-jobs must be at least 1.")
+    # Isolate from the user's own beets config (e.g. `autotag: no` would disable matching).
+    data_dir = organizer_data_dir()
+    os.environ["BEETSDIR"] = str(data_dir)
+
+    beet = shutil.which("beet")
+    if not beet:
+        print(
+            "Error: 'beet' was not found. Install beets with uv: "
+            "uv tool install 'beets[lyrics]'",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.lyrics_only:
+        if args.source or args.destination or args.no_lyrics or args.dry_run or args.move:
+            parser.error("--lyrics-only takes no source/destination and no --dry-run/--no-lyrics/--move.")
+        library = args.lyrics_only.expanduser().resolve()
+        if not library.is_dir():
+            parser.error(f"Library directory does not exist: {library}")
+        library_db = organizer_library_db(library)
+        # A folder never imported by this script has no DB to keep in sync.
+        sync_db = library_db.exists()
+        config_path = write_config(library, library_db)
+        lyrics_pass(beet, config_path, sorted(audio_files(library)), args.lyrics_jobs, args.force,
+                    sync_db=sync_db)
+        return 0
+
+    if not args.source or not args.destination:
+        parser.error("source and destination are required (or use --lyrics-only LIBRARY).")
+    source = args.source.expanduser().resolve()
+    destination = args.destination.expanduser().resolve()
+
+    if not source.is_dir():
+        parser.error(f"Source directory does not exist: {source}")
+    if paths_overlap(source, destination):
+        parser.error("Source and destination must be separate, non-overlapping directories.")
+
+    albums = album_directories(source)
+    if not albums:
+        print(
+            "No audio found. Expected a directory shaped like source/Artist/Album/track.flac.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(f"Source:      {source}")
+    print(f"Destination: {destination}")
+    print(f"Albums found: {len(albums)}")
+
+    if args.dry_run:
+        print(
+            "DRY RUN: MusicBrainz matching runs normally against a temporary database; "
+            "no file is copied, moved or written.\n"
+            "Lyrics, artwork and ReplayGain are skipped."
+        )
+        try:
+            result_code = preview_albums(beet, albums, destination, args.auto, args.fingerprint)
+        except KeyboardInterrupt:
+            print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
+            return 130
+        print(f"\nPreview finished. Albums checked: {len(albums)}.")
+        return 1 if result_code else 0
+
+    destination.mkdir(parents=True, exist_ok=True)
+    import_started = time.time()
+    library_db = organizer_library_db(destination)
+    config_path = write_config(destination, library_db)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", suffix=".yaml", prefix="music-organizer-run-", delete=False,
+    ) as run_config:
+        run_config.write(make_config(
+            destination, library_db, lyrics=not args.no_lyrics, force=args.force, move=args.move,
+            auto=args.auto, fingerprint=args.fingerprint,
+        ))
+    run_config_path = Path(run_config.name)
+    # beets appends here every album it skipped or imported as-is.
+    import_log = library_db.with_suffix(".import.log")
+
+    print(f"The source files will be {'moved' if args.move else 'copied'}.")
+    if not args.force:
+        print("Albums already imported are skipped (use --force to re-import them).")
+    print(f"Organizer database: {library_db}")
+    print("This database is isolated from your regular beets library. Manage it later with:")
+    print(f"  BEETSDIR={data_dir} beet -c {config_path} ls")
+    if args.auto:
+        print("--auto: strong matches are applied; uncertain albums are skipped.\n")
+    else:
+        print("Beets will ask you to confirm each MusicBrainz match.\n")
+
+    # One beets run for all albums: its threaded pipeline reads, fingerprints and
+    # looks up the next albums while you answer the prompt for the current one.
+    try:
+        result = subprocess.run(
+            beet_import_command(beet, run_config_path, albums, import_log), check=False,
+        )
+        failures = int(result.returncode != 0)
+        if failures:
+            print(f"Beets exited with code {result.returncode}.", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("\nInterrupted. Completed imports remain in the destination; "
+              f"run --lyrics-only {destination} to fetch their lyrics.", file=sys.stderr)
+        return 130
+    finally:
+        run_config_path.unlink(missing_ok=True)
+
+    print(f"\nFinished. Albums attempted: {len(albums)}{'; beets reported an error' if failures else ''}.")
+    print(f"Organized library: {destination}")
+    print(f"Skipped albums are logged in {import_log}; re-run the same command to retry them.")
+
+    if not args.no_lyrics:
+        # mtime, not a before/after diff: --force re-imports files at the same paths.
+        newly_imported = sorted(
+            path for path in audio_files(destination) if path.stat().st_mtime >= import_started
+        )
+        if newly_imported:
+            lyrics_pass(beet, config_path, newly_imported, args.lyrics_jobs, args.force)
+        else:
+            print("\nNo new destination tracks were created; extra lyrics lookup skipped.")
+
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
