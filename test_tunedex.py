@@ -158,6 +158,26 @@ def test_diff_libraries():
     ]
 
 
+def test_album_directories():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for rel in ["Muse/Showbiz/01.flac", "Muse/Absolution/CD1/01.flac", "Muse/Absolution/CD2/01.flac",
+                    "Tool/01.flac", "Album/CD1/01.flac", "Album/CD2/01.flac"]:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).touch()
+        assert om.album_directories(root) == [root / "Album", root / "Muse/Absolution",
+                                              root / "Muse/Showbiz", root / "Tool"]
+        assert om.album_directories(root / "Album") == [root / "Album"]  # one multi-disc album
+        assert om.album_directories(root / "Tool") == [root / "Tool"]  # one album, tracks directly
+        assert not om.still_downloading(root / "Album")
+        (root / "Album/CD2/02.flac.!qB").touch()
+        assert om.still_downloading(root / "Album")
+        log = (f"import started Tue\nskip {root}/Album/CD1; {root}/Album/CD2\n"
+               f"skip {root}/Gone\nasis {root}/Tool\nskip {root}/Muse/Showbiz\nskip {root}/Album\n")
+        assert om.skipped_albums(log) == [root / "Album", root / "Muse/Showbiz"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

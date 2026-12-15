@@ -1,0 +1,90 @@
+# tunedex
+
+Import music folders into a clean library with [beets](https://beets.io):
+MusicBrainz tags, full-size covers, ReplayGain and word-synced lyrics.
+
+## Install
+
+```sh
+./install.sh
+```
+
+The script installs beets 2.15.0 with uv and links `~/.local/bin/tunedex`.
+Install ffmpeg and flac yourself.
+
+## Configuration
+
+`~/.config/tunedex/config.toml`:
+
+```toml
+library = "~/Music/flac"
+```
+
+When a command leaves out DESTINATION or LIBRARY, tunedex uses this folder.
+
+## Import
+
+```sh
+tunedex SOURCE [DESTINATION]
+```
+
+SOURCE is a folder of artist folders (`Artist/Album/track.flac`), one artist
+folder or one album folder. tunedex copies the files and leaves the source as it
+was, so torrents keep seeding. Add `--move` to move the files instead.
+
+| Option | Effect |
+|---|---|
+| `--auto` | Apply strong matches without prompts and skip uncertain albums. |
+| `--retry` | Ask about each album that earlier runs skipped. No SOURCE is needed. |
+| `--dry-run` | Show the matches and output paths. Change nothing. |
+| `--fingerprint` | Also match by audio fingerprint (AcoustID). Slower. |
+| `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. |
+| `--no-lyrics` | Do not fetch lyrics. |
+
+tunedex skips album folders that are still downloading (`.!qB`, `.part`,
+`.crdownload` files). Re-runs change nothing, with one exception: when a new copy
+of a track has better quality (bit depth, sample rate, then bitrate), it replaces
+the old track. The old file goes to `~/.local/share/tunedex/beets-*.replaced`.
+
+At the end of a run, tunedex lists the albums it skipped and checks the new tracks.
+
+## Library tools
+
+All of these change nothing, except `--lyrics-only`.
+
+| Command | Effect |
+|---|---|
+| `tunedex --check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. |
+| `tunedex --find-hires` | List the albums under 24-bit, with a Qobuz search link for each. |
+| `tunedex --diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. |
+| `tunedex --lyrics-only` | Fetch lyrics again for every track (for example, after an interrupted run). |
+
+## Import when a torrent finishes (qBittorrent)
+
+Go to Tools → Options → Downloads, select "Run external program on torrent
+finished" and type:
+
+```sh
+/home/srv/source/tunedex/qbittorrent-hook.sh "%L" "%F"
+```
+
+The hook imports each finished torrent of the `music` category with `--auto` and
+ignores the others. To use another category, set `TUNEDEX_CATEGORY`. The output
+goes to `~/.local/share/tunedex/hook.log`. Albums with no strong match are
+skipped: run `tunedex --retry` to choose their matches. When two torrents finish
+together, the second import waits for the first.
+
+To make sure tunedex never imports a half-downloaded album, also select
+"Append .!qB extension to incomplete files" in the same tab.
+
+## Data
+
+Each library has its own beets database and import log in
+`~/.local/share/tunedex/`. To use beets on it directly, run the `beet` command
+that tunedex prints at the start of an import.
+
+## Tests
+
+```sh
+python3 test_tunedex.py
+```
