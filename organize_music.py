@@ -89,6 +89,10 @@ def make_config(
     # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
     # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
     plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "inline", "zero"]
+    # Without --force, a duplicate album replaces only the tracks it has in better
+    # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
+    if not force and not preview:
+        plugin_names.append("quality_upgrade")
     if not preview:
         plugin_names += [
             # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
@@ -136,10 +140,14 @@ replaygain:
 '''.format(yaml_force=yaml_force)
 
     destination_yaml = json.dumps(str(destination))
+    plugin_dir_yaml = json.dumps(str(Path(__file__).resolve().parent / "beetsplug"))
+    # Lower-quality tracks replaced by an upgrade; delete them yourself when sure.
+    replaced_dir_yaml = json.dumps(str(library_db.with_suffix(".replaced")))
     library_yaml = json.dumps(str(library_db))
     # Per-library state file: the global one would let dry runs mark albums as imported.
     statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")))
-    # Idempotent default: skip albums already imported; --force replaces them.
+    # Idempotent default: skip albums already imported (quality_upgrade switches
+    # this to a per-track upgrade once it is loaded); --force replaces them.
     duplicate_action = "remove" if force else "skip"
     incremental = "no" if force else "yes"
     # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
@@ -152,8 +160,12 @@ replaygain:
 library: {library_yaml}
 statefile: {statefile_yaml}
 
+pluginpath: [{plugin_dir_yaml}]
 plugins:
 {plugin_yaml}
+
+quality_upgrade:
+  replaced_dir: {replaced_dir_yaml}
 
 import:
   autotag: yes
@@ -165,8 +177,6 @@ import:
   # applying the MusicBrainz match, so stale fields can't survive.
   from_scratch: yes
   duplicate_action: {duplicate_action}
-  # When asked about a duplicate, show format, bit depth and bitrate of both copies.
-  duplicate_verbose_prompt: yes
   incremental: {incremental}
   # Skipped albums (e.g. uncertain --auto matches) are not recorded as done,
   # so the next run offers them again.
@@ -1321,7 +1331,9 @@ def main() -> int:
 
     print(f"The source files will be {'moved' if args.move else 'copied'}.")
     if not args.force:
-        print("Albums already imported are skipped (use --force to re-import them).")
+        print("Albums already in the library replace only tracks they have in better quality; "
+              f"replaced files go to {library_db.with_suffix('.replaced')} "
+              "(use --force to re-import whole albums).")
     print(f"Organizer database: {library_db}")
     print("This database is isolated from your regular beets library. Manage it later with:")
     print(f"  BEETSDIR={data_dir} beet -c {config_path} ls")
