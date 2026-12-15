@@ -6,4 +6,4 @@ category=$1 content=$2
 [ "$category" = "${TUNEDEX_CATEGORY:-music}" ] || exit 0
 log=${XDG_DATA_HOME:-$HOME/.local/share}/tunedex/hook.log
 mkdir -p "$(dirname "$log")"
-exec "$HOME/.local/bin/tunedex" "$content" --auto >>"$log" 2>&1
+exec "$HOME/.local/bin/tunedex" import "$content" --auto >>"$log" 2>&1

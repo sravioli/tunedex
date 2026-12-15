@@ -21,7 +21,7 @@ ln -sfn "$repo/tunedex.py" "$bin_dir/tunedex"
 echo "Installed: $bin_dir/tunedex -> $repo/tunedex.py"
 
 for tool in ffmpeg flac; do
-    command -v "$tool" >/dev/null 2>&1 || echo "Warning: $tool not found (needed for ReplayGain and --check)." >&2
+    command -v "$tool" >/dev/null 2>&1 || echo "Warning: $tool not found (needed for ReplayGain and tunedex check)." >&2
 done
 case ":$PATH:" in
     *":$bin_dir:"*) ;;

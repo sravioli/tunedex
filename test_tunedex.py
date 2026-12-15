@@ -114,7 +114,7 @@ def test_import_log_summary():
         "asis /other/Album; /other/Album/CD2",
     ])
     assert om.import_log_summary(log, Path("/src")) == [
-        "\nSkipped, no confident match (re-run without --auto to choose one) (1):",
+        "\nSkipped, no confident match (run `tunedex retry` to choose one) (1):",
         "  Muse/Origin of Symmetry",
         "\nImported as-is, without a MusicBrainz match (1):",
         "  /other/Album",
