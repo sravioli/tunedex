@@ -36,7 +36,7 @@ def qobuz_search_url(artist: str, album: str) -> str:
 
 
 
-def run(library: Path, library_db: Path, open_links: bool) -> int:
+def run(library: Path, library_db: Path, open_links: bool, include_recorded: bool = False) -> int:
     """List the library's albums under 24-bit, then record the ones the user found only in 16-bit."""
     result = subprocess.run(
         [*BEET, "-c", str(write_config(library, library_db)), "ls", "-f",
@@ -47,13 +47,15 @@ def run(library: Path, library_db: Path, open_links: bool) -> int:
         return 1
     recorded = set(NO_HIRES_PATH.read_text(encoding="utf-8").splitlines()) if NO_HIRES_PATH.exists() else set()
     albums = [(artist, album, depth) for artist, album, depth in hires_candidates(result.stdout.splitlines())
-              if f"{artist} - {album}" not in recorded]
+              if include_recorded or f"{artist} - {album}" not in recorded]
     for number, (artist, album, depth) in enumerate(albums, 1):
         url = qobuz_search_url(artist, album)
-        print(f"{number}. {artist} - {album} ({depth or '?'}-bit)\n  {url}")
+        note = ", recorded as 16-bit only" if f"{artist} - {album}" in recorded else ""
+        print(f"{number}. {artist} - {album} ({depth or '?'}-bit{note})\n  {url}")
         if open_links:
             webbrowser.open_new_tab(url)
-    hidden = f" {len(recorded)} more are recorded as 16-bit only in {NO_HIRES_PATH}." if recorded else ""
+    hidden = (f" {len(recorded)} more are recorded as 16-bit only in {NO_HIRES_PATH} (--all lists them)."
+              if recorded and not include_recorded else "")
     print(f"\n{len(albums)} album(s) under 24-bit to check.{hidden} Open the links to see "
           "if Qobuz has a Hi-Res edition (the label on each album shows bit depth and kHz).")
     if not albums or not sys.stdin.isatty():
@@ -72,7 +74,8 @@ def run(library: Path, library_db: Path, open_links: bool) -> int:
     if numbers:
         NO_HIRES_PATH.parent.mkdir(parents=True, exist_ok=True)
         with NO_HIRES_PATH.open("a", encoding="utf-8") as recorded_file:
-            recorded_file.writelines(f"{albums[n - 1][0]} - {albums[n - 1][1]}\n" for n in numbers)
+            names = dict.fromkeys(f"{albums[n - 1][0]} - {albums[n - 1][1]}" for n in numbers)
+            recorded_file.writelines(f"{name}\n" for name in names if name not in recorded)
         print(f"Recorded {len(numbers)} album(s) in {NO_HIRES_PATH}. "
               "Delete a line there to list that album again.")
     return 0

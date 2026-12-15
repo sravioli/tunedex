@@ -10,7 +10,7 @@ from pathlib import Path
 from . import diff, hires, importer
 from .check import run_check
 from .config import CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db, write_config
-from .importer import skipped_albums
+from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
 from .scan import album_directories, audio_files, paths_overlap
 
@@ -61,6 +61,10 @@ def run() -> int:
         "--no-lyrics", action="store_true",
         help="Do not fetch lyrics at all (faster imports)",
     )
+    import_options.add_argument(
+        "--no-check", action="store_true",
+        help="Do not check the new tracks after the import (it decodes each one)",
+    )
 
     command = commands.add_parser(
         "import", parents=[import_options], help="Import SOURCE into the library",
@@ -80,6 +84,7 @@ def run() -> int:
         description="Import again, with prompts, the albums that earlier imports into LIBRARY skipped.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--list", action="store_true", help="Only list the skipped albums; import nothing")
     command.set_defaults(auto=False)
 
     command = commands.add_parser(
@@ -89,6 +94,10 @@ def run() -> int:
                     "exits 1 when a check fails.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument(
+        "--fast", action="store_true",
+        help="Do not decode the audio: check only tags, covers, lyrics and the database (seconds, not minutes)",
+    )
 
     command = commands.add_parser(
         "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
@@ -105,6 +114,8 @@ def run() -> int:
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
     command.add_argument("--open", action="store_true", help="Open every Qobuz link in your browser")
+    command.add_argument("--all", action="store_true",
+                         help="Also list the albums recorded as 16-bit only on Qobuz")
 
     command = commands.add_parser(
         "diff", help="Compare the library with another folder",
@@ -146,10 +157,10 @@ def run() -> int:
         library_db = organizer_library_db(library)
         if not library_db.exists():
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
-        return hires.run(library, library_db, args.open)
+        return hires.run(library, library_db, args.open, args.all)
 
     if args.command == "check":
-        return run_check(data_dir, library_arg(args.library))
+        return run_check(data_dir, library_arg(args.library), decode=not args.fast)
 
     if args.command == "lyrics":
         library = library_arg(args.library)
@@ -163,11 +174,17 @@ def run() -> int:
 
     if args.command == "retry":
         destination = library_arg(args.library)
-        import_log = organizer_library_db(destination).with_suffix(".import.log")
-        albums = skipped_albums(import_log.read_text(encoding="utf-8", errors="replace")
-                                if import_log.exists() else "")
+        library_db = organizer_library_db(destination)
+        import_log = library_db.with_suffix(".import.log")
+        albums = not_imported(skipped_albums(import_log.read_text(encoding="utf-8", errors="replace")
+                                             if import_log.exists() else ""),
+                              library_db.with_suffix(".state.pickle"))
         if not albums:
             print("No skipped album to retry.")
+            return 0
+        if args.list:
+            print("\n".join(map(str, albums)))
+            print(f"\n{len(albums)} skipped album(s). Run `tunedex retry` to choose their matches.")
             return 0
         # Albums imported since they were skipped are passed over by beets (incremental import).
         source = Path(os.path.commonpath([album.parent for album in albums]))

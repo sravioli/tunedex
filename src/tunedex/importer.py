@@ -10,6 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from beets.importer.state import ImportState
+
 from .check import run_check
 from .config import BEET, make_config, run_beets, organizer_library_db, write_config
 from .lyrics import lyrics_pass
@@ -27,6 +29,17 @@ def skipped_albums(log_text: str) -> list[Path]:
             if album.is_dir():
                 albums[album] = None
     return list(albums)
+
+
+def not_imported(albums: list[Path], statefile: Path) -> list[Path]:
+    """The albums beets has not imported yet, by its incremental-import history."""
+    if not statefile.exists():
+        return albums
+    history = ImportState(readonly=True, path=os.fsencode(statefile)).taghistory
+    imported = {Path(os.fsdecode(path)) for paths in history for path in paths}
+    # A multi-disc album is recorded as its disc folders.
+    return [album for album in albums
+            if album not in imported and not any(path.parent == album for path in imported)]
 
 
 def beet_import_command(config_path: Path, album_dirs: list[Path],
@@ -202,8 +215,10 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     try:
         if not args.no_lyrics:
             lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
-        print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
-        check_failed = run_check(data_dir, destination, newly_imported) != 0
+        check_failed = False
+        if not args.no_check:
+            print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
+            check_failed = run_check(data_dir, destination, newly_imported) != 0
     except KeyboardInterrupt:
         print("\nInterrupted. The import is complete; run `tunedex lyrics` and `tunedex check` "
               "to finish the lyrics and checks.", file=sys.stderr)

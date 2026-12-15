@@ -181,3 +181,14 @@ def test_parse_album_numbers():
     assert hires.parse_album_numbers("6", 5) is None
     assert hires.parse_album_numbers("0 x", 5) is None
 
+
+
+def test_not_imported(tmp_path):
+    import os
+    import pickle
+    statefile = tmp_path / "state.pickle"
+    history = {(os.fsencode("/m/Muse/Showbiz"),), (os.fsencode("/m/Tool/Album/CD1"), os.fsencode("/m/Tool/Album/CD2"))}
+    statefile.write_bytes(pickle.dumps({"taghistory": history, "tagprogress": {}}))
+    albums = [Path("/m/Muse/Showbiz"), Path("/m/Tool/Album"), Path("/m/Muse/Absolution")]
+    assert importer.not_imported(albums, statefile) == [Path("/m/Muse/Absolution")]
+    assert importer.not_imported(albums, tmp_path / "missing.pickle") == albums

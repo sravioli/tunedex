@@ -35,7 +35,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 |---|---|
 | `tunedex import SOURCE [DESTINATION]` | Import SOURCE into the library. |
 | `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
-| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. Changes nothing. |
+| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
 | `tunedex hires [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
@@ -54,8 +54,10 @@ was, so torrents keep seeding.
 | `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. |
 | `--move` | Move the files instead of copying them. |
 | `--no-lyrics` | Do not fetch lyrics. |
+| `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
 
-`retry` takes the same options, except `--auto`.
+`retry` takes the same options, except `--auto`. `tunedex retry --list` only lists the
+skipped albums. Albums imported since they were skipped are left out.
 
 tunedex skips album folders that are still downloading (`.!qB`, `.part`,
 `.crdownload` files). Re-runs change nothing, with one exception: when a new copy
@@ -70,7 +72,7 @@ At the end of a run, tunedex lists the albums it skipped and checks the new trac
 each. Add `--open` to open every link in your browser. Then type the numbers of
 the albums that Qobuz has only in 16-bit: they are recorded in
 `~/.config/tunedex/no-hires.txt` and not listed again. Delete a line there to
-list that album again.
+list that album again. `--all` also lists the recorded albums.
 
 ## Import when a torrent finishes (qBittorrent)
 
