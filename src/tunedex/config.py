@@ -226,7 +226,7 @@ def write_config(destination: Path, library_db: Path, **options) -> Path:
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "tunedex" / "config.toml"
 
 
-# "Artist - Album" lines: albums the user found only in 16-bit on Qobuz. `tunedex hires` hides them.
+# "Artist - Album" lines: albums the user found only in 16-bit on Qobuz. `tunedex hi-res` hides them.
 NO_HIRES_PATH = CONFIG_PATH.parent / "no-hires.txt"
 
 

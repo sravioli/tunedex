@@ -370,3 +370,17 @@ def test_missing_tracks_become_spotify_links(tmp_path):
     assert playlist.write_missing_links(links, [song("spotify:track:A"), song("spotify:local:x:y:z:1")])
     assert links.read_text() == "https://open.spotify.com/track/A\n"
     assert not playlist.write_missing_links(links, []) and not links.exists()  # Nothing missing: old list removed.
+
+
+def test_hi_res_one_by_one(tmp_path, monkeypatch, capsys):
+    answers = iter(["maybe", "n", "y", "", "q"])  # A wrong answer is asked again.
+    monkeypatch.setattr("builtins.input", lambda prompt: next(answers))
+    monkeypatch.setattr(hires, "NO_HIRES_PATH", tmp_path / "no-hires.txt")
+    opened = []
+    monkeypatch.setattr(hires.webbrowser, "open_new_tab", opened.append)
+    albums = [("A", "One", 16), ("B", "Two", 16), ("C", "Three", 16), ("D", "Four", 16), ("E", "Five", 16)]
+    recorded = {"Z - Old"}
+    hires.check_one_by_one(albums, recorded)
+    assert (tmp_path / "no-hires.txt").read_text() == "A - One\n"
+    assert len(opened) == 4  # Stopped at the fourth album: the fifth never opened.
+    assert "On Qobuz in Hi-Res (1):\n  B - Two" in capsys.readouterr().out

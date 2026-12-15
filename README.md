@@ -37,7 +37,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
 | `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
-| `tunedex hires [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
+| `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
 | `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
 
@@ -69,11 +69,13 @@ At the end of a run, tunedex lists the albums it skipped and checks the new trac
 
 ## Hi-res editions
 
-`tunedex hires` lists the albums under 24-bit, with a Qobuz search link for
-each. Add `--open` to open every link in your browser. Then type the numbers of
-the albums that Qobuz has only in 16-bit: they are recorded in
-`~/.config/tunedex/no-hires.txt` and not listed again. Delete a line there to
-list that album again. `--all` also lists the recorded albums.
+`tunedex hi-res` lists the albums under 24-bit, with a Qobuz search link for
+each. Then type the numbers of the albums that Qobuz has only in 16-bit: they
+are recorded in `~/.config/tunedex/no-hires.txt` and not listed again. With
+`--open`, tunedex checks the albums one by one: it opens one Qobuz search, you
+answer `y` (Hi-Res), `n` (16-bit only, recorded at once), `s` (skip) or `q`
+(stop), and then it opens the next one. Delete a line in `no-hires.txt` to list
+that album again. `--all` also lists the recorded albums.
 
 ## Playlists from Spotify
 
@@ -132,7 +134,7 @@ that tunedex prints at the start of an import.
 | `src/tunedex/scan.py` | Finds the album folders in a source. |
 | `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
 | `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
-| `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hires` and `diff` commands. |
+| `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
 | `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |
 
 ## Tests
