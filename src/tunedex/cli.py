@@ -54,6 +54,11 @@ def run() -> int:
         help="Also match by audio fingerprint (AcoustID): helps badly tagged files, slower",
     )
     import_options.add_argument(
+        "--partial", action="store_true",
+        help="Folders hold only some tracks of each album (e.g. songs downloaded from a playlist): "
+             "match them without counting the album's other tracks against the match",
+    )
+    import_options.add_argument(
         "--move", action="store_true",
         help="Move files out of the source instead of copying (stops torrent seeding)",
     )

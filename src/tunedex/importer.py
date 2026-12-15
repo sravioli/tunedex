@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -53,7 +54,7 @@ def beet_import_command(config_path: Path, album_dirs: list[Path],
 
 
 def preview_albums(album_dirs: list[Path], final_destination: Path,
-    auto: bool = False, fingerprint: bool = False,
+    auto: bool = False, fingerprint: bool = False, partial: bool = False,
 ) -> int:
     """Match albums into a throwaway DB, in place, and print beets' planned paths.
 
@@ -65,7 +66,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
             make_config(final_destination, temp_root / "library.db", preview=True, auto=auto,
-                        fingerprint=fingerprint),
+                        fingerprint=fingerprint, partial=partial),
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
@@ -91,6 +92,39 @@ def wait_for_lock(data_dir: Path):
         print("Waiting for another tunedex import or lyrics run to finish...", flush=True)
         fcntl.flock(lock, fcntl.LOCK_EX)
     return lock
+
+
+def group_missing(beet_missing_output: str) -> list[str]:
+    """Console lines from `beet missing` rows "album\ttrack\ttitle", one block per album."""
+    albums: dict[str, list[str]] = {}
+    for row in beet_missing_output.splitlines():
+        album, _, rest = row.partition("\t")
+        track, _, title = rest.partition("\t")
+        if album and title:
+            albums.setdefault(album, []).append(f"    {track}. {title}")
+    lines = []
+    for album, tracks in sorted(albums.items()):
+        lines += [f"  {album} ({len(tracks)} missing):", *tracks]
+    return lines
+
+
+def print_missing_tracks(config_path: Path, since: float) -> None:
+    """List, from MusicBrainz, the tracks missing from the albums added since `since`."""
+    added = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(since))
+    print("\nLooking up the tracks missing from the albums just added...", flush=True)
+    # -p: only these plugins, so no lyrics, art or ReplayGain plugin runs.
+    result = subprocess.run(
+        [*BEET, "-c", str(config_path), "-p", "musicbrainz,missing", "missing",
+         "-f", "$albumartist - $album\t$track\t$title", f"added:{added}.."],
+        capture_output=True, text=True,
+    )
+    if result.returncode:
+        print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
+        return
+    lines = group_missing(result.stdout)
+    print(f"\nAlbums with missing tracks, to buy them ({len([l for l in lines if not l.startswith('    ')])}):"
+          if lines else "No album added by this import is missing tracks.")
+    print("\n".join(lines))
 
 
 IMPORT_LOG_GROUPS = {
@@ -144,7 +178,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
             "Lyrics, artwork and ReplayGain are skipped."
         )
         try:
-            result_code = preview_albums(albums, destination, args.auto, args.fingerprint)
+            result_code = preview_albums(albums, destination, args.auto, args.fingerprint, args.partial)
         except KeyboardInterrupt:
             print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
             return 130
@@ -161,7 +195,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     ) as run_config:
         run_config.write(make_config(
             destination, library_db, lyrics=not args.no_lyrics, force=args.force, move=args.move,
-            auto=args.auto, fingerprint=args.fingerprint,
+            auto=args.auto, fingerprint=args.fingerprint, partial=args.partial,
         ))
     run_config_path = Path(run_config.name)
     # beets appends here every album it skipped or imported as-is.
@@ -228,6 +262,8 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
         if not args.no_check:
             print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
             check_failed = run_check(data_dir, destination, newly_imported) != 0
+        if args.partial:  # Last, so the list is not lost above the lyrics and check output.
+            print_missing_tracks(config_path, import_started)
     except KeyboardInterrupt:
         print("\nInterrupted. The import is complete; run `tunedex lyrics` and `tunedex check` "
               "to finish the lyrics and checks.", file=sys.stderr)

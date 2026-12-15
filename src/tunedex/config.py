@@ -36,6 +36,7 @@ def run_beets(command: list[str], **popen_options) -> int:
 def make_config(
     destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
+    partial: bool = False,
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -121,6 +122,11 @@ replaygain:
     # Copies are reflinks (copy-on-write clones) where the filesystem allows it
     # (btrfs, XFS): no extra space, and the source (e.g. a seeding torrent) is
     # untouched by tag writes. Elsewhere beets falls back to a normal copy.
+    # --partial: folders holding a few tracks of an album (e.g. a playlist download).
+    # Missing tracks then cost nothing and do not cap the match below strong, and the
+    # search leaves out the track count, which would rank singles first.
+    partial_yaml = ("  max_rec:\n    missing_tracks: strong\n  distance_weights:\n    missing_tracks: 0.0\n"
+                    if partial else "")
     move_files = "yes" if move and not preview else "no"
     reflink = "auto" if not preview and not move else "no"
     return f'''directory: {destination_yaml}
@@ -160,7 +166,7 @@ import:
 # ranks the 14-track edition first. Not label/country/catalognum/media:
 # downloaded files often carry junk there (label: PMEDIA), which misleads the search.
 musicbrainz:
-  extra_tags: [year, tracks]
+  extra_tags: [year{"" if partial else ", tracks"}]
   # Albums have many same-titled editions; beets scores every candidate and the
   # track-count penalty picks the closest. Each costs ~1 s (MusicBrainz 1 req/s).
   search_limit: 10
@@ -173,7 +179,7 @@ match:
   strong_rec_thresh: {"0.10" if auto else "0.04"}
   preferred:
     media: ["Digital Media|File", CD]
-
+{partial_yaml}
 # Number tracks independently on each disc (01-01, 02-01, ...).
 per_disc_numbering: yes
 
