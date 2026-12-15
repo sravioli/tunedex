@@ -52,7 +52,7 @@ was, so torrents keep seeding.
 | `--auto` | Apply strong matches without prompts and skip uncertain albums (`import` only). |
 | `--dry-run` | Show the matches and output paths. Change nothing. |
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). Slower. |
-| `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. |
+| `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. The old files go to the `.replaced` folder, as with upgrades. |
 | `--move` | Move the files instead of copying them. |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |

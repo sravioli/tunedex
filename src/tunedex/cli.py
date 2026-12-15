@@ -194,6 +194,7 @@ def run() -> int:
         library_db = organizer_library_db(library)
         # A folder never imported by this script has no DB to keep in sync.
         sync_db = library_db.exists()
+        lock = importer.wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
         config_path = write_config(library, library_db)
         lyrics_pass(config_path, sorted(audio_files(library)), args.lyrics_jobs, args.force,
                     sync_db=sync_db)

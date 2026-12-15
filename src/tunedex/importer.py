@@ -78,6 +78,21 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         return run_beets([*BEET, "-c", str(config_path), "move", "--pretend"])
 
 
+def wait_for_lock(data_dir: Path):
+    """Take the lock that imports and lyrics runs share; it is held until the returned file is closed.
+
+    Two runs at once (e.g. a torrent finishing during `tunedex lyrics`) would write
+    the same beets database and files.
+    """
+    lock = (data_dir / "import.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Waiting for another tunedex import or lyrics run to finish...", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
 IMPORT_LOG_GROUPS = {
     "skip": "Skipped, no confident match (run `tunedex retry` to choose one)",
     "asis": "Imported as-is, without a MusicBrainz match",
@@ -137,13 +152,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
-    # Two runs at once (e.g. two torrents finishing together) would share one beets database.
-    lock = (data_dir / "import.lock").open("w")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        print("Waiting for another tunedex import to finish...", flush=True)
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
     import_started = time.time()
     library_db = organizer_library_db(destination)
     config_path = write_config(destination, library_db)

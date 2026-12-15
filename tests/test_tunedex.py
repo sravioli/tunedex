@@ -1,7 +1,10 @@
 """Tests for tunedex: run `uv run pytest`."""
 
 import io
+import os
 from pathlib import Path
+
+import pytest
 
 from beetsplug.quality_upgrade import quality
 from PIL import Image
@@ -84,7 +87,9 @@ def test_config_flags():
     assert '"*(HTOA)*"]' in normal
     assert "copy: no" in normal and "reflink: auto" in normal and "write: yes" in normal
     assert "- quality_upgrade" in normal and "replaced_dir:" in normal
-    assert "- quality_upgrade" not in config.make_config(Path("/d"), Path("/x.db"), force=True)
+    assert "keep_all: no" in normal
+    forced = config.make_config(Path("/d"), Path("/x.db"), force=True)
+    assert "- quality_upgrade" in forced and "keep_all: yes" in forced  # --force keeps the old files too.
     assert "- exact_art\n  - fetchart" in normal
     moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
@@ -275,8 +280,8 @@ def test_keep_lyrics_reads_unsyncedlyrics(tmp_path):
     import subprocess
     from mutagen.flac import FLAC
     from beetsplug.keep_lyrics import other_lyrics
-    if not shutil.which("flac"):
-        return
+    if not (shutil.which("flac") and shutil.which("ffmpeg")):
+        pytest.skip("needs flac and ffmpeg")
     wav = tmp_path / "a.wav"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
                     "-t", "0.1", str(wav)], check=True)
@@ -288,9 +293,58 @@ def test_keep_lyrics_reads_unsyncedlyrics(tmp_path):
     assert other_lyrics(str(tmp_path / "missing.flac")) == ""
 
 
+def library_item(library: Path, name: str, **fields):
+    from beets.library import Item
+    path = library / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(name)
+    item = Item(artist="Muse", title=Path(name).name, **fields)
+    item.path = os.fsencode(path)
+    return item
+
+
+def test_quality_upgrade_moves_replaced_files(tmp_path, monkeypatch):
+    from beets import config as beets_config
+    from beets.importer import tasks
+    from beetsplug.quality_upgrade import QualityUpgradePlugin
+    library, replaced = tmp_path / "lib", tmp_path / "replaced"
+    monkeypatch.setattr(tasks, "resolve_upgrade", tasks.resolve_upgrade)  # Undone after the test.
+    beets_config["directory"] = str(library)
+    beets_config["quality_upgrade"].set({"replaced_dir": str(replaced), "keep_all": False})
+    plugin = QualityUpgradePlugin()
+    cd = dict(format="FLAC", bitdepth=16, samplerate=44100)
+    old = [library_item(library, "A/a", **cd), library_item(library, "A/b", **cd), library_item(library, "A/c", **cd)]
+    new = [library_item(tmp_path, "src/a", format="FLAC", bitdepth=24, samplerate=96000),  # Better.
+           library_item(tmp_path, "src/b", **cd),  # Equal: no churn.
+           library_item(tmp_path, "src/d", **cd)]  # Not in the library yet.
+    kept, superseded = plugin.resolve_upgrade(new, old, ["artist", "title"])
+    assert [i.title for i in kept] == ["a", "d"] and superseded == [old[0]]
+    for item in old:  # beets removes only the superseded ones; the others must stay put.
+        plugin.keep_replaced_file(item)
+    assert (replaced / "A/a").exists() and (library / "A/b").exists() and not (library / "A/a").exists()
+    # A second replacement of the same file name never overwrites the first.
+    again = library_item(library, "A/a")
+    plugin.superseded.add(again.path)
+    plugin.keep_replaced_file(again)
+    assert (replaced / "A/a").read_text() == (replaced / "A/a.1").read_text() == "A/a"
+
+    beets_config["quality_upgrade"]["keep_all"] = True  # --force: every removed file is kept.
+    forced = QualityUpgradePlugin()
+    forced.keep_replaced_file(old[2])
+    assert (replaced / "A/c").exists() and not (library / "A/c").exists()
+
+
 def test_exact_art_drops_itunes_guesses():
     from beetsplug import exact_art, fetchart
     match = fetchart.MetadataMatch
     candidates = [type("C", (), {"match": m})() for m in (match.EXACT, match.FALLBACK)]
     get = exact_art.without_guesses(lambda self, *a, **k: iter(candidates))
     assert [c.match for c in get(None)] == [match.EXACT]
+
+
+def test_loose_tracks_in_source_are_reported(tmp_path, capsys):
+    for rel in ["Album/01.flac", "Album/Bonus/13.flac"]:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).touch()
+    scan.album_directories(tmp_path / "Album")
+    assert "skipping 1 loose track(s) in" in capsys.readouterr().err

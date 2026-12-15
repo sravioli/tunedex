@@ -32,6 +32,14 @@ def is_multi_disc(subdirs: list[Path]) -> bool:
     return bool(subdirs) and all(DISC_FOLDER.match(child.name) for child in subdirs)
 
 
+def warn_loose_tracks(directory: Path) -> None:
+    """Tracks beside album folders are not imported: say so."""
+    loose = [p.name for p in directory.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS]
+    if loose:
+        print(f"Warning: skipping {len(loose)} loose track(s) in {directory} "
+              "(move them into an album folder to import them).", file=sys.stderr)
+
+
 def album_directories(source: Path) -> list[Path]:
     """Return source/artist/album directories, including multi-disc albums.
 
@@ -41,6 +49,7 @@ def album_directories(source: Path) -> list[Path]:
     top = audio_subdirs(source)
     if (not top and has_audio(source)) or is_multi_disc(top):
         return [source]
+    warn_loose_tracks(source)
     found: list[Path] = []
 
     for artist_dir in top:
@@ -50,11 +59,7 @@ def album_directories(source: Path) -> list[Path]:
             found.append(artist_dir)
         elif albums:
             found.extend(albums)
-            loose = [p.name for p in artist_dir.iterdir()
-                     if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS]
-            if loose:
-                print(f"Warning: skipping {len(loose)} loose track(s) in {artist_dir} "
-                      "(move them into an album folder to import them).", file=sys.stderr)
+            warn_loose_tracks(artist_dir)
         else:
             # An artist folder containing tracks directly, or an album in a discography folder.
             found.append(artist_dir)
