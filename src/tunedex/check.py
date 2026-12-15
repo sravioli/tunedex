@@ -8,13 +8,13 @@ import os
 import shutil
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
 
+from .pool import thread_pool
 from .config import BEET, organizer_library_db, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
@@ -133,7 +133,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None) -> int:
         print("Neither flac nor ffmpeg found: skipping the decode check.", file=sys.stderr)
     print(f"Checking {len(tracks)} track(s), decoding each one...", flush=True)
     # Decoding is local and CPU-bound, so one job per CPU thread.
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+    with thread_pool(os.cpu_count() or 4) as pool:
         decode_results = pool.map(decode_error, tracks)
         for path, error in zip(tracks, decode_results):
             name = str(path.relative_to(library))
