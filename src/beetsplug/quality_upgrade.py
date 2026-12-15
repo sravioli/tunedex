@@ -10,6 +10,10 @@ relative path as in the library) instead of being deleted.
 
 The plugin turns on `duplicate_action: upgrade` itself, only after its patch is
 in place: if it fails to load, beets keeps the configured action (skip).
+
+With `quality_upgrade.keep_all` (tunedex import --force), the plugin changes no
+duplicate handling: beets removes the old albums, and the plugin moves every
+removed file to `replaced_dir` instead of letting beets delete it.
 """
 
 from __future__ import annotations
@@ -33,14 +37,17 @@ def quality(item) -> tuple[int, int, int, int]:
 class QualityUpgradePlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
-        self.config.add({"replaced_dir": ""})
+        self.config.add({"replaced_dir": "", "keep_all": False})
         self.superseded: set[bytes] = set()
+        self.keep_all = self.config["keep_all"].get(bool)
+        self.register_listener("item_removed", self.keep_replaced_file)
+        if self.keep_all:
+            return
         # Internal beets API (2.15): fail loudly rather than upgrade by bitrate.
         if not (hasattr(tasks, "resolve_upgrade") and hasattr(tasks, "_item_dup_key")):
             raise RuntimeError("this beets version changed duplicate upgrades; update quality_upgrade")
         tasks.resolve_upgrade = self.resolve_upgrade
         config["import"]["duplicate_action"] = "upgrade"
-        self.register_listener("item_removed", self.keep_replaced_file)
 
     def resolve_upgrade(self, new_items, old_items, keys):
         """Same contract as beets.importer.tasks.resolve_upgrade, ranked by quality()."""
@@ -60,8 +67,8 @@ class QualityUpgradePlugin(BeetsPlugin):
         return kept, superseded
 
     def keep_replaced_file(self, item) -> None:
-        """Runs before beets deletes a superseded file; beets' delete is then a no-op."""
-        if item.path not in self.superseded:
+        """Runs before beets deletes a removed file; beets' delete is then a no-op."""
+        if not self.keep_all and item.path not in self.superseded:
             return
         self.superseded.discard(item.path)
         source = Path(item.filepath)
@@ -80,4 +87,4 @@ class QualityUpgradePlugin(BeetsPlugin):
             number += 1
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(source, target)
-        self._log.info("replaced by a better copy, moved to {}", target)
+        self._log.info("kept the replaced file in {}", target)

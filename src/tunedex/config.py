@@ -48,7 +48,8 @@ def make_config(
     plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
     # Without --force, a duplicate album replaces only the tracks it has in better
     # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
-    if not force and not preview:
+    # Either way, the replaced files go to replaced_dir, never deleted.
+    if not preview:
         plugin_names.append("quality_upgrade")
     if not preview:
         plugin_names += [
@@ -109,7 +110,8 @@ replaygain:
     # Per-library state file: the global one would let dry runs mark albums as imported.
     statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")))
     # Idempotent default: skip albums already imported (quality_upgrade switches
-    # this to a per-track upgrade once it is loaded); --force replaces them.
+    # this to a per-track upgrade once it is loaded); --force replaces them
+    # (quality_upgrade keep_all then keeps the old files).
     duplicate_action = "remove" if force else "skip"
     incremental = "no" if force else "yes"
     # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
@@ -128,6 +130,7 @@ plugins:
 
 quality_upgrade:
   replaced_dir: {replaced_dir_yaml}
+  keep_all: {yaml_force}
 
 import:
   autotag: yes

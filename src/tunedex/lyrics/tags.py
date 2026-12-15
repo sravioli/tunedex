@@ -37,9 +37,9 @@ def read_embedded_lyrics(audio, path: Path) -> str:
             plain_text = str(unsynced_frames[0].text or "") if unsynced_frames else ""
             if synced_frames:
                 if not plain_text:
-                    # No plain-text companion; don't risk replacing a
-                    # synchronized frame whose granularity we cannot inspect.
-                    return "[<00:00.00>SYNCED-LYRICS-FRAME]"
+                    # No plain-text companion, so the timing granularity is unknown:
+                    # count it as line-synced, so the lyrics pass may still upgrade it.
+                    return "[00:00.00]SYNCED-LYRICS-FRAME"
                 segments = getattr(synced_frames[0], "text", []) or []
                 segment_count = len(segments)
                 lyric_word_count = len(re.findall(r"\S+", plain_text))

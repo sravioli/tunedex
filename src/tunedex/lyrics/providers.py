@@ -41,6 +41,9 @@ LYRICSPLUS_SOURCES = "apple,lyricsplus,musixmatch,spotify,qq,deezer,musixmatch-w
 
 
 def http_get(url: str, *, headers: dict[str, str] | None = None, timeout: float = 7.0) -> tuple[bytes, Mapping[str, str]] | None:
+    host = urllib.parse.urlsplit(url).netloc
+    if host in _refused_hosts:  # It refused us once this run: asking again only prolongs the limit.
+        return None
     request_headers = {"User-Agent": LYRICS_USER_AGENT, "Accept": "application/json, application/xml, text/xml, text/plain, */*"}
     if headers:
         request_headers.update(headers)
@@ -49,11 +52,10 @@ def http_get(url: str, *, headers: dict[str, str] | None = None, timeout: float 
     except (requests.RequestException, ValueError):
         return None
     if response.status_code in (403, 429):
-        host = urllib.parse.urlsplit(url).netloc
         if host not in _refused_hosts:
             _refused_hosts.add(host)
-            print(f"  Warning: {host} answered HTTP {response.status_code} (rate limit?); "
-                  "try a lower --lyrics-jobs.", file=sys.stderr, flush=True)
+            print(f"  Warning: {host} answered HTTP {response.status_code} (rate limit?); not asking it "
+                  "again this run. Try a lower --lyrics-jobs.", file=sys.stderr, flush=True)
         return None
     if not response.ok:
         return None
@@ -129,22 +131,7 @@ def fetch_zarz(track_id: str) -> str | None:
     """Fetch Apple Music TTML from Zarz-LRC."""
     url = f"https://api.zarz.moe/apple-music/lyrics?id={urllib.parse.quote(track_id)}&v=1"
     response = http_get(url, timeout=6)
-    if not response:
-        return None
-    payload = response_ttml(*response)
-    if payload:
-        return payload
-    try:
-        data = json.loads(response[0].decode("utf-8", errors="replace"))
-    except json.JSONDecodeError:
-        return None
-    if isinstance(data, dict):
-        candidate = data.get("ttmlContent")
-        if not isinstance(candidate, str) and isinstance(data.get("data"), dict):
-            candidate = data["data"].get("ttmlContent")
-        if isinstance(candidate, str) and "<tt" in candidate:
-            return candidate
-    return None
+    return response_ttml(*response) if response else None
 
 
 def better_lyrics_headers(host: str) -> dict[str, str]:
@@ -214,19 +201,5 @@ def fetch_amll(apple_track_id: str) -> str | None:
         return None
     url = "https://api.amll.dev/v1/lyrics/get?" + urllib.parse.urlencode({"appleMusicId": apple_track_id})
     response = http_get(url, timeout=6)
-    if not response:
-        return None
-    payload = response_ttml(*response)
-    if payload:
-        return payload
-    try:
-        data = json.loads(response[0].decode("utf-8", errors="replace"))
-    except json.JSONDecodeError:
-        return None
-    if isinstance(data, dict):
-        nested = data.get("data")
-        candidate = nested.get("lyrics") if isinstance(nested, dict) else None
-        if isinstance(candidate, str) and "<tt" in candidate:
-            return candidate
-    return None
+    return response_ttml(*response) if response else None
 
