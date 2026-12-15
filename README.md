@@ -55,7 +55,7 @@ All of these change nothing, except `--lyrics-only`.
 | Command | Effect |
 |---|---|
 | `tunedex --check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. |
-| `tunedex --find-hires` | List the albums under 24-bit, with a Qobuz search link for each. Add `--open` to open every link in your browser. |
+| `tunedex --find-hires` | List the albums under 24-bit, with a Qobuz search link for each. Add `--open` to open every link in your browser. Then type the numbers of the albums that Qobuz has only in 16-bit: they are recorded in `~/.config/tunedex/no-hires.txt` and not listed again. |
 | `tunedex --diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. |
 | `tunedex --lyrics-only` | Fetch lyrics again for every track (for example, after an interrupted run). |
 

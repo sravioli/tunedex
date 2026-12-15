@@ -1235,6 +1235,14 @@ def hires_candidates(rows: list[str]) -> list[tuple[str, str, int]]:
     return sorted((artist, album, depth) for (artist, album), depth in best.items() if depth < 24)
 
 
+def parse_album_numbers(text: str, count: int) -> list[int] | None:
+    """1-based album numbers typed as "1 4 7" or "1,4,7"; None if one is not in 1..count."""
+    numbers = text.replace(",", " ").split()
+    if not all(number.isdigit() and 1 <= int(number) <= count for number in numbers):
+        return None
+    return sorted({int(number) for number in numbers})
+
+
 def qobuz_search_url(artist: str, album: str) -> str:
     # shortcut: Qobuz refuses scripted requests (HTTP 403), so this only builds links to open by hand.
     return "https://www.qobuz.com/it-it/search?q=" + urllib.parse.quote_plus(f"{artist} {album}")
@@ -1273,6 +1281,9 @@ CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) /
 
 # Marks a LIBRARY option given without a folder. Not a str: argparse would turn "" into Path(".").
 USE_CONFIGURED_LIBRARY = object()
+
+# "Artist - Album" lines: albums the user found only in 16-bit on Qobuz. --find-hires hides them.
+NO_HIRES_PATH = CONFIG_PATH.parent / "no-hires.txt"
 
 
 def configured_library() -> Path | None:
@@ -1539,14 +1550,36 @@ def main() -> int:
         if result.returncode:
             print(f"Could not list the beets database: {result.stderr.strip()}", file=sys.stderr)
             return 1
-        albums = hires_candidates(result.stdout.splitlines())
-        for artist, album, depth in albums:
+        recorded = set(NO_HIRES_PATH.read_text(encoding="utf-8").splitlines()) if NO_HIRES_PATH.exists() else set()
+        albums = [(artist, album, depth) for artist, album, depth in hires_candidates(result.stdout.splitlines())
+                  if f"{artist} - {album}" not in recorded]
+        for number, (artist, album, depth) in enumerate(albums, 1):
             url = qobuz_search_url(artist, album)
-            print(f"{artist} - {album} ({depth or '?'}-bit)\n  {url}")
+            print(f"{number}. {artist} - {album} ({depth or '?'}-bit)\n  {url}")
             if args.open:
                 webbrowser.open_new_tab(url)
-        print(f"\n{len(albums)} album(s) under 24-bit. Open the links to see if Qobuz "
-              "has a Hi-Res edition (the label on each album shows bit depth and kHz).")
+        hidden = f" {len(recorded)} more are recorded as 16-bit only in {NO_HIRES_PATH}." if recorded else ""
+        print(f"\n{len(albums)} album(s) under 24-bit to check.{hidden} Open the links to see "
+              "if Qobuz has a Hi-Res edition (the label on each album shows bit depth and kHz).")
+        if not albums or not sys.stdin.isatty():
+            return 0
+        while True:
+            try:
+                answer = input("\nNumbers of the albums Qobuz has only in 16-bit, to hide them "
+                               "next time (e.g. 1 4 7; Enter for none): ")
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return 0
+            numbers = parse_album_numbers(answer, len(albums))
+            if numbers is not None:
+                break
+            print(f"Type numbers from 1 to {len(albums)}, separated by spaces.")
+        if numbers:
+            NO_HIRES_PATH.parent.mkdir(parents=True, exist_ok=True)
+            with NO_HIRES_PATH.open("a", encoding="utf-8") as recorded_file:
+                recorded_file.writelines(f"{albums[n - 1][0]} - {albums[n - 1][1]}\n" for n in numbers)
+            print(f"Recorded {len(numbers)} album(s) in {NO_HIRES_PATH}. "
+                  "Delete a line there to list that album again.")
         return 0
 
     if args.check is not None:
