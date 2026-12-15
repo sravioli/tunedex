@@ -178,6 +178,13 @@ def test_album_directories():
         assert om.skipped_albums(log) == [root / "Album", root / "Muse/Showbiz"]
 
 
+def test_parse_album_numbers():
+    assert om.parse_album_numbers("4 1,4", 5) == [1, 4]
+    assert om.parse_album_numbers("", 5) == []
+    assert om.parse_album_numbers("6", 5) is None
+    assert om.parse_album_numbers("0 x", 5) is None
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
