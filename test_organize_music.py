@@ -123,6 +123,13 @@ def test_import_log_summary():
     ]
 
 
+def test_incomplete_albums():
+    rows = ["45\t11\tMuse - Origin of Symmetry\t/l/a.flac",
+            *[f"46\t2\tMuse - Showbiz\t/l/{n}.flac" for n in (1, 2)],
+            "47\t\tNo Total\t/l/x.flac"]
+    assert om.incomplete_albums(rows) == ["Muse - Origin of Symmetry: 1 of 11 tracks"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

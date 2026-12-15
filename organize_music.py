@@ -1131,15 +1131,36 @@ def check_worker(library: Path, tracks: list[Path] | None = None) -> int:
     return 1 if any(failures.values()) else 0
 
 
+def incomplete_albums(rows: list[str]) -> list[str]:
+    """Albums with fewer tracks than their tags expect, from `beet ls` rows
+    "album_id\talbumtotal\tname\tpath"."""
+    albums: dict[str, list] = {}
+    for row in rows:
+        album_id, total, name, _ = (row.split("\t", 3) + ["", "", "", ""])[:4]
+        if album_id and total.isdigit():
+            albums.setdefault(album_id, [int(total), name, 0])[2] += 1
+    return sorted(f"{name}: {count} of {total} tracks"
+                  for total, name, count in albums.values() if count < total)
+
+
 def database_mismatches(beet: str, config_path: Path, library: Path) -> int:
-    """Compare the beets DB with the folder: files it does not know, entries without files."""
+    """Compare the beets DB with the folder: files it does not know, entries without
+    files; also warn about albums missing tracks."""
     result = subprocess.run(
-        [beet, "-c", str(config_path), "ls", "-f", "$path"], capture_output=True, text=True,
+        [beet, "-c", str(config_path), "ls", "-f",
+         "$album_id\t$albumtotal\t$albumartist - $album\t$path"], capture_output=True, text=True,
     )
     if result.returncode:
         print(f"\nCould not list the beets database: {result.stderr.strip()}", file=sys.stderr)
         return 1
-    known = {Path(line) for line in result.stdout.splitlines() if line.strip()}
+    rows = [line for line in result.stdout.splitlines() if line.strip()]
+    known = {Path(row.split("\t", 3)[-1]) for row in rows}
+    incomplete = incomplete_albums(rows)
+    if incomplete:
+        # A partial album can be on purpose (e.g. one track kept), so this never fails the check.
+        print(f"\nWARNING: albums missing tracks ({len(incomplete)}):")
+        for entry in incomplete:
+            print(f"  {entry}")
     on_disk = audio_files(library)
     not_in_db = sorted(on_disk - known)
     missing = sorted(path for path in known - on_disk if not path.exists())
@@ -1150,7 +1171,7 @@ def database_mismatches(beet: str, config_path: Path, library: Path) -> int:
             for path in paths:
                 print(f"  {path}")
     print(f"\nDatabase: {len(known)} track(s); not in database {len(not_in_db)}; "
-          f"missing files {len(missing)}")
+          f"missing files {len(missing)}; albums missing tracks {len(incomplete)}")
     return 1 if not_in_db or missing else 0
 
 
