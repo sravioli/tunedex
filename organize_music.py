@@ -143,7 +143,11 @@ replaygain:
     duplicate_action = "remove" if force else "skip"
     incremental = "no" if force else "yes"
     # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
-    copy, move_files = ("no", "no") if preview else ("no", "yes") if move else ("yes", "no")
+    # Copies are reflinks (copy-on-write clones) where the filesystem allows it
+    # (btrfs, XFS): no extra space, and the source (e.g. a seeding torrent) is
+    # untouched by tag writes. Elsewhere beets falls back to a normal copy.
+    move_files = "yes" if move and not preview else "no"
+    reflink = "auto" if not preview and not move else "no"
     return f'''directory: {destination_yaml}
 library: {library_yaml}
 statefile: {statefile_yaml}
@@ -153,13 +157,16 @@ plugins:
 
 import:
   autotag: yes
-  copy: {copy}
+  copy: no
   move: {move_files}
+  reflink: {reflink}
   write: {"no" if preview else "yes"}
   # Drop source tags (e.g. a release group's PMEDIA label/comments) before
   # applying the MusicBrainz match, so stale fields can't survive.
   from_scratch: yes
   duplicate_action: {duplicate_action}
+  # When asked about a duplicate, show format, bit depth and bitrate of both copies.
+  duplicate_verbose_prompt: yes
   incremental: {incremental}
   # Skipped albums (e.g. uncertain --auto matches) are not recorded as done,
   # so the next run offers them again.
@@ -861,7 +868,7 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool) -> int:
     try:
         import mutagen  # noqa: F401
     except ImportError:
-        print("Cannot import mutagen. Install beets with uv: uv tool install 'beets[lyrics]'.", file=sys.stderr)
+        print("Cannot import mutagen. Install beets with uv: uv tool install 'beets[lyrics,reflink]'.", file=sys.stderr)
         return 2
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -943,6 +950,227 @@ def audio_files(directory: Path) -> set[Path]:
     }
 
 
+# Raw tag names per format (Vorbis, ID3, MP4), casefolded.
+BASIC_TAGS = {
+    "title": {"title", "tit2", "\xa9nam"},
+    "artist": {"artist", "tpe1", "\xa9art"},
+    "album": {"album", "talb", "\xa9alb"},
+    "track number": {"tracknumber", "trck", "trkn"},
+}
+PICTURE_KEYS = ("apic", "covr", "metadata_block_picture")
+MIN_COVER_PX = 1000  # Same floor fetchart uses on import.
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """Width and height of PNG or JPEG bytes, read from the header."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:2] != b"\xff\xd8":
+        return None
+    index = 2
+    while index + 9 < len(data):
+        if data[index] != 0xFF:
+            index += 1
+            continue
+        marker = data[index + 1]
+        # SOF0-SOF15 carry the size; C4 (DHT), C8 (JPG) and CC (DAC) are not frames.
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            return int.from_bytes(data[index + 7:index + 9], "big"), int.from_bytes(data[index + 5:index + 7], "big")
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            index += 2
+            continue
+        index += 2 + int.from_bytes(data[index + 2:index + 4], "big")
+    return None
+
+
+def embedded_cover(audio) -> bytes | None:
+    pictures = getattr(audio, "pictures", None)
+    if pictures:
+        return pictures[0].data
+    tags = getattr(audio, "tags", None) or {}
+    for key in tags.keys():
+        folded = str(key).casefold()
+        if folded.startswith("apic"):
+            return tags[key].data
+        if folded == "covr" and tags[key]:
+            return bytes(tags[key][0])
+        if folded == "metadata_block_picture" and tags[key]:
+            import base64
+            from mutagen.flac import Picture
+            return Picture(base64.b64decode(tags[key][0])).data
+    return None
+
+
+def track_report(audio, path: Path) -> dict[str, object]:
+    """What one file carries: tags, ReplayGain, cover, lyrics resolution."""
+    tags = getattr(audio, "tags", None) or {}
+    # Tag names differ per format (Vorbis REPLAYGAIN_*, ID3 TXXX:REPLAYGAIN_*,
+    # MP4 ----:com.apple.iTunes:replaygain_*, Opus R128_*); the suffix is shared.
+    keys = [str(key).casefold() for key in tags.keys()]
+    squashed = [key.replace(" ", "").replace("_", "") for key in keys]
+    def has(*suffixes: str) -> bool:
+        return any(key.endswith(suffix) for key in keys for suffix in suffixes)
+    lyrics = read_embedded_lyrics(audio, path)
+    if is_word_synced(lyrics):
+        lyrics_kind = "word"
+    elif any(LRC_LINE_RE.match(line) for line in lyrics.splitlines()):
+        lyrics_kind = "line"
+    else:
+        lyrics_kind = "plain" if lyrics.strip() else "none"
+    cover = embedded_cover(audio)
+    junk = any(
+        "pmedia" in str(tags[key]).casefold()
+        for key in tags.keys() if not str(key).casefold().startswith(PICTURE_KEYS)
+    )
+    return {
+        "track_gain": has("replaygain_track_gain", "r128_track_gain"),
+        "album_gain": has("replaygain_album_gain", "r128_album_gain"),
+        "cover": cover is not None,
+        "cover_size": image_size(cover) if cover else None,
+        "lyrics": lyrics_kind,
+        "musicbrainz": any(key.endswith("musicbrainzalbumid") for key in squashed),
+        "missing_tags": [name for name, aliases in BASIC_TAGS.items() if not aliases.intersection(keys)],
+        "junk": junk,
+    }
+
+
+def decode_error(path: Path) -> str | None:
+    """Decode the whole file; return the decoder's complaint, or None if clean."""
+    if path.suffix.lower() == ".flac" and shutil.which("flac"):
+        # -t checks every frame CRC, and the MD5 when the encoder stored one.
+        result = subprocess.run(["flac", "-t", "-s", str(path)], capture_output=True, text=True)
+        return (result.stderr.strip() or "decode failed") if result.returncode else None
+    if shutil.which("ffmpeg"):
+        result = subprocess.run(
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "null", "-"],
+            capture_output=True, text=True,
+        )
+        if result.returncode or result.stderr.strip():
+            return result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "decode failed"
+        return None
+    return None
+
+
+def check_worker(library: Path, tracks: list[Path] | None = None) -> int:
+    """Report every track (or only `tracks`) that fails a check; return 1 on any failure."""
+    try:
+        from mutagen import File as MutagenFile
+    except ImportError:
+        print("Cannot import mutagen. Install beets with uv: uv tool install 'beets[lyrics,reflink]'.", file=sys.stderr)
+        return 2
+    from concurrent.futures import ThreadPoolExecutor
+
+    tracks = sorted(tracks or audio_files(library))
+    failures: dict[str, list[str]] = {name: [] for name in (
+        "unreadable", "decode errors", "no track gain", "no album gain", "no cover",
+        "missing tags", "PMEDIA tags left",
+    )}
+    warnings: dict[str, list[str]] = {name: [] for name in (
+        "no MusicBrainz match (imported as-is)", f"cover under {MIN_COVER_PX} px",
+        "no synced lyrics",
+    )}
+    lyrics_counts = {"word": 0, "line": 0, "plain": 0, "none": 0}
+
+    if not (shutil.which("flac") or shutil.which("ffmpeg")):
+        print("Neither flac nor ffmpeg found: skipping the decode check.", file=sys.stderr)
+    print(f"Checking {len(tracks)} track(s), decoding each one...", flush=True)
+    # Decoding is local and CPU-bound, so one job per CPU thread.
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        decode_results = pool.map(decode_error, tracks)
+        for path, error in zip(tracks, decode_results):
+            name = str(path.relative_to(library))
+            if error:
+                failures["decode errors"].append(f"{name}: {error}")
+            try:
+                audio = MutagenFile(path)
+            except Exception:
+                audio = None
+            if audio is None:
+                failures["unreadable"].append(name)
+                continue
+            report = track_report(audio, path)
+            lyrics_counts[report["lyrics"]] += 1
+            for problem, ok in (("no track gain", report["track_gain"]),
+                                ("no album gain", report["album_gain"]),
+                                ("no cover", report["cover"]),
+                                ("PMEDIA tags left", not report["junk"])):
+                if not ok:
+                    failures[problem].append(name)
+            if report["missing_tags"]:
+                failures["missing tags"].append(f"{name}: {', '.join(report['missing_tags'])}")
+            if not report["musicbrainz"]:
+                warnings["no MusicBrainz match (imported as-is)"].append(name)
+            size = report["cover_size"]
+            if size and min(size) < MIN_COVER_PX:
+                warnings[f"cover under {MIN_COVER_PX} px"].append(f"{name}: {size[0]}x{size[1]}")
+            if report["lyrics"] in ("plain", "none"):
+                warnings["no synced lyrics"].append(name)
+
+    for title, groups in (("FAILED", failures), ("WARNING", warnings)):
+        for problem, entries in groups.items():
+            if entries:
+                print(f"\n{title}: {problem} ({len(entries)}):")
+                for entry in entries:
+                    print(f"  {entry}")
+    print(f"\nChecked {len(tracks)} track(s) in {library}")
+    for problem, entries in (*failures.items(), *warnings.items()):
+        print(f"  {problem}: {len(entries)}")
+    # Missing lyrics, small covers and as-is albums are allowed, so they never fail the check.
+    print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
+          f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")
+    return 1 if any(failures.values()) else 0
+
+
+def database_mismatches(beet: str, config_path: Path, library: Path) -> int:
+    """Compare the beets DB with the folder: files it does not know, entries without files."""
+    result = subprocess.run(
+        [beet, "-c", str(config_path), "ls", "-f", "$path"], capture_output=True, text=True,
+    )
+    if result.returncode:
+        print(f"\nCould not list the beets database: {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    known = {Path(line) for line in result.stdout.splitlines() if line.strip()}
+    on_disk = audio_files(library)
+    not_in_db = sorted(on_disk - known)
+    missing = sorted(path for path in known - on_disk if not path.exists())
+    for title, paths in (("not in the beets database", not_in_db),
+                         ("in the beets database but the file is gone", missing)):
+        if paths:
+            print(f"\nFAILED: {title} ({len(paths)}):")
+            for path in paths:
+                print(f"  {path}")
+    print(f"\nDatabase: {len(known)} track(s); not in database {len(not_in_db)}; "
+          f"missing files {len(missing)}")
+    return 1 if not_in_db or missing else 0
+
+
+def run_check(beet: str, data_dir: Path, library: Path, tracks: list[Path] | None = None) -> int:
+    """Check `tracks` (default: the whole library, plus the beets DB) and print fixes."""
+    python = beets_python_interpreter(beet)
+    if not python:
+        print("Could not locate Python inside the uv beets environment.", file=sys.stderr)
+        return 2
+    result = subprocess.run(
+        [python, str(Path(__file__).resolve()), "--check-worker", str(library),
+         *map(str, tracks or [])], check=False,
+    ).returncode
+    library_db = organizer_library_db(library)
+    if not library_db.exists():
+        print("\nThis folder was not imported by this script: no database to compare.")
+        return result
+    config_path = write_config(library, library_db)
+    if tracks is None:
+        result = max(result, database_mismatches(beet, config_path, library))
+    if result == 1:
+        print("\nFixes: missing ReplayGain or cover art:\n"
+              f"  BEETSDIR={data_dir} beet -c {config_path} replaygain\n"
+              f"  BEETSDIR={data_dir} beet -c {config_path} fetchart && "
+              f"BEETSDIR={data_dir} beet -c {config_path} embedart\n"
+              f"Files not in the database: import them again; entries without files:\n"
+              f"  BEETSDIR={data_dir} beet -c {config_path} update")
+    return result
+
+
 def main() -> int:
     if len(sys.argv) == 5 and sys.argv[1] == "--lyrics-worker":
         manifest = Path(sys.argv[2]).expanduser().resolve()
@@ -952,6 +1180,8 @@ def main() -> int:
             print(f"Cannot read lyrics-worker manifest: {exc}", file=sys.stderr)
             return 2
         return lyrics_worker(paths, int(sys.argv[3]), sys.argv[4] == "1")
+    if len(sys.argv) >= 3 and sys.argv[1] == "--check-worker":
+        return check_worker(Path(sys.argv[2]), [Path(arg) for arg in sys.argv[3:]])
 
     parser = argparse.ArgumentParser(
         description="Normalize and tag a source/artist/album music tree with beets."
@@ -990,6 +1220,12 @@ def main() -> int:
              "(retry after a failed or interrupted pass); no import is done",
     )
     parser.add_argument(
+        "--check", type=Path, metavar="LIBRARY",
+        help="Check every track in an organized LIBRARY: decodes the audio, checks "
+             "basic tags, ReplayGain, embedded cover, lyrics and the beets database. "
+             "Changes nothing; exits 1 when a check fails",
+    )
+    parser.add_argument(
         # The APIs rate-limit (iTunes Search: ~20 requests/min), so keep this low.
         "--lyrics-jobs", type=int, default=4, metavar="N",
         help="Tracks to look up in parallel (default: %(default)s)",
@@ -1005,10 +1241,18 @@ def main() -> int:
     if not beet:
         print(
             "Error: 'beet' was not found. Install beets with uv: "
-            "uv tool install 'beets[lyrics]'",
+            "uv tool install 'beets[lyrics,reflink]'",
             file=sys.stderr,
         )
         return 2
+
+    if args.check:
+        if args.source or args.destination or args.lyrics_only:
+            parser.error("--check takes only a LIBRARY directory.")
+        library = args.check.expanduser().resolve()
+        if not library.is_dir():
+            parser.error(f"Library directory does not exist: {library}")
+        return run_check(beet, data_dir, library)
 
     if args.lyrics_only:
         if args.source or args.destination or args.no_lyrics or args.dry_run or args.move:
@@ -1025,7 +1269,7 @@ def main() -> int:
         return 0
 
     if not args.source or not args.destination:
-        parser.error("source and destination are required (or use --lyrics-only LIBRARY).")
+        parser.error("source and destination are required (or use --lyrics-only/--check LIBRARY).")
     source = args.source.expanduser().resolve()
     destination = args.destination.expanduser().resolve()
 
@@ -1106,17 +1350,18 @@ def main() -> int:
     print(f"Organized library: {destination}")
     print(f"Skipped albums are logged in {import_log}; re-run the same command to retry them.")
 
+    # mtime, not a before/after diff: --force re-imports files at the same paths.
+    newly_imported = sorted(
+        path for path in audio_files(destination) if path.stat().st_mtime >= import_started
+    )
+    if not newly_imported:
+        print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")
+        return 1 if failures else 0
     if not args.no_lyrics:
-        # mtime, not a before/after diff: --force re-imports files at the same paths.
-        newly_imported = sorted(
-            path for path in audio_files(destination) if path.stat().st_mtime >= import_started
-        )
-        if newly_imported:
-            lyrics_pass(beet, config_path, newly_imported, args.lyrics_jobs, args.force)
-        else:
-            print("\nNo new destination tracks were created; extra lyrics lookup skipped.")
-
-    return 1 if failures else 0
+        lyrics_pass(beet, config_path, newly_imported, args.lyrics_jobs, args.force)
+    print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
+    check_failed = run_check(beet, data_dir, destination, newly_imported) != 0
+    return 1 if failures or check_failed else 0
 
 
 if __name__ == "__main__":
