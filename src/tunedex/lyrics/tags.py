@@ -55,7 +55,7 @@ def read_embedded_lyrics(audio, path: Path) -> str:
     for key in ("LYRICS", "lyrics", "UNSYNCEDLYRICS", "\xa9lyr"):
         try:
             value = tags.get(key)
-        except AttributeError:
+        except (AttributeError, ValueError):  # ValueError: a key this format does not allow, e.g. ©lyr in Vorbis.
             value = None
         if value:
             if isinstance(value, (list, tuple)):

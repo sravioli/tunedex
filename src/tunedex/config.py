@@ -54,7 +54,8 @@ def make_config(
         plugin_names += [
             # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
             # keeping embedded art, before beets writes its own tags.
-            "scrub", "replaygain", *(["lyrics"] if lyrics else []), "fetchart", "embedart",
+            # keep_lyrics first: it saves UNSYNCEDLYRICS from scrub.
+            "keep_lyrics", "scrub", "replaygain", *(["lyrics"] if lyrics else []), "fetchart", "embedart",
         ]
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
