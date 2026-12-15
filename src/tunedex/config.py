@@ -1,0 +1,212 @@
+"""Paths, the user config file and the beets config tunedex generates."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+# beets runs in this interpreter's environment, so it always matches the installed version.
+BEET = [sys.executable, "-m", "beets"]
+
+
+def make_config(
+    destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
+    force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
+) -> str:
+    """Build a beets config; preview keeps only the plugins needed for matching.
+
+    Without force every step keeps work already done, so a re-run changes nothing.
+    """
+    yaml_force = "yes" if force else "no"
+    # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
+    # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
+    # title_retry: a very bad match is searched again without "(Remastered 2021)" etc.
+    plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
+    # Without --force, a duplicate album replaces only the tracks it has in better
+    # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
+    if not force and not preview:
+        plugin_names.append("quality_upgrade")
+    if not preview:
+        plugin_names += [
+            # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
+            # keeping embedded art, before beets writes its own tags.
+            "scrub", "replaygain", *(["lyrics"] if lyrics else []), "fetchart", "embedart",
+        ]
+    plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
+
+    optional_plugins = ""
+    if not preview:
+        optional_plugins = '''
+# First pass: LRCLIB plus LRCMUX. LRCMUX currently aggregates Deezer,
+# KuGou and YouTube Music. The post-import pass tries higher-resolution
+# Apple/TTML sources before accepting this line-synced fallback.
+lyrics:
+  auto: yes
+  force: {yaml_force}
+  keep_synced: yes
+  synced: yes
+  sources: [lrclib, lrcmux]
+  lrcmux:
+    sources: [deezer, kugou, ytmusic]
+
+# Fetch full-size artwork (Cover Art Archive/iTunes originals, not thumbnails).
+# minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
+fetchart:
+  auto: yes
+  high_resolution: yes
+  minwidth: 1000
+  maxwidth: 3000
+  enforce_ratio: 1%
+  # A FLAC picture block holds at most 16 MB: a large PNG scan can't be embedded.
+  # JPEG and a size cap (resized with ImageMagick) keep every cover embeddable.
+  cover_format: JPEG
+  max_filesize: 8000000
+# Replace the bundled low-res embedded cover; kept as-is if nothing better was found.
+embedart:
+  auto: yes
+  ifempty: no
+
+# ReplayGain 2.0 track and album gain, computed locally with ffmpeg, all tracks in
+# parallel. Sample peak: true peak resamples 4x and is ~2.5x slower at 96 kHz.
+replaygain:
+  auto: yes
+  backend: ffmpeg
+  parallel_on_import: yes
+  peak: sample
+  overwrite: {yaml_force}
+'''.format(yaml_force=yaml_force)
+
+    destination_yaml = json.dumps(str(destination))
+    # Lower-quality tracks replaced by an upgrade; delete them yourself when sure.
+    replaced_dir_yaml = json.dumps(str(library_db.with_suffix(".replaced")))
+    library_yaml = json.dumps(str(library_db))
+    # Per-library state file: the global one would let dry runs mark albums as imported.
+    statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")))
+    # Idempotent default: skip albums already imported (quality_upgrade switches
+    # this to a per-track upgrade once it is loaded); --force replaces them.
+    duplicate_action = "remove" if force else "skip"
+    incremental = "no" if force else "yes"
+    # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
+    # Copies are reflinks (copy-on-write clones) where the filesystem allows it
+    # (btrfs, XFS): no extra space, and the source (e.g. a seeding torrent) is
+    # untouched by tag writes. Elsewhere beets falls back to a normal copy.
+    move_files = "yes" if move and not preview else "no"
+    reflink = "auto" if not preview and not move else "no"
+    return f'''directory: {destination_yaml}
+library: {library_yaml}
+statefile: {statefile_yaml}
+
+# quality_upgrade and title_retry are installed with tunedex (src/beetsplug).
+plugins:
+{plugin_yaml}
+
+quality_upgrade:
+  replaced_dir: {replaced_dir_yaml}
+
+import:
+  autotag: yes
+  copy: no
+  move: {move_files}
+  reflink: {reflink}
+  write: {"no" if preview else "yes"}
+  # Drop source tags (e.g. a release group's PMEDIA label/comments) before
+  # applying the MusicBrainz match, so stale fields can't survive.
+  from_scratch: yes
+  duplicate_action: {duplicate_action}
+  incremental: {incremental}
+  # Skipped albums (e.g. uncertain --auto matches) are not recorded as done,
+  # so the next run offers them again.
+  incremental_skip_later: yes
+  resume: yes
+  # --auto: apply only strong matches without asking; skip uncertain albums
+  # (they stay in the source, so a later interactive re-run can handle them).
+  quiet: {"yes" if auto else "no"}
+  quiet_fallback: skip
+  timid: {"no" if auto else "yes"}
+
+# Search by year and by the folder's track count, so a 14-track deluxe folder
+# ranks the 14-track edition first. Not label/country/catalognum/media:
+# downloaded files often carry junk there (label: PMEDIA), which misleads the search.
+musicbrainz:
+  extra_tags: [year, tracks]
+  # Albums have many same-titled editions; beets scores every candidate and the
+  # track-count penalty picks the closest. Each costs ~1 s (MusicBrainz 1 req/s).
+  search_limit: 10
+  # Genres come from MusicBrainz: Last.fm now refuses beets' shared API key.
+  genres: yes
+
+# Digital rips: rank digital/CD releases above vinyl or cassette editions.
+match:
+  # --auto applies matches of 90%+ (default 96%): junk tags in downloads cost ~5-8%.
+  strong_rec_thresh: {"0.10" if auto else "0.04"}
+  preferred:
+    media: ["Digital Media|File", CD]
+
+# Number tracks independently on each disc (01-01, 02-01, ...).
+per_disc_numbering: yes
+
+# Use the original album year (not a reissue's), falling back to the release year.
+item_fields:
+  folder_year: "str(original_year or year or 'Unknown Year')"
+  disc_track: 'f"{{int(disc or 1):02d}}-{{int(track or 0):02d}}"'
+
+paths:
+  default: "$albumartist/$folder_year - $album%aunique{{}}/$disc_track - $title"
+  comp: "$albumartist/$folder_year - $album%aunique{{}}/$disc_track - $title"
+
+# Also clean release-group junk on albums imported as-is (no match applied).
+zero:
+  fields: comments label
+  comments: [pmedia]
+  label: [pmedia]
+  update_database: yes
+{optional_plugins}
+asciify_paths: no
+'''
+
+
+def organizer_data_dir() -> Path:
+    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    database_dir = data_home / "tunedex"
+    database_dir.mkdir(parents=True, exist_ok=True)
+    return database_dir
+
+
+def organizer_library_db(destination: Path) -> Path:
+    """Return a persistent, destination-specific DB isolated from normal beets."""
+    destination_id = hashlib.sha256(os.fsencode(str(destination))).hexdigest()[:16]
+    return organizer_data_dir() / f"beets-{destination_id}.db"
+
+
+def write_config(destination: Path, library_db: Path, **options) -> Path:
+    """Write the library's config next to its DB; it stays for later `beet` use.
+
+    Only defaults belong here: a run's --force/--move/--auto must not leak into
+    later manual `beet import` runs, so main() puts those in a temporary config.
+    """
+    config_path = library_db.with_suffix(".yaml")
+    config_path.write_text(make_config(destination, library_db, **options), encoding="utf-8")
+    return config_path
+
+
+CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "tunedex" / "config.toml"
+
+
+# "Artist - Album" lines: albums the user found only in 16-bit on Qobuz. `tunedex hires` hides them.
+NO_HIRES_PATH = CONFIG_PATH.parent / "no-hires.txt"
+
+
+def configured_library() -> Path | None:
+    """The `library = "..."` folder from CONFIG_PATH, if set."""
+    if not CONFIG_PATH.exists():
+        return None
+    with CONFIG_PATH.open("rb") as config_file:
+        library = tomllib.load(config_file).get("library")
+    if library is not None and not isinstance(library, str):
+        raise ValueError(f"`library` in {CONFIG_PATH} must be a string path")
+    return Path(library).expanduser() if library else None
+

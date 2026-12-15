@@ -1,0 +1,87 @@
+"""Find the album folders in a source tree."""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+
+AUDIO_EXTENSIONS = {
+    ".flac", ".mp3", ".m4a", ".m4b", ".mp4", ".ogg", ".opus",
+    ".oga", ".wav", ".aif", ".aiff", ".ape", ".wv", ".wma",
+}
+
+
+def has_audio(directory: Path) -> bool:
+    return any(
+        item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS
+        for item in directory.rglob("*")
+    )
+
+
+# "CD1", "Disc 2", "Disk 3 - Bonus": the folders of one multi-disc album.
+DISC_FOLDER = re.compile(r"(cd|dis[ck])\s*\d+", re.IGNORECASE)
+
+
+def audio_subdirs(directory: Path) -> list[Path]:
+    return [child for child in sorted(directory.iterdir()) if child.is_dir() and has_audio(child)]
+
+
+def is_multi_disc(subdirs: list[Path]) -> bool:
+    return bool(subdirs) and all(DISC_FOLDER.match(child.name) for child in subdirs)
+
+
+def album_directories(source: Path) -> list[Path]:
+    """Return source/artist/album directories, including multi-disc albums.
+
+    SOURCE may also be one artist (source/album) or one album, such as a
+    finished torrent folder.
+    """
+    top = audio_subdirs(source)
+    if (not top and has_audio(source)) or is_multi_disc(top):
+        return [source]
+    found: list[Path] = []
+
+    for artist_dir in top:
+        albums = audio_subdirs(artist_dir)
+
+        if is_multi_disc(albums):
+            found.append(artist_dir)
+        elif albums:
+            found.extend(albums)
+            loose = [p.name for p in artist_dir.iterdir()
+                     if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS]
+            if loose:
+                print(f"Warning: skipping {len(loose)} loose track(s) in {artist_dir} "
+                      "(move them into an album folder to import them).", file=sys.stderr)
+        else:
+            # An artist folder containing tracks directly, or an album in a discography folder.
+            found.append(artist_dir)
+
+    return found
+
+
+# Files that a download client is still writing (qBittorrent: "Append .!qB extension
+# to incomplete files"). shortcut: a client that writes under the final name can't be detected.
+INCOMPLETE_SUFFIXES = {".!qb", ".part", ".crdownload"}
+
+
+def still_downloading(directory: Path) -> bool:
+    return any(path.suffix.lower() in INCOMPLETE_SUFFIXES for path in directory.rglob("*"))
+
+
+def paths_overlap(source: Path, destination: Path) -> bool:
+    return (
+        source == destination
+        or source in destination.parents
+        or destination in source.parents
+    )
+
+
+def audio_files(directory: Path) -> set[Path]:
+    return {
+        path.resolve() for path in directory.rglob("*")
+        if path.is_file() and path.suffix.lower() in AUDIO_EXTENSIONS
+    }
+
