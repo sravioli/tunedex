@@ -99,6 +99,30 @@ def test_quality_ranking():
     assert quality(flac16) > quality(T(format="MP3", bitdepth=0, samplerate=44100, bitrate=999_000))
 
 
+def test_hires_candidates():
+    rows = ["Muse\tSunburn\t16", "Muse\tSunburn\t16", "Deftones\tWhite Pony\t24",
+            "Deftones\tWhite Pony\t16", "Incubus\tMorning View\t", ""]
+    assert om.hires_candidates(rows) == [("Incubus", "Morning View", 0), ("Muse", "Sunburn", 16)]
+    assert om.qobuz_search_url("Muse", "Sunburn").endswith("search?q=Muse+Sunburn")
+
+
+def test_import_log_summary():
+    log = "\n".join([
+        "import started Tue Dec 15 12:10:57 2026",
+        "skip /src/Muse/Origin of Symmetry",
+        "duplicate-keep /src/Deftones/Gore",
+        "asis /other/Album; /other/Album/CD2",
+    ])
+    assert om.import_log_summary(log, Path("/src")) == [
+        "\nSkipped, no confident match (re-run without --auto to choose one) (1):",
+        "  Muse/Origin of Symmetry",
+        "\nImported as-is, without a MusicBrainz match (1):",
+        "  /other/Album",
+        "\nAlready in the library: a track replaced the old one only if better quality (1):",
+        "  Deftones/Gore",
+    ]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

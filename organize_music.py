@@ -1154,6 +1154,50 @@ def database_mismatches(beet: str, config_path: Path, library: Path) -> int:
     return 1 if not_in_db or missing else 0
 
 
+def hires_candidates(rows: list[str]) -> list[tuple[str, str, int]]:
+    """Albums whose best track is under 24-bit, from `beet ls` rows "artist\talbum\tbitdepth"."""
+    best: dict[tuple[str, str], int] = {}
+    for row in rows:
+        artist, album, bitdepth = (row.split("\t") + ["", "", ""])[:3]
+        if artist or album:
+            key = (artist, album)
+            best[key] = max(best.get(key, 0), int(bitdepth) if bitdepth.isdigit() else 0)
+    return sorted((artist, album, depth) for (artist, album), depth in best.items() if depth < 24)
+
+
+def qobuz_search_url(artist: str, album: str) -> str:
+    # shortcut: Qobuz refuses scripted requests (HTTP 403), so this only builds links to open by hand.
+    return "https://www.qobuz.com/it-it/search?q=" + urllib.parse.quote_plus(f"{artist} {album}")
+
+
+IMPORT_LOG_GROUPS = {
+    "skip": "Skipped, no confident match (re-run without --auto to choose one)",
+    "asis": "Imported as-is, without a MusicBrainz match",
+    # beets logs "keep" even when the upgrade then took no track.
+    "duplicate-keep": "Already in the library: a track replaced the old one only if better quality",
+    "duplicate-skip": "Already in the library: skipped",
+    "duplicate-replace": "Already in the library: replaced (--force)",
+}
+
+
+def import_log_summary(log_text: str, source: Path) -> list[str]:
+    """Group a beets import log ("status path" lines) into readable console lines."""
+    groups: dict[str, list[str]] = {}
+    for line in log_text.splitlines():
+        status, _, paths = line.partition(" ")
+        if status in IMPORT_LOG_GROUPS and paths:
+            path = Path(paths.split("; ")[0])
+            groups.setdefault(status, []).append(
+                str(path.relative_to(source)) if path.is_relative_to(source) else str(path)
+            )
+    lines = []
+    for status, title in IMPORT_LOG_GROUPS.items():
+        if status in groups:
+            lines.append(f"\n{title} ({len(groups[status])}):")
+            lines.extend(f"  {name}" for name in groups[status])
+    return lines
+
+
 def run_check(beet: str, data_dir: Path, library: Path, tracks: list[Path] | None = None) -> int:
     """Check `tracks` (default: the whole library, plus the beets DB) and print fixes."""
     python = beets_python_interpreter(beet)
@@ -1230,6 +1274,11 @@ def main() -> int:
              "(retry after a failed or interrupted pass); no import is done",
     )
     parser.add_argument(
+        "--find-hires", type=Path, metavar="LIBRARY",
+        help="List albums in LIBRARY under 24-bit, with a Qobuz search link for each. "
+             "Changes nothing",
+    )
+    parser.add_argument(
         "--check", type=Path, metavar="LIBRARY",
         help="Check every track in an organized LIBRARY: decodes the audio, checks "
              "basic tags, ReplayGain, embedded cover, lyrics and the beets database. "
@@ -1255,6 +1304,25 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+
+    if args.find_hires:
+        library = args.find_hires.expanduser().resolve()
+        library_db = organizer_library_db(library)
+        if not library_db.exists():
+            parser.error(f"No organizer database for {library}: import it with this script first.")
+        result = subprocess.run(
+            [beet, "-c", str(write_config(library, library_db)), "ls", "-f",
+             "$albumartist\t$album\t$bitdepth"], capture_output=True, text=True,
+        )
+        if result.returncode:
+            print(f"Could not list the beets database: {result.stderr.strip()}", file=sys.stderr)
+            return 1
+        albums = hires_candidates(result.stdout.splitlines())
+        for artist, album, depth in albums:
+            print(f"{artist} - {album} ({depth or '?'}-bit)\n  {qobuz_search_url(artist, album)}")
+        print(f"\n{len(albums)} album(s) under 24-bit. Open the links to see if Qobuz "
+              "has a Hi-Res edition (the label on each album shows bit depth and kHz).")
+        return 0
 
     if args.check:
         if args.source or args.destination or args.lyrics_only:
@@ -1328,6 +1396,8 @@ def main() -> int:
     run_config_path = Path(run_config.name)
     # beets appends here every album it skipped or imported as-is.
     import_log = library_db.with_suffix(".import.log")
+    # The log is appended to on every run: only this run's part is summarized.
+    log_start = import_log.stat().st_size if import_log.exists() else 0
 
     print(f"The source files will be {'moved' if args.move else 'copied'}.")
     if not args.force:
@@ -1360,7 +1430,11 @@ def main() -> int:
 
     print(f"\nFinished. Albums attempted: {len(albums)}{'; beets reported an error' if failures else ''}.")
     print(f"Organized library: {destination}")
-    print(f"Skipped albums are logged in {import_log}; re-run the same command to retry them.")
+    if import_log.exists():
+        with import_log.open(encoding="utf-8", errors="replace") as log:
+            log.seek(log_start)
+            print("\n".join(import_log_summary(log.read(), source)))
+    print(f"Full log: {import_log}. Skipped albums are retried on the next run.")
 
     # mtime, not a before/after diff: --force re-imports files at the same paths.
     newly_imported = sorted(
