@@ -1,5 +1,6 @@
 """Self-check for organize_music.py: run `python3 test_organize_music.py`."""
 
+import sys
 from pathlib import Path
 
 import organize_music as om
@@ -72,11 +73,30 @@ def test_config_flags():
     assert "copy: no" in preview and "move: no" in preview and "write: no" in preview
     normal = om.make_config(Path("/d"), Path("/x.db"))
     assert "copy: no" in normal and "reflink: auto" in normal and "write: yes" in normal
-    assert "duplicate_verbose_prompt: yes" in normal
+    assert "- quality_upgrade" in normal and "replaced_dir:" in normal
+    assert "- quality_upgrade" not in om.make_config(Path("/d"), Path("/x.db"), force=True)
     moved = om.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
     assert "incremental_skip_later: yes" in normal
+
+
+def test_quality_ranking():
+    try:  # beets is only importable from its uv environment.
+        sys.path.insert(0, str(Path(__file__).parent))
+        from beetsplug.quality_upgrade import quality
+    except ImportError:
+        print("skip test_quality_ranking: run with the beets python")
+        return
+    from types import SimpleNamespace as T
+    flac16 = T(format="FLAC", bitdepth=16, samplerate=44100, bitrate=600_000)
+    flac16_bigger = T(format="FLAC", bitdepth=16, samplerate=44100, bitrate=900_000)
+    flac24 = T(format="FLAC", bitdepth=24, samplerate=96000, bitrate=2_500_000)
+    mp3 = T(format="MP3", bitdepth=0, samplerate=44100, bitrate=320_000)
+    mp3_low = T(format="MP3", bitdepth=0, samplerate=44100, bitrate=128_000)
+    assert quality(flac24) > quality(flac16) > quality(mp3) > quality(mp3_low)
+    assert quality(flac16_bigger) == quality(flac16)  # Same quality: no churn.
+    assert quality(flac16) > quality(T(format="MP3", bitdepth=0, samplerate=44100, bitrate=999_000))
 
 
 if __name__ == "__main__":
