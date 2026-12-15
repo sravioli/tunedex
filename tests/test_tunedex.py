@@ -358,3 +358,15 @@ def test_deezer_art_takes_only_the_same_album():
                {"artist": {"name": "MUSE"}, "title": "Absolution", "cover_xl": "right"},
                {"artist": {"name": "Muse"}, "title": "Absolution"}]  # No cover.
     assert exact_matches(results, "Muse", "Absolution") == ["right"]
+
+
+def test_missing_tracks_become_spotify_links(tmp_path):
+    from tunedex import playlist
+    assert playlist.spotify_link("spotify:track:4uLU6hMCjMI75M1A2tKUQC") == "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+    assert playlist.spotify_link("spotify:local:Artist:Album:Song:200") is None
+    assert playlist.spotify_link("") is None
+    song = lambda uri: playlist.Wanted("t", ["a"], "b", None, "", uri)
+    links = tmp_path / "Jam - missing.txt"
+    assert playlist.write_missing_links(links, [song("spotify:track:A"), song("spotify:local:x:y:z:1")])
+    assert links.read_text() == "https://open.spotify.com/track/A\n"
+    assert not playlist.write_missing_links(links, []) and not links.exists()  # Nothing missing: old list removed.
