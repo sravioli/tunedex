@@ -81,6 +81,7 @@ def test_config_flags():
     preview = config.make_config(Path("/d"), Path("/x.db"), preview=True)
     assert "copy: no" in preview and "move: no" in preview and "write: no" in preview
     normal = config.make_config(Path("/d"), Path("/x.db"))
+    assert '"*(HTOA)*"]' in normal
     assert "copy: no" in normal and "reflink: auto" in normal and "write: yes" in normal
     assert "- quality_upgrade" in normal and "replaced_dir:" in normal
     assert "- quality_upgrade" not in config.make_config(Path("/d"), Path("/x.db"), force=True)

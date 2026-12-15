@@ -187,6 +187,8 @@ zero:
   update_database: yes
 {optional_plugins}
 asciify_paths: no
+# beets' defaults, plus the CD pregap ("hidden track one audio") that rippers save as track 0.
+ignore: [".*", "*~", "System Volume Information", "lost+found", "*(HTOA)*"]
 '''
 
 
