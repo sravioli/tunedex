@@ -27,7 +27,9 @@ COLUMNS = {
     "isrc": ("ISRC",),
 }
 # " - Remastered 2011", " - 2011 Remaster" and "(feat. X)" are not part of the song's title.
-REMASTER_SUFFIX = re.compile(r"\s+-\s+(?:\d{4}\s+)?remaster(?:ed)?\b.*$", re.IGNORECASE)
+# Spotify's " - 2012 Remaster", " - Album Version (Edited)": the same song as the library's plain title.
+VERSION_SUFFIX = re.compile(r"\s+-\s+(?:(?:\d{4}\s+)?remaster(?:ed)?|album version|edited|clean)\b.*$",
+                            re.IGNORECASE)
 FEATURING = re.compile(r"\s*[(\[](?:feat|ft|with)\.?\s[^)\]]*[)\]]", re.IGNORECASE)
 CLOSE_TITLE = 0.85  # difflib ratio for a title that differs only a little (punctuation, a word).
 MAX_DURATION_GAP = 5.0  # Seconds: a close title must also have about the same length.
@@ -57,7 +59,7 @@ class Track:
 
 
 def title_key(title: str) -> str:
-    return norm_match(strip_edition(FEATURING.sub("", REMASTER_SUFFIX.sub("", title))))
+    return norm_match(strip_edition(FEATURING.sub("", VERSION_SUFFIX.sub("", title))))
 
 
 def read_exportify(path: Path) -> list[Wanted]:

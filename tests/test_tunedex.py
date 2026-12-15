@@ -247,6 +247,9 @@ def test_finished_downloads(tmp_path):
 
 def test_playlist_update():
     from tunedex import playlist
+    assert playlist.title_key("Pollution - Album Version (Edited)") == playlist.title_key("Pollution")
+    assert playlist.title_key("Song 2 - 2012 Remaster") == playlist.title_key("Song 2")
+    assert playlist.title_key("Run - Live") != playlist.title_key("Run")
     assert playlist.playlist_name(Path("Road_Trip (1).csv")) == "Road Trip"
     assert playlist.playlist_name(Path("Jam(2).csv")) == "Jam"
     old = "#EXTM3U\n#EXTINF:1,a\nA/1.flac\n#EXTINF:1,b\nB/2.flac\n"
