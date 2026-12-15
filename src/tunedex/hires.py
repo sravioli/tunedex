@@ -1,4 +1,4 @@
-"""`tunedex hires`: list the albums under 24-bit, with Qobuz search links."""
+"""`tunedex hi-res`: list the albums under 24-bit, with Qobuz search links."""
 
 from __future__ import annotations
 
@@ -36,6 +36,49 @@ def qobuz_search_url(artist: str, album: str) -> str:
 
 
 
+def record_no_hires(names: list[str], recorded: set[str]) -> None:
+    """Append albums Qobuz has only in 16-bit to NO_HIRES_PATH, once each."""
+    new = [name for name in dict.fromkeys(names) if name not in recorded]
+    if new:
+        NO_HIRES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with NO_HIRES_PATH.open("a", encoding="utf-8") as recorded_file:
+            recorded_file.writelines(f"{name}\n" for name in new)
+        recorded.update(new)
+
+
+ANSWERS = {"y": "yes", "yes": "yes", "n": "no", "no": "no", "s": "skip", "skip": "skip", "": "skip",
+           "q": "quit", "quit": "quit"}
+
+
+def check_one_by_one(albums: list[tuple[str, str, int]], recorded: set[str]) -> None:
+    """Open each album's Qobuz search and ask whether Qobuz has it in 24-bit."""
+    hi_res: list[str] = []
+    for number, (artist, album, depth) in enumerate(albums, 1):
+        name = f"{artist} - {album}"
+        url = qobuz_search_url(artist, album)
+        print(f"\n{number}/{len(albums)}. {name} ({depth or '?'}-bit)\n  {url}", flush=True)
+        webbrowser.open_new_tab(url)
+        while True:
+            try:
+                answer = ANSWERS.get(input("Hi-Res on Qobuz? [y]es, [n]o (16-bit only), [s]kip, [q]uit: ")
+                                     .strip().lower())
+            except (EOFError, KeyboardInterrupt):
+                print()
+                answer = "quit"
+            if answer:
+                break
+        if answer == "quit":
+            break
+        if answer == "no":
+            record_no_hires([name], recorded)  # At once: quitting later keeps the answer.
+        elif answer == "yes":
+            hi_res.append(name)
+    if hi_res:
+        print(f"\nOn Qobuz in Hi-Res ({len(hi_res)}):")
+        print("\n".join(f"  {name}" for name in hi_res))
+    print(f"\nAlbums answered \"no\" are recorded in {NO_HIRES_PATH}. Delete a line there to list that album again.")
+
+
 def run(library: Path, library_db: Path, open_links: bool, include_recorded: bool = False) -> int:
     """List the library's albums under 24-bit, then record the ones the user found only in 16-bit."""
     result = subprocess.run(
@@ -48,16 +91,19 @@ def run(library: Path, library_db: Path, open_links: bool, include_recorded: boo
     recorded = set(NO_HIRES_PATH.read_text(encoding="utf-8").splitlines()) if NO_HIRES_PATH.exists() else set()
     albums = [(artist, album, depth) for artist, album, depth in hires_candidates(result.stdout.splitlines())
               if include_recorded or f"{artist} - {album}" not in recorded]
-    for number, (artist, album, depth) in enumerate(albums, 1):
-        url = qobuz_search_url(artist, album)
-        note = ", recorded as 16-bit only" if f"{artist} - {album}" in recorded else ""
-        print(f"{number}. {artist} - {album} ({depth or '?'}-bit{note})\n  {url}")
-        if open_links:
-            webbrowser.open_new_tab(url)
     hidden = (f" {len(recorded)} more are recorded as 16-bit only in {NO_HIRES_PATH} (--all lists them)."
               if recorded and not include_recorded else "")
+    if open_links and albums and sys.stdin.isatty():
+        print(f"{len(albums)} album(s) under 24-bit to check.{hidden} Each one opens in your browser: "
+              "the label on each Qobuz album shows its bit depth and kHz.")
+        check_one_by_one(albums, recorded)
+        return 0
+    for number, (artist, album, depth) in enumerate(albums, 1):
+        note = ", recorded as 16-bit only" if f"{artist} - {album}" in recorded else ""
+        print(f"{number}. {artist} - {album} ({depth or '?'}-bit{note})\n  {qobuz_search_url(artist, album)}")
     print(f"\n{len(albums)} album(s) under 24-bit to check.{hidden} Open the links to see "
-          "if Qobuz has a Hi-Res edition (the label on each album shows bit depth and kHz).")
+          "if Qobuz has a Hi-Res edition (the label on each album shows bit depth and kHz), "
+          "or run with --open to check them one by one.")
     if not albums or not sys.stdin.isatty():
         return 0
     while True:
@@ -72,11 +118,7 @@ def run(library: Path, library_db: Path, open_links: bool, include_recorded: boo
             break
         print(f"Type numbers from 1 to {len(albums)}, separated by spaces.")
     if numbers:
-        NO_HIRES_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with NO_HIRES_PATH.open("a", encoding="utf-8") as recorded_file:
-            names = dict.fromkeys(f"{albums[n - 1][0]} - {albums[n - 1][1]}" for n in numbers)
-            recorded_file.writelines(f"{name}\n" for name in names if name not in recorded)
+        record_no_hires([f"{albums[n - 1][0]} - {albums[n - 1][1]}" for n in numbers], recorded)
         print(f"Recorded {len(numbers)} album(s) in {NO_HIRES_PATH}. "
               "Delete a line there to list that album again.")
     return 0
-

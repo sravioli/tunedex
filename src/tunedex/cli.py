@@ -108,12 +108,13 @@ def run() -> int:
     command.add_argument("--force", action="store_true", help="Look up tracks that already have lyrics too")
 
     command = commands.add_parser(
-        "hires", help="List the albums under 24-bit",
+        "hi-res", help="List the albums under 24-bit",
         description="List the albums under 24-bit with a Qobuz search link for each, then "
                     "record the ones Qobuz has only in 16-bit so they are not listed again.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
-    command.add_argument("--open", action="store_true", help="Open every Qobuz link in your browser")
+    command.add_argument("--open", action="store_true",
+                         help="Check the albums one by one: open each Qobuz search and ask if it has Hi-Res")
     command.add_argument("--all", action="store_true",
                          help="Also list the albums recorded as 16-bit only on Qobuz")
 
@@ -169,7 +170,7 @@ def run() -> int:
         a, b = library_arg(a), library_arg(b)
         return diff.run(a, b)
 
-    if args.command == "hires":
+    if args.command == "hi-res":
         library = library_arg(args.library)
         library_db = organizer_library_db(library)
         if not library_db.exists():
