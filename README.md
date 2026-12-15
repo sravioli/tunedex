@@ -38,6 +38,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
 | `tunedex hires [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
+| `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
 | `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
 
 ## Import
@@ -73,6 +74,26 @@ each. Add `--open` to open every link in your browser. Then type the numbers of
 the albums that Qobuz has only in 16-bit: they are recorded in
 `~/.config/tunedex/no-hires.txt` and not listed again. Delete a line there to
 list that album again. `--all` also lists the recorded albums.
+
+## Playlists from Spotify
+
+Run `tunedex playlist`. It opens [exportify.net](https://exportify.net) in your
+browser: sign in with Spotify and export the playlist (not "Export All").
+tunedex waits for the CSV in your downloads folder and goes on when the download
+has finished. To use a CSV you exported before, run
+`tunedex playlist ~/Downloads/My_Playlist.csv`.
+
+tunedex writes `My Playlist.m3u8` in the library folder, with paths relative
+to that folder, so the playlist works wherever the library is copied. Namida
+(v6.0.1 or later) imports it. Tracks are matched by ISRC code, then by title
+and artist. tunedex lists the tracks matched by a similar title, so you can
+check them, and warns about the tracks that are not in the library.
+
+Run the same command again after the Spotify playlist changes: tunedex shows the
+tracks it adds and removes and asks before it updates the playlist (`--yes`
+updates without asking). When nothing changed, the file is left as it is. A
+second download of the same playlist (`Jam (1).csv`) updates the same playlist. Use
+`--output FILE` or `--name NAME` to change where the playlist goes or its name.
 
 ## Import when a torrent finishes (qBittorrent)
 
