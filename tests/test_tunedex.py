@@ -253,3 +253,31 @@ def test_playlist_update():
     assert playlist.playlist_changes(old, new, Path("/m")) == (["c"], ["a"])
     # The same file written with another relative path is no change.
     assert playlist.playlist_changes(old, old.replace("A/1.flac", "A/../A/1.flac"), Path("/m")) == ([], [])
+
+
+def test_flac_without_lyrics_is_read():
+    from mutagen.flac import FLAC
+    from mutagen._vorbis import VCommentDict
+
+    class Flac(FLAC):
+        def __init__(self):
+            self.tags = VCommentDict()  # Raises ValueError for the MP4 key ©lyr.
+    assert tags.read_embedded_lyrics(Flac(), Path("a.flac")) == ""
+
+
+def test_keep_lyrics_reads_unsyncedlyrics(tmp_path):
+    import shutil
+    import subprocess
+    from mutagen.flac import FLAC
+    from beetsplug.keep_lyrics import other_lyrics
+    if not shutil.which("flac"):
+        return
+    wav = tmp_path / "a.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+                    "-t", "0.1", str(wav)], check=True)
+    subprocess.run(["flac", "-s", str(wav), "-o", str(tmp_path / "a.flac")], check=True)
+    audio = FLAC(tmp_path / "a.flac")
+    audio["UNSYNCEDLYRICS"] = "[00:01.00]line"
+    audio.save()
+    assert other_lyrics(str(tmp_path / "a.flac")) == "[00:01.00]line"
+    assert other_lyrics(str(tmp_path / "missing.flac")) == ""
