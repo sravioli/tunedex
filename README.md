@@ -22,24 +22,39 @@ library = "~/Music/flac"
 
 When a command leaves out DESTINATION or LIBRARY, tunedex uses this folder.
 
-## Import
+## Commands
 
 ```sh
-tunedex SOURCE [DESTINATION]
+tunedex COMMAND [OPTIONS] [ARGUMENTS]
 ```
+
+Run `tunedex COMMAND -h` to see the options of a command.
+
+| Command | Effect |
+|---|---|
+| `tunedex import SOURCE [DESTINATION]` | Import SOURCE into the library. |
+| `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
+| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. Changes nothing. |
+| `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
+| `tunedex hires [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
+| `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
+
+## Import
 
 SOURCE is a folder of artist folders (`Artist/Album/track.flac`), one artist
 folder or one album folder. tunedex copies the files and leaves the source as it
-was, so torrents keep seeding. Add `--move` to move the files instead.
+was, so torrents keep seeding.
 
 | Option | Effect |
 |---|---|
-| `--auto` | Apply strong matches without prompts and skip uncertain albums. |
-| `--retry` | Ask about each album that earlier runs skipped. No SOURCE is needed. |
+| `--auto` | Apply strong matches without prompts and skip uncertain albums (`import` only). |
 | `--dry-run` | Show the matches and output paths. Change nothing. |
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). Slower. |
 | `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. |
+| `--move` | Move the files instead of copying them. |
 | `--no-lyrics` | Do not fetch lyrics. |
+
+`retry` takes the same options, except `--auto`.
 
 tunedex skips album folders that are still downloading (`.!qB`, `.part`,
 `.crdownload` files). Re-runs change nothing, with one exception: when a new copy
@@ -48,16 +63,13 @@ the old track. The old file goes to `~/.local/share/tunedex/beets-*.replaced`.
 
 At the end of a run, tunedex lists the albums it skipped and checks the new tracks.
 
-## Library tools
+## Hi-res editions
 
-All of these change nothing, except `--lyrics-only`.
-
-| Command | Effect |
-|---|---|
-| `tunedex --check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. |
-| `tunedex --find-hires` | List the albums under 24-bit, with a Qobuz search link for each. Add `--open` to open every link in your browser. Then type the numbers of the albums that Qobuz has only in 16-bit: they are recorded in `~/.config/tunedex/no-hires.txt` and not listed again. |
-| `tunedex --diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. |
-| `tunedex --lyrics-only` | Fetch lyrics again for every track (for example, after an interrupted run). |
+`tunedex hires` lists the albums under 24-bit, with a Qobuz search link for
+each. Add `--open` to open every link in your browser. Then type the numbers of
+the albums that Qobuz has only in 16-bit: they are recorded in
+`~/.config/tunedex/no-hires.txt` and not listed again. Delete a line there to
+list that album again.
 
 ## Import when a torrent finishes (qBittorrent)
 
@@ -71,7 +83,7 @@ finished" and type:
 The hook imports each finished torrent of the `music` category with `--auto` and
 ignores the others. To use another category, set `TUNEDEX_CATEGORY`. The output
 goes to `~/.local/share/tunedex/hook.log`. Albums with no strong match are
-skipped: run `tunedex --retry` to choose their matches. When two torrents finish
+skipped: run `tunedex retry` to choose their matches. When two torrents finish
 together, the second import waits for the first.
 
 To make sure tunedex never imports a half-downloaded album, also select
