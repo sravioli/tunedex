@@ -9,6 +9,8 @@ Expected input layout:
           Disc 2/        # optional
           track.flac
 
+SOURCE may also be one artist folder or one album folder (a finished torrent).
+
 The script copies (does not move) audio into the destination, asks beets to
 match album metadata against MusicBrainz, writes tags, and fetches synced lyrics
 through LRCLIB/LRCMUX plus best-effort Apple Music, Better Lyrics/lrc.red,
@@ -23,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import fcntl
 import hashlib
 import html
 import json
@@ -53,28 +56,68 @@ def has_audio(directory: Path) -> bool:
     )
 
 
+# "CD1", "Disc 2", "Disk 3 - Bonus": the folders of one multi-disc album.
+DISC_FOLDER = re.compile(r"(cd|dis[ck])\s*\d+", re.IGNORECASE)
+
+
+def audio_subdirs(directory: Path) -> list[Path]:
+    return [child for child in sorted(directory.iterdir()) if child.is_dir() and has_audio(child)]
+
+
+def is_multi_disc(subdirs: list[Path]) -> bool:
+    return bool(subdirs) and all(DISC_FOLDER.match(child.name) for child in subdirs)
+
+
 def album_directories(source: Path) -> list[Path]:
-    """Return source/artist/album directories, including multi-disc albums."""
+    """Return source/artist/album directories, including multi-disc albums.
+
+    SOURCE may also be one artist (source/album) or one album, such as a
+    finished torrent folder.
+    """
+    top = audio_subdirs(source)
+    if (not top and has_audio(source)) or is_multi_disc(top):
+        return [source]
     found: list[Path] = []
 
-    for artist_dir in sorted(p for p in source.iterdir() if p.is_dir()):
-        albums = [
-            child for child in sorted(artist_dir.iterdir())
-            if child.is_dir() and has_audio(child)
-        ]
+    for artist_dir in top:
+        albums = audio_subdirs(artist_dir)
 
-        if albums:
+        if is_multi_disc(albums):
+            found.append(artist_dir)
+        elif albums:
             found.extend(albums)
             loose = [p.name for p in artist_dir.iterdir()
                      if p.is_file() and p.suffix.lower() in AUDIO_EXTENSIONS]
             if loose:
                 print(f"Warning: skipping {len(loose)} loose track(s) in {artist_dir} "
                       "(move them into an album folder to import them).", file=sys.stderr)
-        elif has_audio(artist_dir):
-            # Also support an artist folder containing tracks directly.
+        else:
+            # An artist folder containing tracks directly, or an album in a discography folder.
             found.append(artist_dir)
 
     return found
+
+
+# Files that a download client is still writing (qBittorrent: "Append .!qB extension
+# to incomplete files"). shortcut: a client that writes under the final name can't be detected.
+INCOMPLETE_SUFFIXES = {".!qb", ".part", ".crdownload"}
+
+
+def still_downloading(directory: Path) -> bool:
+    return any(path.suffix.lower() in INCOMPLETE_SUFFIXES for path in directory.rglob("*"))
+
+
+def skipped_albums(log_text: str) -> list[Path]:
+    """Album folders that beets skipped ("skip" lines of the import log) and that still exist."""
+    albums: dict[Path, None] = {}
+    for line in log_text.splitlines():
+        status, _, paths = line.partition(" ")
+        if status == "skip" and paths:
+            # A multi-disc album is logged as its disc folders: retry their album folder.
+            album = Path(os.path.commonpath(paths.split("; ")))
+            if album.is_dir():
+                albums[album] = None
+    return list(albums)
 
 
 def make_config(
@@ -1371,7 +1414,8 @@ def main() -> int:
         epilog=f"Set a default library in {CONFIG_PATH}: library = \"~/Music/flac\". "
                "It is then used when DESTINATION or LIBRARY is left out.",
     )
-    parser.add_argument("source", type=Path, nargs="?", help="Root containing artist folders")
+    parser.add_argument("source", type=Path, nargs="?",
+                        help="Root containing artist folders, or one artist or album folder")
     parser.add_argument("destination", type=Path, nargs="?",
                         help="Organized music library (default: `library` from the config file)")
     parser.add_argument(
@@ -1399,6 +1443,11 @@ def main() -> int:
     parser.add_argument(
         "--no-lyrics", action="store_true",
         help="Do not fetch lyrics at all (faster imports)",
+    )
+    parser.add_argument(
+        "--retry", type=Path, nargs="?", const=USE_CONFIGURED_LIBRARY, metavar="LIBRARY",
+        help="Import again, with prompts, the albums that earlier runs into LIBRARY "
+             "skipped; no SOURCE is needed",
     )
     parser.add_argument(
         "--lyrics-only", type=Path, nargs="?", const=USE_CONFIGURED_LIBRARY, metavar="LIBRARY",
@@ -1448,7 +1497,8 @@ def main() -> int:
     data_dir = organizer_data_dir()
     os.environ["BEETSDIR"] = str(data_dir)
 
-    beet = shutil.which("beet")
+    # A program started by a desktop app (e.g. a qBittorrent hook) may lack ~/.local/bin in PATH.
+    beet = shutil.which("beet") or shutil.which("beet", path=str(Path.home() / ".local" / "bin"))
     if not beet:
         print(
             "Error: 'beet' was not found. Install beets with uv: "
@@ -1507,24 +1557,46 @@ def main() -> int:
                     sync_db=sync_db)
         return 0
 
-    args.destination = args.destination or default_library
-    if not args.source or not args.destination:
-        parser.error(f"SOURCE is required, and DESTINATION unless `library` is set in {CONFIG_PATH}.")
-    source = args.source.expanduser().resolve()
-    destination = args.destination.expanduser().resolve()
+    if args.retry is not None:
+        if args.source or args.destination or args.auto:
+            parser.error("--retry takes only a LIBRARY directory, and no --auto.")
+        destination = library_arg(args.retry, "--retry")
+        import_log = organizer_library_db(destination).with_suffix(".import.log")
+        albums = skipped_albums(import_log.read_text(encoding="utf-8", errors="replace")
+                                if import_log.exists() else "")
+        if not albums:
+            print("No skipped album to retry.")
+            return 0
+        # Albums imported since they were skipped are passed over by beets (incremental import).
+        source = Path(os.path.commonpath([album.parent for album in albums]))
+    else:
+        args.destination = args.destination or default_library
+        if not args.source or not args.destination:
+            parser.error(f"SOURCE is required, and DESTINATION unless `library` is set in {CONFIG_PATH}.")
+        source = args.source.expanduser().resolve()
+        destination = args.destination.expanduser().resolve()
 
-    if not source.is_dir():
-        parser.error(f"Source directory does not exist: {source}")
-    if paths_overlap(source, destination):
-        parser.error("Source and destination must be separate, non-overlapping directories.")
+        if not source.is_dir():
+            parser.error(f"Source directory does not exist: {source}")
+        if paths_overlap(source, destination):
+            parser.error("Source and destination must be separate, non-overlapping directories.")
 
-    albums = album_directories(source)
-    if not albums:
-        print(
-            "No audio found. Expected a directory shaped like source/Artist/Album/track.flac.",
-            file=sys.stderr,
-        )
-        return 1
+        albums = album_directories(source)
+        if not albums:
+            print(
+                "No audio found. Expected a directory shaped like source/Artist/Album/track.flac.",
+                file=sys.stderr,
+            )
+            return 1
+
+    downloading = [album for album in albums if still_downloading(album)]
+    if downloading:
+        print(f"Skipping {len(downloading)} album(s) still downloading (incomplete files):", file=sys.stderr)
+        for album in downloading:
+            print(f"  {album}", file=sys.stderr)
+        albums = [album for album in albums if album not in downloading]
+        if not albums:
+            return 1
 
     print(f"Source:      {source}")
     print(f"Destination: {destination}")
@@ -1545,6 +1617,13 @@ def main() -> int:
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
+    # Two runs at once (e.g. two torrents finishing together) would share one beets database.
+    lock = (data_dir / "import.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("Waiting for another tunedex import to finish...", flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
     import_started = time.time()
     library_db = organizer_library_db(destination)
     config_path = write_config(destination, library_db)
@@ -1596,7 +1675,10 @@ def main() -> int:
         with import_log.open(encoding="utf-8", errors="replace") as log:
             log.seek(log_start)
             print("\n".join(import_log_summary(log.read(), source)))
-    print(f"Full log: {import_log}. Skipped albums are retried on the next run.")
+    if downloading:
+        print(f"\nNot imported, still downloading ({len(downloading)}):")
+        print("\n".join(f"  {album}" for album in downloading))
+    print(f"Full log: {import_log}. Run `tunedex --retry` to choose matches for the skipped albums.")
 
     # mtime, not a before/after diff: --force re-imports files at the same paths.
     newly_imported = sorted(
