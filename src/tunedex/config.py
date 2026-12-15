@@ -36,7 +36,7 @@ def run_beets(command: list[str], **popen_options) -> int:
 def make_config(
     destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
-    partial: bool = False,
+    partial: bool = False, genius_token: str = "",
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -59,7 +59,7 @@ def make_config(
             # keep_lyrics first: it saves UNSYNCEDLYRICS from scrub.
             # exact_art: no iTunes cover of another album when iTunes lacks this one.
             # deezer_art: a Deezer source, which fetchart only sees if loaded first.
-            "keep_lyrics", "scrub", "replaygain", *(["lyrics"] if lyrics else []), "exact_art", "deezer_art", "fetchart", "embedart",
+            "keep_lyrics", "scrub", "replaygain", *(["genius_clean", "lyrics"] if lyrics else []), "exact_art", "deezer_art", "fetchart", "embedart",
         ]
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
@@ -74,10 +74,10 @@ lyrics:
   force: {yaml_force}
   keep_synced: yes
   synced: yes
-  sources: [lrclib, lrcmux]
+  sources: [lrclib, lrcmux{genius_source}]
   lrcmux:
     sources: [deezer, kugou, ytmusic]
-
+{genius_key}
 # Fetch full-size artwork (Cover Art Archive/iTunes originals, not thumbnails).
 # minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
 fetchart:
@@ -105,7 +105,13 @@ replaygain:
   parallel_on_import: yes
   peak: sample
   overwrite: {yaml_force}
-'''.format(yaml_force=yaml_force)
+'''.format(
+        yaml_force=yaml_force,
+        # Genius, last: plain lyrics, often the only ones for small artists. beets' shared
+        # Genius key is rate-limited, so it is used only with the user's own token.
+        genius_source=", genius" if genius_token else "",
+        genius_key=f"  genius_api_key: {json.dumps(genius_token)}\n" if genius_token else "",
+    )
 
     destination_yaml = json.dumps(str(destination))
     # Lower-quality tracks replaced by an upgrade; delete them yourself when sure.
@@ -225,6 +231,9 @@ def write_config(destination: Path, library_db: Path, **options) -> Path:
     later manual `beet import` runs, so main() puts those in a temporary config.
     """
     config_path = library_db.with_suffix(".yaml")
+    options.setdefault("genius_token", user_setting("genius_token"))
+    config_path.touch(mode=0o600)
+    config_path.chmod(0o600)  # It may hold the user's Genius token.
     config_path.write_text(make_config(destination, library_db, **options), encoding="utf-8")
     return config_path
 
@@ -236,13 +245,19 @@ CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) /
 NO_HIRES_PATH = CONFIG_PATH.parent / "no-hires.txt"
 
 
+def user_setting(name: str) -> str:
+    """A string setting from CONFIG_PATH, or "" if it is not set."""
+    if not CONFIG_PATH.exists():
+        return ""
+    with CONFIG_PATH.open("rb") as config_file:
+        value = tomllib.load(config_file).get(name)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"`{name}` in {CONFIG_PATH} must be a string")
+    return value or ""
+
+
 def configured_library() -> Path | None:
     """The `library = "..."` folder from CONFIG_PATH, if set."""
-    if not CONFIG_PATH.exists():
-        return None
-    with CONFIG_PATH.open("rb") as config_file:
-        library = tomllib.load(config_file).get("library")
-    if library is not None and not isinstance(library, str):
-        raise ValueError(f"`library` in {CONFIG_PATH} must be a string path")
+    library = user_setting("library")
     return Path(library).expanduser() if library else None
 

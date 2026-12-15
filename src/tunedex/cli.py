@@ -9,7 +9,8 @@ from pathlib import Path
 
 from . import diff, hires, importer, playlist
 from .check import run_check
-from .config import CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db, write_config
+from .config import (CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db,
+                     user_setting, write_config)
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
 from .scan import album_directories, audio_files, paths_overlap
@@ -153,6 +154,7 @@ def run() -> int:
         parser.error("--lyrics-jobs must be at least 1.")
     try:
         default_library = configured_library()
+        user_setting("genius_token")  # A wrong value fails here, not halfway through a run.
     except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
         parser.error(f"Cannot read {CONFIG_PATH}: {exc}")
 
