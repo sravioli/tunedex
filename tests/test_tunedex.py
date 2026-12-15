@@ -94,6 +94,9 @@ def test_config_flags():
     partial = config.make_config(Path("/d"), Path("/x.db"), partial=True)
     assert "missing_tracks: strong" in partial and "missing_tracks: 0.0" in partial and "extra_tags: [year]\n" in partial
     assert "max_rec" not in normal and "extra_tags: [year, tracks]" in normal
+    assert "sources: [lrclib, lrcmux]\n" in normal and "genius_api_key" not in normal
+    genius = config.make_config(Path("/d"), Path("/x.db"), genius_token='a"b')
+    assert "sources: [lrclib, lrcmux, genius]" in genius and 'genius_api_key: "a\\"b"' in genius
     moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
@@ -395,3 +398,16 @@ def test_hi_res_one_by_one(tmp_path, monkeypatch, capsys):
     assert (tmp_path / "no-hires.txt").read_text() == "A - One\n"
     assert len(opened) == 4  # Stopped at the fourth album: the fifth never opened.
     assert "On Qobuz in Hi-Res (1):\n  B - Two" in capsys.readouterr().out
+
+
+def test_genius_title_header_is_dropped(monkeypatch):
+    from beetsplug import genius_clean, lyrics
+    monkeypatch.setattr(lyrics.Genius, "scrape", lyrics.Genius.__dict__["scrape"])
+    monkeypatch.setattr(lyrics.Genius, "scrape", classmethod(lambda cls, html: html))
+    genius_clean.GeniusCleanPlugin()
+    genius_clean.GeniusCleanPlugin()  # Patched once only.
+    assert lyrics.Genius.scrape('[Testo di "27"]\n\n[Strofa 1]\nGuarda che bello') == "[Strofa 1]\nGuarda che bello"
+    assert lyrics.Genius.scrape('[Testo di "Karaoke" ft. Marta Del Grandi]\n\nCiao') == "Ciao"
+    assert lyrics.Genius.scrape("[Verse 1]\nIt's bugging me") == "[Verse 1]\nIt's bugging me"
+    assert lyrics.Genius.scrape(None) is None
+    assert lyrics.Genius.scrape('[Testo di "Riverchild"]\n\n[Strumentale]') == "[Instrumental]"

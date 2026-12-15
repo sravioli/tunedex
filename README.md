@@ -23,6 +23,16 @@ library = "~/Music/flac"
 
 When a command leaves out DESTINATION or LIBRARY, tunedex uses this folder.
 
+To also look up lyrics on Genius, add your own token (create a free API client at
+https://genius.com/api-clients and copy its "client access token"):
+
+```toml
+genius_token = "..."
+```
+
+Genius is then the last lyrics source of an import. beets' shared Genius key is
+rate-limited, so Genius is not used without a token.
+
 ## Commands
 
 ```sh

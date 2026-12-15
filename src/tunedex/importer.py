@@ -14,7 +14,7 @@ from pathlib import Path
 from beets.importer.state import ImportState
 
 from .check import run_check
-from .config import BEET, make_config, run_beets, organizer_library_db, write_config
+from .config import BEET, make_config, run_beets, organizer_library_db, user_setting, write_config
 from .lyrics import lyrics_pass
 from .scan import audio_files, still_downloading
 
@@ -196,6 +196,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
         run_config.write(make_config(
             destination, library_db, lyrics=not args.no_lyrics, force=args.force, move=args.move,
             auto=args.auto, fingerprint=args.fingerprint, partial=args.partial,
+            genius_token=user_setting("genius_token"),
         ))
     run_config_path = Path(run_config.name)
     # beets appends here every album it skipped or imported as-is.
