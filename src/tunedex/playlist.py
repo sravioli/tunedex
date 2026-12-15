@@ -25,6 +25,7 @@ COLUMNS = {
     "album": ("Album Name",),
     "duration": ("Duration (ms)", "Track Duration (ms)"),
     "isrc": ("ISRC",),
+    "uri": ("Track URI",),
 }
 # " - Remastered 2011", " - 2011 Remaster" and "(feat. X)" are not part of the song's title.
 # Spotify's " - 2012 Remaster", " - Album Version (Edited)": the same song as the library's plain title.
@@ -42,6 +43,7 @@ class Wanted:
     album: str
     duration: float | None
     isrc: str
+    uri: str = ""  # spotify:track:ID
 
     def __str__(self) -> str:
         return f"{', '.join(self.artists)} - {self.title} ({self.album})"
@@ -84,6 +86,7 @@ def read_exportify(path: Path) -> list[Wanted]:
                 album=get("album"),
                 duration=int(duration) / 1000 if duration.isdigit() else None,
                 isrc=get("isrc").upper(),
+                uri=get("uri"),
             ))
     return tracks
 
@@ -176,6 +179,25 @@ def playlist_changes(old_text: str, new_text: str, folder: Path) -> tuple[list[s
 def playlist_name(csv_path: Path) -> str:
     """The playlist name from the CSV's file name, without a browser's " (1)" for a second download."""
     return re.sub(r"\s*\(\d+\)$", "", csv_path.stem).replace("_", " ")
+
+
+def spotify_link(uri: str) -> str | None:
+    """https://open.spotify.com/track/ID for a spotify:track:ID URI; None for a local file or an episode."""
+    kind, _, track_id = uri.removeprefix("spotify:").partition(":")
+    return f"https://open.spotify.com/track/{track_id}" if kind == "track" and track_id else None
+
+
+def write_missing_links(path: Path, missing: list[Wanted]) -> bool:
+    """Write the Spotify links of the missing tracks, to paste into a Spotify playlist.
+
+    With nothing missing, an older list is removed. Returns whether the file now exists.
+    """
+    links = [link for link in map(spotify_link, (song.uri for song in missing)) if link]
+    if not links:
+        path.unlink(missing_ok=True)
+        return False
+    write_atomically(path, "\n".join(links) + "\n")
+    return True
 
 
 def write_atomically(output: Path, text: str) -> None:
@@ -292,4 +314,12 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         print(f"\nWARNING: {len(missing)} track(s) are not in the library:", file=sys.stderr)
         for song in missing:
             print(f"  {song}", file=sys.stderr)
+    # Next to the CSV, not in the library: it must not be copied to the phone with the music.
+    links_path = csv_path.with_name(f"{name} - missing.txt")
+    try:
+        if write_missing_links(links_path, missing):
+            print(f"\nSpotify links of the missing tracks: {links_path}\n"
+                  "Copy them all and paste them into an empty playlist in the Spotify desktop app.")
+    except OSError as exc:
+        print(f"Cannot write {links_path}: {exc}", file=sys.stderr)
     return 0

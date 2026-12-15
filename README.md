@@ -89,6 +89,10 @@ to that folder, so the playlist works wherever the library is copied. Namida
 and artist. tunedex lists the tracks matched by a similar title, so you can
 check them, and warns about the tracks that are not in the library.
 
+The Spotify links of the missing tracks go to `My Playlist - missing.txt`, next
+to the CSV. To get those tracks, copy all the links and paste them into an empty
+playlist in the Spotify desktop app. The file is removed when nothing is missing.
+
 Run the same command again after the Spotify playlist changes: tunedex shows the
 tracks it adds and removes and asks before it updates the playlist (`--yes`
 updates without asking). When nothing changed, the file is left as it is. A
