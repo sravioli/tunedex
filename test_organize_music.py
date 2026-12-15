@@ -32,11 +32,50 @@ def test_m4a_lyrics_are_read():
     assert om.is_word_synced(om.read_embedded_lyrics(Audio(), Path("a.m4a")))
 
 
+PNG_1200x1000 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (1200).to_bytes(4, "big") + (1000).to_bytes(4, "big")
+# SOI, an APP0 segment to skip, then SOF0 with height 300 and width 400.
+JPEG_400x300 = (b"\xff\xd8" + b"\xff\xe0\x00\x04ab"
+                + b"\xff\xc0\x00\x11\x08" + (300).to_bytes(2, "big") + (400).to_bytes(2, "big") + b"\x00" * 10)
+
+
+def test_image_size():
+    assert om.image_size(PNG_1200x1000) == (1200, 1000)
+    assert om.image_size(JPEG_400x300) == (400, 300)
+    assert om.image_size(b"not an image") is None
+
+
+def test_track_report_across_formats():
+    class Picture:
+        data = PNG_1200x1000
+
+    class Flac:
+        tags = {"TITLE": ["t"], "ARTIST": ["a"], "ALBUM": ["b"], "TRACKNUMBER": ["1"],
+                "MUSICBRAINZ_ALBUMID": ["x"], "REPLAYGAIN_TRACK_GAIN": ["-1 dB"],
+                "REPLAYGAIN_ALBUM_GAIN": ["-1 dB"], "LYRICS": ["[00:01.00]line"]}
+        pictures = [Picture()]
+    report = om.track_report(Flac(), Path("a.flac"))
+    assert report == {"track_gain": True, "album_gain": True, "cover": True, "cover_size": (1200, 1000),
+                      "lyrics": "line", "musicbrainz": True, "missing_tags": [], "junk": False}, report
+
+    class M4a:
+        tags = {"\xa9nam": ["t"], "----:com.apple.iTunes:replaygain_track_gain": [b"-1 dB"],
+                "----:com.apple.iTunes:MusicBrainz Album Id": [b"x"], "covr": [JPEG_400x300],
+                "\xa9cmt": ["Downloaded from PMEDIA"]}
+    report = om.track_report(M4a(), Path("a.m4a"))
+    assert report == {"track_gain": True, "album_gain": False, "cover": True, "cover_size": (400, 300),
+                      "lyrics": "none", "musicbrainz": True,
+                      "missing_tags": ["artist", "album", "track number"], "junk": True}, report
+
+
 def test_config_flags():
     preview = om.make_config(Path("/d"), Path("/x.db"), preview=True)
     assert "copy: no" in preview and "move: no" in preview and "write: no" in preview
     normal = om.make_config(Path("/d"), Path("/x.db"))
-    assert "copy: yes" in normal and "write: yes" in normal
+    assert "copy: no" in normal and "reflink: auto" in normal and "write: yes" in normal
+    assert "duplicate_verbose_prompt: yes" in normal
+    moved = om.make_config(Path("/d"), Path("/x.db"), move=True)
+    assert "move: yes" in moved and "reflink: no" in moved
+    assert "reflink: no" in preview
     assert "incremental_skip_later: yes" in normal
 
 
