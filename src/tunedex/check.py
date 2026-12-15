@@ -115,8 +115,11 @@ def decode_error(path: Path) -> str | None:
     return None
 
 
-def check_tracks(library: Path, tracks: list[Path] | None = None) -> int:
-    """Report every track (or only `tracks`) that fails a check; return 1 on any failure."""
+def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: bool = True) -> int:
+    """Report every track (or only `tracks`) that fails a check; return 1 on any failure.
+
+    Without `decode`, only tags are read: seconds instead of minutes.
+    """
 
     tracks = sorted(tracks or audio_files(library))
     failures: dict[str, list[str]] = {name: [] for name in (
@@ -129,12 +132,13 @@ def check_tracks(library: Path, tracks: list[Path] | None = None) -> int:
     )}
     lyrics_counts = {"word": 0, "line": 0, "plain": 0, "none": 0}
 
-    if not (shutil.which("flac") or shutil.which("ffmpeg")):
+    if decode and not (shutil.which("flac") or shutil.which("ffmpeg")):
         print("Neither flac nor ffmpeg found: skipping the decode check.", file=sys.stderr)
-    print(f"Checking {len(tracks)} track(s), decoding each one...", flush=True)
+    print(f"Checking {len(tracks)} track(s){', decoding each one' if decode else ' (audio not decoded)'}...",
+          flush=True)
     # Decoding is local and CPU-bound, so one job per CPU thread.
     with thread_pool(os.cpu_count() or 4) as pool:
-        decode_results = pool.map(decode_error, tracks)
+        decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
         for path, error in zip(tracks, decode_results):
             name = str(path.relative_to(library))
             if error:
@@ -223,9 +227,9 @@ def database_mismatches(config_path: Path, library: Path) -> int:
     return 1 if not_in_db or missing else 0
 
 
-def run_check(data_dir: Path, library: Path, tracks: list[Path] | None = None) -> int:
+def run_check(data_dir: Path, library: Path, tracks: list[Path] | None = None, *, decode: bool = True) -> int:
     """Check `tracks` (default: the whole library, plus the beets DB) and print fixes."""
-    result = check_tracks(library, tracks)
+    result = check_tracks(library, tracks, decode=decode)
     library_db = organizer_library_db(library)
     if not library_db.exists():
         print("\nThis folder was not imported by this script: no database to compare.")
