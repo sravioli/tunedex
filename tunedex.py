@@ -40,6 +40,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -1460,6 +1461,10 @@ def main() -> int:
              "Changes nothing",
     )
     parser.add_argument(
+        "--open", action="store_true",
+        help="With --find-hires: also open every Qobuz search link in your browser",
+    )
+    parser.add_argument(
         "--check", type=Path, nargs="?", const=USE_CONFIGURED_LIBRARY, metavar="LIBRARY",
         help="Check every track in an organized LIBRARY: decodes the audio, checks "
              "basic tags, ReplayGain, embedded cover, lyrics and the beets database. "
@@ -1520,6 +1525,8 @@ def main() -> int:
             [python, str(Path(__file__).resolve()), "--diff-worker", str(a), str(b)], check=False,
         ).returncode
 
+    if args.open and args.find_hires is None:
+        parser.error("--open works only with --find-hires.")
     if args.find_hires is not None:
         library = library_arg(args.find_hires, "--find-hires")
         library_db = organizer_library_db(library)
@@ -1534,7 +1541,10 @@ def main() -> int:
             return 1
         albums = hires_candidates(result.stdout.splitlines())
         for artist, album, depth in albums:
-            print(f"{artist} - {album} ({depth or '?'}-bit)\n  {qobuz_search_url(artist, album)}")
+            url = qobuz_search_url(artist, album)
+            print(f"{artist} - {album} ({depth or '?'}-bit)\n  {url}")
+            if args.open:
+                webbrowser.open_new_tab(url)
         print(f"\n{len(albums)} album(s) under 24-bit. Open the links to see if Qobuz "
               "has a Hi-Res edition (the label on each album shows bit depth and kHz).")
         return 0
