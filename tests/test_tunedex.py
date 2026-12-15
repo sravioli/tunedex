@@ -91,6 +91,9 @@ def test_config_flags():
     forced = config.make_config(Path("/d"), Path("/x.db"), force=True)
     assert "- quality_upgrade" in forced and "keep_all: yes" in forced  # --force keeps the old files too.
     assert "- exact_art\n  - deezer_art\n  - fetchart" in normal and "cover_art_url, deezer]" in normal
+    partial = config.make_config(Path("/d"), Path("/x.db"), partial=True)
+    assert "missing_tracks: strong" in partial and "missing_tracks: 0.0" in partial and "extra_tags: [year]\n" in partial
+    assert "max_rec" not in normal and "extra_tags: [year, tracks]" in normal
     moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
@@ -370,6 +373,14 @@ def test_missing_tracks_become_spotify_links(tmp_path):
     assert playlist.write_missing_links(links, [song("spotify:track:A"), song("spotify:local:x:y:z:1")])
     assert links.read_text() == "https://open.spotify.com/track/A\n"
     assert not playlist.write_missing_links(links, []) and not links.exists()  # Nothing missing: old list removed.
+
+
+def test_group_missing():
+    out = ("Foo Fighters - Wasting Light\t3\tDear Rosemary\nFoo Fighters - Wasting Light\t4\tWhite Limo\n"
+           "Creed - Human Clay\t1\tAre You Ready?\n\n")
+    assert importer.group_missing(out) == [
+        "  Creed - Human Clay (1 missing):", "    1. Are You Ready?",
+        "  Foo Fighters - Wasting Light (2 missing):", "    3. Dear Rosemary", "    4. White Limo"]
 
 
 def test_hi_res_one_by_one(tmp_path, monkeypatch, capsys):

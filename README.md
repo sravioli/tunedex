@@ -54,6 +54,7 @@ was, so torrents keep seeding.
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). Slower. |
 | `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. The old files go to the `.replaced` folder, as with upgrades. |
 | `--move` | Move the files instead of copying them. |
+| `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
 
