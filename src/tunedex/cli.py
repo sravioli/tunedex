@@ -14,6 +14,7 @@ from .config import (CONFIG_PATH, configured_library, organizer_data_dir, organi
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
 from .scan import album_directories, audio_files, paths_overlap
+from .text import VERSIONS
 
 
 def main() -> int:
@@ -127,9 +128,10 @@ def run() -> int:
     command.add_argument("--force", action="store_true",
                          help="Also remove incomplete albums and albums with better-quality copies")
     command.add_argument("-y", "--yes", action="store_true", help="Remove without asking")
-    command.add_argument("--keep-explicit", action="store_true",
-                         help="Also refuse when the album to remove has the explicit version of a song "
-                              "the larger album has only as clean (edited)")
+    command.add_argument("--keep", choices=VERSIONS, metavar="VERSION",
+                         help="Also refuse when the album to remove has the VERSION of a song that the "
+                              "larger album lacks: explicit (the album version), clean (edited, censored) "
+                              "or radio (radio edit)")
 
     command = commands.add_parser(
         "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
@@ -236,7 +238,7 @@ def run() -> int:
         if not library_db.exists():
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
         return dedupe.run(library, library_db, data_dir, dry_run=args.dry_run, force=args.force, yes=args.yes,
-                          keep_explicit=args.keep_explicit)
+                          keep=args.keep)
 
     if args.command == "lyrics":
         library = library_arg(args.library)

@@ -276,8 +276,11 @@ def test_playlist_update():
     assert playlist.title_key("Run - Live") != playlist.title_key("Run")
     assert playlist.title_key("Sour (edited)") == playlist.title_key("Sour [Clean Version]") == playlist.title_key("Sour (Explicit)")
     assert playlist.title_key("Come (Come Clean)") != playlist.title_key("Come")
-    from tunedex.text import is_clean
-    assert is_clean("Sour (edited)") and is_clean("Pollution - Album Version (Edited)") and not is_clean("Sour")
+    assert playlist.title_key("Sour (Radio Edit)") == playlist.title_key("Sour - Radio Edit") == playlist.title_key("Sour")
+    from tunedex.text import version_kind
+    assert [version_kind(t) for t in ("Sour (edited)", "Pollution - Album Version (Edited)", "Sour - Clean",
+                                      "Sour [Radio Edit]", "Sour", "Sour (Explicit)", "Come (Come Clean)")] == [
+        "clean", "clean", "clean", "radio", "explicit", "explicit", "explicit"]
     assert playlist.playlist_name(Path("Road_Trip (1).csv")) == "Road Trip"
     assert playlist.playlist_name(Path("Jam(2).csv")) == "Jam"
     old = "#EXTM3U\n#EXTINF:1,a\nA/1.flac\n#EXTINF:1,b\nB/2.flac\n"
@@ -466,12 +469,14 @@ def test_repeated_titles():
     assert check.repeated_titles(rows) == ["Wolf: 2 copies of Domo 23"]
 
 
-def test_keep_explicit():
+def test_keep_version():
     from types import SimpleNamespace
     from tunedex import dedupe
     track = lambda title: SimpleNamespace(title=title, albumtotal=0, format="FLAC", bitdepth=16, samplerate=44100, bitrate=0)
     albums = {1: ("Explicit", "X", [track("A"), track("B")]),
               2: ("Clean deluxe", "X", [track("A (edited)"), track("B"), track("C")])}
     assert dedupe.redundant_albums(albums) == [(1, 2, [])]
-    assert dedupe.redundant_albums(albums, keep_explicit=True) == [
-        (1, 2, ["its version is explicit, the other one clean: A"])]
+    assert dedupe.redundant_albums(albums, keep="explicit") == [(1, 2, ["only it has the explicit version of: A"])]
+    assert dedupe.redundant_albums(albums, keep="clean") == [(1, 2, [])]
+    albums[1] = ("Radio", "X", [track("B (Radio Edit)")])
+    assert dedupe.redundant_albums(albums, keep="radio") == [(1, 2, ["only it has the radio version of: B (Radio Edit)"])]

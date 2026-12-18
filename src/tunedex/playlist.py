@@ -29,8 +29,8 @@ COLUMNS = {
     "uri": ("Track URI",),
 }
 # " - Remastered 2011", " - 2011 Remaster" and "(feat. X)" are not part of the song's title.
-# Spotify's " - 2012 Remaster", " - Album Version (Edited)": the same song as the library's plain title.
-VERSION_SUFFIX = re.compile(r"\s+-\s+(?:(?:\d{4}\s+)?remaster(?:ed)?|album version|edited|clean)\b.*$",
+# Spotify's " - 2012 Remaster", " - Album Version (Edited)", " - Radio Edit": the same song as the library's plain title.
+VERSION_SUFFIX = re.compile(r"\s+-\s+(?:(?:\d{4}\s+)?remaster(?:ed)?|album version|edited|clean|radio (?:edit|version|mix))\b.*$",
                             re.IGNORECASE)
 FEATURING = re.compile(r"\s*[(\[](?:feat|ft|with)\.?\s[^)\]]*[)\]]", re.IGNORECASE)
 CLOSE_TITLE = 0.85  # difflib ratio for a title that differs only a little (punctuation, a word).
