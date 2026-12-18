@@ -146,6 +146,18 @@ def test_incomplete_albums():
     assert check.incomplete_albums(rows) == ["Muse - Origin of Symmetry: 1 of 11 tracks"]
 
 
+def test_overlapping_albums():
+    row = lambda album_id, name, title: f"{album_id}\t\t{name}\tTyler\t{title}\t/l/{title}.flac"
+    rows = [*(row("1", "CHROMAKOPIA", t) for t in ("St. Chroma", "Noid", "Like Him")),
+            row("2", "CHROMAKOPIA +", "St. Chroma"), row("2", "CHROMAKOPIA +", "Like Him (feat. Lola)"),
+            row("3", "Estate Sale", "Noid"), row("3", "Estate Sale", "WHARF TALK"),
+            row("4", "Other", "Noid") .replace("Tyler", "Muse"),
+            row("5", "Live", "Intro"), row("5", "Live", "Outro")]  # Generic titles share nothing.
+    assert check.overlapping_albums(rows) == [
+        "CHROMAKOPIA +: all its tracks are also in CHROMAKOPIA, `tunedex dedupe` can remove it",
+        "Estate Sale: 1 of 2 tracks are also in CHROMAKOPIA"]
+
+
 def test_strip_edition():
     assert strip_edition("Nevermind (Remastered 2021)") == "Nevermind"
     assert strip_edition("S.C.I.E.N.C.E. [Explicit] (Deluxe Edition)") == "S.C.I.E.N.C.E."
@@ -262,6 +274,10 @@ def test_playlist_update():
     assert playlist.title_key("Pollution - Album Version (Edited)") == playlist.title_key("Pollution")
     assert playlist.title_key("Song 2 - 2012 Remaster") == playlist.title_key("Song 2")
     assert playlist.title_key("Run - Live") != playlist.title_key("Run")
+    assert playlist.title_key("Sour (edited)") == playlist.title_key("Sour [Clean Version]") == playlist.title_key("Sour (Explicit)")
+    assert playlist.title_key("Come (Come Clean)") != playlist.title_key("Come")
+    from tunedex.text import is_clean
+    assert is_clean("Sour (edited)") and is_clean("Pollution - Album Version (Edited)") and not is_clean("Sour")
     assert playlist.playlist_name(Path("Road_Trip (1).csv")) == "Road Trip"
     assert playlist.playlist_name(Path("Jam(2).csv")) == "Jam"
     old = "#EXTM3U\n#EXTINF:1,a\nA/1.flac\n#EXTINF:1,b\nB/2.flac\n"
@@ -411,3 +427,51 @@ def test_genius_title_header_is_dropped(monkeypatch):
     assert lyrics.Genius.scrape("[Verse 1]\nIt's bugging me") == "[Verse 1]\nIt's bugging me"
     assert lyrics.Genius.scrape(None) is None
     assert lyrics.Genius.scrape('[Testo di "Riverchild"]\n\n[Strumentale]') == "[Instrumental]"
+
+
+def test_missing_tracks_csv(tmp_path):
+    from tunedex import playlist
+    out = "Pearl Jam - Ten\t05\tBlack\tPearl Jam\tTen\t5:43\tabc\nbad row\n"
+    songs = importer.missing_songs(out)
+    assert [(s.title, s.artists, s.album, s.duration) for s in songs] == [("Black", ["Pearl Jam"], "Ten", 343)]
+    path = tmp_path / "missing.csv"
+    assert playlist.write_missing(path, songs)
+    assert path.read_text() == ("Track Name,Artist Name(s),Album Name,Duration (ms),ISRC,Track URI\n"
+                                "Black,Pearl Jam,Ten,343000,,\n")
+    assert [str(s) for s in playlist.read_exportify(path)] == ["Pearl Jam - Black (Ten)"]  # Readable back.
+    assert not playlist.write_missing(path, []) and not path.exists()
+    m3u = tmp_path / "missing.m3u8"
+    spotify = playlist.Wanted("Jam", ["A", "B"], "X", None, "", "spotify:track:ID")
+    assert playlist.write_missing(m3u, [*songs, spotify])
+    assert m3u.read_text() == ("#EXTM3U\n#EXTINF:343,Pearl Jam - Black\nhttps://musicbrainz.org/recording/abc\n"
+                               "#EXTINF:-1,A, B - Jam\nhttps://open.spotify.com/track/ID\n")
+
+
+def test_redundant_albums():
+    from types import SimpleNamespace
+    from tunedex import dedupe
+    track = lambda title, total, bits=16: SimpleNamespace(title=title, albumtotal=total, format="FLAC",
+                                                          bitdepth=bits, samplerate=44100, bitrate=0)
+    standard = [track(t, 2) for t in ("A", "B")]
+    albums = {1: ("Standard", "X", standard), 2: ("Deluxe", "X", [*(track(t, 3) for t in ("A", "B (feat. Y)")), track("C", 3)]),
+              3: ("Single", "X", [track("A", 2, bits=24)]), 4: ("Other artist", "Z", [track("A", 1)])}
+    assert dedupe.redundant_albums(albums) == [
+        (1, 2, []),
+        (3, 2, ["Single is incomplete (1 of 2 tracks)", "its copy is better quality: A"])]
+
+
+def test_repeated_titles():
+    row = lambda album_id, title: f"{album_id}\t\tWolf\tTyler\t{title}\t/l/{title}.flac"
+    rows = [row("1", "Domo 23"), row("1", "Domo23"), row("1", "Skit"), row("1", "Skit"), row("2", "Domo23")]
+    assert check.repeated_titles(rows) == ["Wolf: 2 copies of Domo 23"]
+
+
+def test_keep_explicit():
+    from types import SimpleNamespace
+    from tunedex import dedupe
+    track = lambda title: SimpleNamespace(title=title, albumtotal=0, format="FLAC", bitdepth=16, samplerate=44100, bitrate=0)
+    albums = {1: ("Explicit", "X", [track("A"), track("B")]),
+              2: ("Clean deluxe", "X", [track("A (edited)"), track("B"), track("C")])}
+    assert dedupe.redundant_albums(albums) == [(1, 2, [])]
+    assert dedupe.redundant_albums(albums, keep_explicit=True) == [
+        (1, 2, ["its version is explicit, the other one clean: A"])]

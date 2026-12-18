@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from .pool import thread_pool
 from .config import BEET, organizer_library_db, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
+from .playlist import title_key
 from .scan import audio_files
 
 
@@ -185,7 +187,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
 
 def incomplete_albums(rows: list[str]) -> list[str]:
     """Albums with fewer tracks than their tags expect, from `beet ls` rows
-    "album_id\talbumtotal\tname\tpath"."""
+    "album_id\talbumtotal\tname\t..."."""
     albums: dict[str, list] = {}
     for row in rows:
         album_id, total, name, _ = (row.split("\t", 3) + ["", "", "", ""])[:4]
@@ -195,23 +197,86 @@ def incomplete_albums(rows: list[str]) -> list[str]:
                   for total, name, count in albums.values() if count < total)
 
 
+# title_key of "Intro", "Outro 2", "Skit": many albums have one, so sharing it means nothing.
+GENERIC_TITLE = re.compile(r"(?:intro|outro|interlude|skit)\d*")
+
+
+def largest_overlaps(albums: dict) -> dict:
+    """For each album (key: (album artist, set of title_key)), the larger album of the same
+    artist that shares the most titles with it, generic titles left out: key: (other key,
+    shared titles). Of two albums with the same titles, only one gets an entry."""
+    overlaps = {}
+    for key, (artist, titles) in albums.items():
+        shared, other = max(((sum(not GENERIC_TITLE.fullmatch(title) for title in titles & other_titles), other)
+                             for other, (other_artist, other_titles)
+                             in albums.items() if other != key and other_artist == artist
+                             and (len(other_titles), other) > (len(titles), key)), default=(0, None))
+        if shared:
+            overlaps[key] = (other, shared)
+    return overlaps
+
+
+def overlapping_albums(rows: list[str]) -> list[str]:
+    """Albums that share track titles with a larger album of the same album artist (e.g. a
+    deluxe edition next to the standard one), from `beet ls` rows
+    "album_id\talbumtotal\tname\talbumartist\ttitle\tpath"."""
+    names: dict[str, str] = {}
+    albums: dict[str, tuple[str, set[str]]] = {}
+    for row in rows:
+        album_id, _, name, artist, title, _ = (row.split("\t", 5) + [""] * 6)[:6]
+        if album_id and title:
+            names[album_id] = name
+            albums.setdefault(album_id, (artist.casefold(), set()))[1].add(title_key(title))
+    lines = []
+    for album_id, (other, shared) in largest_overlaps(albums).items():
+        if albums[album_id][1] <= albums[other][1]:
+            lines.append(f"{names[album_id]}: all its tracks are also in {names[other]}, "
+                         "`tunedex dedupe` can remove it")
+        else:
+            lines.append(f"{names[album_id]}: {shared} of {len(albums[album_id][1])} tracks are also in {names[other]}")
+    return sorted(lines)
+
+
+def repeated_titles(rows: list[str]) -> list[str]:
+    """Titles that an album holds more than once (generic ones left out), from `beet ls`
+    rows "album_id\talbumtotal\tname\talbumartist\ttitle\tpath"."""
+    copies: dict[tuple[str, str], list] = {}
+    for row in rows:
+        album_id, _, name, _, title, _ = (row.split("\t", 5) + [""] * 6)[:6]
+        if album_id and title and not GENERIC_TITLE.fullmatch(key := title_key(title)):
+            copies.setdefault((album_id, key), [name, title, 0])[2] += 1
+    return sorted(f"{name}: {count} copies of {title}" for name, title, count in copies.values() if count > 1)
+
+
 def database_mismatches(config_path: Path, library: Path) -> int:
     """Compare the beets DB with the folder: files it does not know, entries without
     files; also warn about albums missing tracks."""
     result = subprocess.run(
         [*BEET, "-c", str(config_path), "ls", "-f",
-         "$album_id\t$albumtotal\t$albumartist - $album\t$path"], capture_output=True, text=True,
+         "$album_id\t$albumtotal\t$albumartist - $album\t$albumartist\t$title\t$path"],
+        capture_output=True, text=True,
     )
     if result.returncode:
         print(f"\nCould not list the beets database: {result.stderr.strip()}", file=sys.stderr)
         return 1
     rows = [line for line in result.stdout.splitlines() if line.strip()]
-    known = {Path(row.split("\t", 3)[-1]) for row in rows}
+    known = {Path(row.split("\t", 5)[-1]) for row in rows}
     incomplete = incomplete_albums(rows)
     if incomplete:
         # A partial album can be on purpose (e.g. one track kept), so this never fails the check.
         print(f"\nWARNING: albums missing tracks ({len(incomplete)}):")
         for entry in incomplete:
+            print(f"  {entry}")
+    overlapping = overlapping_albums(rows)
+    if overlapping:
+        # Same titles, not always the same recordings (live, remastered): never fails the check.
+        print(f"\nWARNING: albums sharing tracks with another album of the same artist ({len(overlapping)}):")
+        for entry in overlapping:
+            print(f"  {entry}")
+    repeated = repeated_titles(rows)
+    if repeated:
+        print(f"\nWARNING: albums holding the same track more than once ({len(repeated)}):")
+        for entry in repeated:
             print(f"  {entry}")
     on_disk = audio_files(library)
     not_in_db = sorted(on_disk - known)

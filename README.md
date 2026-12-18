@@ -45,7 +45,9 @@ Run `tunedex COMMAND -h` to see the options of a command.
 |---|---|
 | `tunedex import SOURCE [DESTINATION]` | Import SOURCE into the library. |
 | `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
-| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
+| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
+| `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and write them to `missing.csv` with Exportify's columns. `-o FILE.m3u8` writes an M3U of MusicBrainz links instead. Changes nothing in the library. |
+| `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--keep-explicit` also refuses when the album to remove has the explicit version of a song the other has only as clean ("(edited)"). `--dry-run` only lists them. The files go to the `.replaced` folder. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
 | `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
@@ -104,7 +106,10 @@ check them, and warns about the tracks that are not in the library.
 
 The Spotify links of the missing tracks go to `My Playlist - missing.txt`, next
 to the CSV. To get those tracks, copy all the links and paste them into an empty
-playlist in the Spotify desktop app. The file is removed when nothing is missing.
+playlist in the Spotify desktop app. The same tracks also go to
+`My Playlist - missing.csv`, with Exportify's columns, and to
+`My Playlist - missing.m3u8`, one Spotify link per track. The files are removed
+when nothing is missing.
 
 Run the same command again after the Spotify playlist changes: tunedex shows the
 tracks it adds and removes and asks before it updates the playlist (`--yes`
