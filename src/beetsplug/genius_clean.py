@@ -15,6 +15,7 @@ import re
 
 from beets.plugins import BeetsPlugin
 from beets.util.lyrics import INSTRUMENTAL_LYRICS
+
 from beetsplug import lyrics
 
 TITLE_HEADER = re.compile(r'\A\[[^\]\n]*"[^"\n]*"[^\]\n]*\]\s*')

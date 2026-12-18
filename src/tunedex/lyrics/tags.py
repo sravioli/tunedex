@@ -11,7 +11,6 @@ from mutagen.id3 import SYLT, TXXX, USLT
 
 from .formats import LRC_LINE_RE, lrc_timestamp_to_ms
 
-
 # Formats write_embedded_lyrics() can tag.
 LYRICS_WRITABLE = {".mp3", ".flac", ".ogg", ".oga", ".opus", ".wv", ".ape", ".m4a", ".m4b", ".mp4"}
 

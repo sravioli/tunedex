@@ -6,7 +6,6 @@ import re
 import sys
 from pathlib import Path
 
-
 AUDIO_EXTENSIONS = {
     ".flac", ".mp3", ".m4a", ".m4b", ".mp4", ".ogg", ".opus",
     ".oga", ".wav", ".aif", ".aiff", ".ape", ".wv", ".wma",

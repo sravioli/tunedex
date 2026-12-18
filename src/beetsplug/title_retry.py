@@ -17,6 +17,7 @@ from beets.plugins import BeetsPlugin
 
 from tunedex.text import strip_edition
 
+
 class TitleRetryPlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
@@ -27,8 +28,8 @@ class TitleRetryPlugin(BeetsPlugin):
         self.original = tasks.tag_album
         tasks.tag_album = self.tag_album
 
-    def tag_album(self, source, search_artist=None, search_name=None, search_ids=[]):
-        proposal = self.original(source, search_artist, search_name, search_ids)
+    def tag_album(self, source, search_artist=None, search_name=None, search_ids=None):
+        proposal = self.original(source, search_artist, search_name, search_ids or [])
         # Only the automatic search: an ID or a search you typed is used as given.
         if search_ids or search_artist or search_name:
             return proposal

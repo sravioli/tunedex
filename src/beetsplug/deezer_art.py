@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import requests
 from beets.plugins import BeetsPlugin
-from beetsplug import fetchart
 
+from beetsplug import fetchart
 from tunedex.text import norm_match
 
 

@@ -8,16 +8,16 @@ import os
 import sys
 import urllib.parse
 from collections.abc import Mapping
+from importlib.metadata import version
 
 import requests
 
 from ..text import norm_match
 
-
 # Extra synchronized-lyrics providers. These are deliberately best-effort:
 # unofficial endpoints can change or rate-limit clients without notice.
 _refused_hosts: set[str] = set()
-LYRICS_USER_AGENT = "tunedex/0.3"
+LYRICS_USER_AGENT = f"tunedex/{version('tunedex')}"
 
 
 LYRICSPLUS_HOSTS = (

@@ -10,6 +10,7 @@ to its next source, or keeps the cover the files already have.
 from __future__ import annotations
 
 from beets.plugins import BeetsPlugin
+
 from beetsplug import fetchart
 
 

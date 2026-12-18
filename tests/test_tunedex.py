@@ -5,10 +5,9 @@ import os
 from pathlib import Path
 
 import pytest
-
-from beetsplug.quality_upgrade import quality
 from PIL import Image
 
+from beetsplug.quality_upgrade import quality
 from tunedex import check, config, diff, hires, importer, scan
 from tunedex.lyrics import formats, tags
 from tunedex.text import strip_edition
@@ -257,6 +256,7 @@ def test_playlist_read_and_match(tmp_path):
 def test_finished_downloads(tmp_path):
     import os
     import time
+
     from tunedex import playlist
     since = time.time() - 1
     (tmp_path / "Mix.csv").write_text("")  # Firefox: empty until the download is done.
@@ -291,8 +291,8 @@ def test_playlist_update():
 
 
 def test_flac_without_lyrics_is_read():
-    from mutagen.flac import FLAC
     from mutagen._vorbis import VCommentDict
+    from mutagen.flac import FLAC
 
     class Flac(FLAC):
         def __init__(self):
@@ -303,7 +303,9 @@ def test_flac_without_lyrics_is_read():
 def test_keep_lyrics_reads_unsyncedlyrics(tmp_path):
     import shutil
     import subprocess
+
     from mutagen.flac import FLAC
+
     from beetsplug.keep_lyrics import other_lyrics
     if not (shutil.which("flac") and shutil.which("ffmpeg")):
         pytest.skip("needs flac and ffmpeg")
@@ -331,6 +333,7 @@ def library_item(library: Path, name: str, **fields):
 def test_quality_upgrade_moves_replaced_files(tmp_path, monkeypatch):
     from beets import config as beets_config
     from beets.importer import tasks
+
     from beetsplug.quality_upgrade import QualityUpgradePlugin
     library, replaced = tmp_path / "lib", tmp_path / "replaced"
     monkeypatch.setattr(tasks, "resolve_upgrade", tasks.resolve_upgrade)  # Undone after the test.
@@ -452,6 +455,7 @@ def test_missing_tracks_csv(tmp_path):
 
 def test_redundant_albums():
     from types import SimpleNamespace
+
     from tunedex import dedupe
     track = lambda title, total, bits=16: SimpleNamespace(title=title, albumtotal=total, format="FLAC",
                                                           bitdepth=bits, samplerate=44100, bitrate=0)
@@ -459,8 +463,14 @@ def test_redundant_albums():
     albums = {1: ("Standard", "X", standard), 2: ("Deluxe", "X", [*(track(t, 3) for t in ("A", "B (feat. Y)")), track("C", 3)]),
               3: ("Single", "X", [track("A", 2, bits=24)]), 4: ("Other artist", "Z", [track("A", 1)])}
     assert dedupe.redundant_albums(albums) == [
-        (1, 2, []),
-        (3, 2, ["Single is incomplete (1 of 2 tracks)", "its copy is better quality: A"])]
+        (1, 2, [], []),
+        (3, 2, ["Single is incomplete (1 of 2 tracks)", "its copy is better quality: A"], [])]
+    # standard: the deluxe edition (the larger release) goes, with its bonus track.
+    del albums[3]
+    assert dedupe.redundant_albums(albums, prefer="standard") == [(2, 1, [], ["C"])]
+    # A deluxe album holding fewer tracks than its standard edition is removed either way: nothing is lost.
+    albums = {1: ("Standard", "X", standard), 2: ("Deluxe", "X", [track("A", 3)])}
+    assert dedupe.redundant_albums(albums, prefer="standard") == [(2, 1, ["Deluxe is incomplete (1 of 3 tracks)"], [])]
 
 
 def test_repeated_titles():
@@ -471,12 +481,13 @@ def test_repeated_titles():
 
 def test_keep_version():
     from types import SimpleNamespace
+
     from tunedex import dedupe
     track = lambda title: SimpleNamespace(title=title, albumtotal=0, format="FLAC", bitdepth=16, samplerate=44100, bitrate=0)
     albums = {1: ("Explicit", "X", [track("A"), track("B")]),
               2: ("Clean deluxe", "X", [track("A (edited)"), track("B"), track("C")])}
-    assert dedupe.redundant_albums(albums) == [(1, 2, [])]
-    assert dedupe.redundant_albums(albums, keep="explicit") == [(1, 2, ["only it has the explicit version of: A"])]
-    assert dedupe.redundant_albums(albums, keep="clean") == [(1, 2, [])]
+    assert dedupe.redundant_albums(albums) == [(1, 2, [], [])]
+    assert dedupe.redundant_albums(albums, keep="explicit") == [(1, 2, ["only it has the explicit version of: A"], [])]
+    assert dedupe.redundant_albums(albums, keep="clean") == [(1, 2, [], [])]
     albums[1] = ("Radio", "X", [track("B (Radio Edit)")])
-    assert dedupe.redundant_albums(albums, keep="radio") == [(1, 2, ["only it has the radio version of: B (Radio Edit)"])]
+    assert dedupe.redundant_albums(albums, keep="radio") == [(1, 2, ["only it has the radio version of: B (Radio Edit)"], [])]
