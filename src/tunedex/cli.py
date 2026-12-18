@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import diff, hires, importer, playlist
+from . import dedupe, diff, hires, importer, playlist
 from .check import run_check
 from .config import (CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db,
                      user_setting, write_config)
@@ -106,6 +106,32 @@ def run() -> int:
     )
 
     command = commands.add_parser(
+        "missing", help="List the tracks missing from the library's albums",
+        description="Look up on MusicBrainz the tracks missing from each album of LIBRARY "
+                    "that has fewer tracks than its release, and write them to a CSV with "
+                    "Exportify's columns, or to an M3U of MusicBrainz links. Changes nothing in the library.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("-o", "--output", type=Path, default=Path("missing.csv"), metavar="FILE",
+                         help="Where to write the missing tracks: CSV, or M3U for a .m3u or .m3u8 file (default: %(default)s)")
+
+    command = commands.add_parser(
+        "dedupe", help="Remove the albums whose tracks are all in a larger album",
+        description="Remove the albums whose tracks are all in a larger album of the same artist, "
+                    "for example a standard edition next to its deluxe edition. Refuses when "
+                    "either album is incomplete or the album to remove has better-quality copies. "
+                    "The removed files are kept in the .replaced folder.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--dry-run", action="store_true", help="Only list the albums to remove")
+    command.add_argument("--force", action="store_true",
+                         help="Also remove incomplete albums and albums with better-quality copies")
+    command.add_argument("-y", "--yes", action="store_true", help="Remove without asking")
+    command.add_argument("--keep-explicit", action="store_true",
+                         help="Also refuse when the album to remove has the explicit version of a song "
+                              "the larger album has only as clean (edited)")
+
+    command = commands.add_parser(
         "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
         description="Run the word-synced lyrics pass over every track of LIBRARY, for example "
                     "after a failed or interrupted import. Imports nothing.",
@@ -196,6 +222,21 @@ def run() -> int:
 
     if args.command == "check":
         return run_check(data_dir, library_arg(args.library), decode=not args.fast)
+
+    if args.command == "missing":
+        library = library_arg(args.library)
+        library_db = organizer_library_db(library)
+        if not library_db.exists():
+            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        return importer.print_missing_tracks(write_config(library, library_db), output=args.output.expanduser())
+
+    if args.command == "dedupe":
+        library = library_arg(args.library)
+        library_db = organizer_library_db(library)
+        if not library_db.exists():
+            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        return dedupe.run(library, library_db, data_dir, dry_run=args.dry_run, force=args.force, yes=args.yes,
+                          keep_explicit=args.keep_explicit)
 
     if args.command == "lyrics":
         library = library_arg(args.library)

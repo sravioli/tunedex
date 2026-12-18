@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import difflib
+import io
 import os
 import re
 import shutil
@@ -44,6 +45,7 @@ class Wanted:
     duration: float | None
     isrc: str
     uri: str = ""  # spotify:track:ID
+    link: str = ""  # Web page of a track without a Spotify URI (MusicBrainz, for `tunedex missing`).
 
     def __str__(self) -> str:
         return f"{', '.join(self.artists)} - {self.title} ({self.album})"
@@ -200,6 +202,35 @@ def write_missing_links(path: Path, missing: list[Wanted]) -> bool:
     return True
 
 
+def missing_text(path: Path, missing: list[Wanted]) -> str:
+    """The missing tracks as an M3U (.m3u, .m3u8: one web link per track) or else as a CSV
+    with Exportify's columns, so `tunedex playlist` reads it too."""
+    if path.suffix.lower() in (".m3u", ".m3u8"):
+        lines = ["#EXTM3U"]
+        for song in missing:
+            if location := spotify_link(song.uri) or song.link:
+                seconds = -1 if song.duration is None else round(song.duration)
+                lines += [f"#EXTINF:{seconds},{', '.join(song.artists)} - {song.title}", location]
+        return "\n".join(lines) + "\n"
+    text = io.StringIO()
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(names[0] for names in COLUMNS.values())
+    writer.writerows([song.title, ";".join(song.artists), song.album,
+                      "" if song.duration is None else round(song.duration * 1000), song.isrc, song.uri]
+                     for song in missing)
+    return text.getvalue()
+
+
+def write_missing(path: Path, missing: list[Wanted]) -> bool:
+    """Write the missing tracks (see missing_text). With nothing missing, an older file
+    is removed. Returns whether the file now exists."""
+    if not missing:
+        path.unlink(missing_ok=True)
+        return False
+    write_atomically(path, missing_text(path, missing))
+    return True
+
+
 def write_atomically(output: Path, text: str) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(output.name + ".tmp")
@@ -320,6 +351,9 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         if write_missing_links(links_path, missing):
             print(f"\nSpotify links of the missing tracks: {links_path}\n"
                   "Copy them all and paste them into an empty playlist in the Spotify desktop app.")
+        for suffix in ("csv", "m3u8"):
+            if write_missing(path := csv_path.with_name(f"{name} - missing.{suffix}"), missing):
+                print(f"The missing tracks as {suffix.upper()}: {path}")
     except OSError as exc:
-        print(f"Cannot write {links_path}: {exc}", file=sys.stderr)
+        print(f"Cannot write the list of missing tracks: {exc}", file=sys.stderr)
     return 0

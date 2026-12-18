@@ -16,6 +16,7 @@ from beets.importer.state import ImportState
 from .check import run_check
 from .config import BEET, make_config, run_beets, organizer_library_db, user_setting, write_config
 from .lyrics import lyrics_pass
+from .playlist import Wanted, write_missing
 from .scan import audio_files, still_downloading
 
 
@@ -95,11 +96,10 @@ def wait_for_lock(data_dir: Path):
 
 
 def group_missing(beet_missing_output: str) -> list[str]:
-    """Console lines from `beet missing` rows "album\ttrack\ttitle", one block per album."""
+    """Console lines from `beet missing` rows "album\ttrack\ttitle[\t...]", one block per album."""
     albums: dict[str, list[str]] = {}
     for row in beet_missing_output.splitlines():
-        album, _, rest = row.partition("\t")
-        track, _, title = rest.partition("\t")
+        album, track, title = (row.split("\t") + ["", ""])[:3]
         if album and title:
             albums.setdefault(album, []).append(f"    {track}. {title}")
     lines = []
@@ -108,23 +108,47 @@ def group_missing(beet_missing_output: str) -> list[str]:
     return lines
 
 
-def print_missing_tracks(config_path: Path, since: float) -> None:
-    """List, from MusicBrainz, the tracks missing from the albums added since `since`."""
-    added = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(since))
-    print("\nLooking up the tracks missing from the albums just added...", flush=True)
+def missing_songs(beet_missing_output: str) -> list[Wanted]:
+    """The tracks of `beet missing` rows "...\t...\ttitle\tartist\talbum\tm:ss\trecording ID"."""
+    songs = []
+    for row in beet_missing_output.splitlines():
+        fields = row.split("\t")
+        if len(fields) == 7 and fields[2]:
+            _, _, title, artist, album, length, recording = fields
+            seconds = sum(int(part) * 60 ** i for i, part in enumerate(reversed(length.split(":")))
+                          if part.isdigit())
+            link = f"https://musicbrainz.org/recording/{recording}" if recording else ""
+            songs.append(Wanted(title, [artist], album, seconds or None, "", link=link))
+    return songs
+
+
+def print_missing_tracks(config_path: Path, since: float | None = None, output: Path | None = None) -> int:
+    """List, from MusicBrainz, the tracks missing from the albums added since `since`
+    (default: every album of the library); also write them to `output` (CSV, or M3U by its extension) if given."""
+    query = [f"added:{time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(since))}.."] if since else []
+    which = "the albums just added" if since else "the library's albums"
+    print(f"\nLooking up the tracks missing from {which}...", flush=True)
     # -p: only these plugins, so no lyrics, art or ReplayGain plugin runs.
     result = subprocess.run(
         [*BEET, "-c", str(config_path), "-p", "musicbrainz,missing", "missing",
-         "-f", "$albumartist - $album\t$track\t$title", f"added:{added}.."],
+         "-f", "$albumartist - $album\t$track\t$title\t$artist\t$album\t$length\t$mb_trackid", *query],
         capture_output=True, text=True,
     )
     if result.returncode:
         print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
-        return
+        return 1
     lines = group_missing(result.stdout)
     print(f"\nAlbums with missing tracks, to buy them ({len([l for l in lines if not l.startswith('    ')])}):"
-          if lines else "No album added by this import is missing tracks.")
+          if lines else f"None of {which} is missing tracks.")
     print("\n".join(lines))
+    if output:
+        try:
+            if write_missing(output, missing_songs(result.stdout)):
+                print(f"\nThe missing tracks: {output}")
+        except OSError as exc:
+            print(f"Cannot write {output}: {exc}", file=sys.stderr)
+            return 1
+    return 0
 
 
 IMPORT_LOG_GROUPS = {
