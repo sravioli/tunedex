@@ -535,3 +535,14 @@ def test_dedupe_compares_audio():
     assert dedupe.redundant_albums(albums, compare=compare) == [
         (1, 2, ["its audio is another song than the kept copy: B"], [])]
     assert dedupe.redundant_albums(albums, compare=lambda first, second: None) == [(1, 2, [], [])]  # Unknown: no reason.
+
+
+def test_live_tracks():
+    row = lambda album_id, name, title, disamb="", types="album": "\t".join(
+        [album_id, "", name, "Nirvana", title, disamb, types, f"/l/{title}.flac"])
+    rows = [row("1", "Nirvana - Nevermind", "Lithium"), row("1", "Nirvana - Nevermind", "Polly (Live)"),
+            row("1", "Nirvana - Nevermind", "Breed", "live, 1991-10-31: Paramount Theatre"),
+            *(row("2", "Nirvana - Unplugged", t, types="album; live") for t in ("About a Girl", "Polly")),
+            row("3", "Nirvana - Bleach", "Love Buzz (Lively mix)")]  # "Lively" is not "live".
+    assert check.live_tracks(rows) == ["Nirvana - Nevermind: Polly (Live), Breed",
+                                       "Nirvana - Unplugged: all 2 tracks (a live album)"]

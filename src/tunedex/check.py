@@ -21,6 +21,7 @@ from .lyrics.tags import read_embedded_lyrics
 from .playlist import title_key
 from .pool import thread_pool
 from .scan import audio_files
+from .text import is_live
 
 # Raw tag names per format (Vorbis, ID3, MP4), casefolded.
 BASIC_TAGS = {
@@ -247,19 +248,34 @@ def repeated_titles(rows: list[str]) -> list[str]:
     return sorted(f"{name}: {count} copies of {title}" for name, title, count in copies.values() if count > 1)
 
 
+def live_tracks(rows: list[str]) -> list[str]:
+    """Live tracks, one line per album, from `beet ls` rows "album_id\talbumtotal\tname\t
+    albumartist\ttitle\tdisambiguation\trelease types\tpath"."""
+    albums: dict[str, list] = {}
+    for row in rows:
+        album_id, _, name, _, title, disambiguation, release_types, _ = (row.split("\t", 7) + [""] * 8)[:8]
+        if album_id and title:
+            album = albums.setdefault(album_id, [name, 0, []])
+            album[1] += 1
+            if is_live(title, disambiguation, release_types):
+                album[2].append(title)
+    return sorted(f"{name}: {'all ' + str(count) + ' tracks (a live album)' if len(titles) == count else ', '.join(titles)}"
+                  for name, count, titles in albums.values() if titles)
+
+
 def database_mismatches(config_path: Path, library: Path) -> int:
     """Compare the beets DB with the folder: files it does not know, entries without
     files; also warn about albums missing tracks."""
     result = subprocess.run(
         [*BEET, "-c", str(config_path), "ls", "-f",
-         "$album_id\t$albumtotal\t$albumartist - $album\t$albumartist\t$title\t$path"],
+         "$album_id\t$albumtotal\t$albumartist - $album\t$albumartist\t$title\t$trackdisambig\t$albumtypes\t$path"],
         capture_output=True, text=True,
     )
     if result.returncode:
         print(f"\nCould not list the beets database: {result.stderr.strip()}", file=sys.stderr)
         return 1
     rows = [line for line in result.stdout.splitlines() if line.strip()]
-    known = {Path(row.split("\t", 5)[-1]) for row in rows}
+    known = {Path(row.split("\t", 7)[-1]) for row in rows}
     incomplete = incomplete_albums(rows)
     if incomplete:
         # A partial album can be on purpose (e.g. one track kept), so this never fails the check.
@@ -276,6 +292,11 @@ def database_mismatches(config_path: Path, library: Path) -> int:
     if repeated:
         print(f"\nWARNING: albums holding the same track more than once ({len(repeated)}):")
         for entry in repeated:
+            print(f"  {entry}")
+    live = live_tracks(rows)
+    if live:
+        print(f"\nWARNING: live tracks ({len(live)} album(s)):")
+        for entry in live:
             print(f"  {entry}")
     on_disk = audio_files(library)
     not_in_db = sorted(on_disk - known)
