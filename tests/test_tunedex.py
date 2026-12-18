@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 
 from beetsplug.quality_upgrade import quality
-from tunedex import check, config, diff, hires, importer, scan
+from tunedex import check, config, diff, hires, importer, missing, scan
 from tunedex.lyrics import formats, tags
 from tunedex.text import strip_edition
 
@@ -403,7 +403,7 @@ def test_missing_tracks_become_spotify_links(tmp_path):
 def test_group_missing():
     out = ("Foo Fighters - Wasting Light\t3\tDear Rosemary\nFoo Fighters - Wasting Light\t4\tWhite Limo\n"
            "Creed - Human Clay\t1\tAre You Ready?\n\n")
-    assert importer.group_missing(out) == [
+    assert missing.group_missing(out) == [
         "  Creed - Human Clay (1 missing):", "    1. Are You Ready?",
         "  Foo Fighters - Wasting Light (2 missing):", "    3. Dear Rosemary", "    4. White Limo"]
 
@@ -438,7 +438,7 @@ def test_genius_title_header_is_dropped(monkeypatch):
 def test_missing_tracks_csv(tmp_path):
     from tunedex import playlist
     out = "Pearl Jam - Ten\t05\tBlack\tPearl Jam\tTen\t5:43\tabc\nbad row\n"
-    songs = importer.missing_songs(out)
+    songs = missing.missing_songs(out)
     assert [(s.title, s.artists, s.album, s.duration) for s in songs] == [("Black", ["Pearl Jam"], "Ten", 343)]
     path = tmp_path / "missing.csv"
     assert playlist.write_missing(path, songs)
@@ -491,3 +491,47 @@ def test_keep_version():
     assert dedupe.redundant_albums(albums, keep="clean") == [(1, 2, [], [])]
     albums[1] = ("Radio", "X", [track("B (Radio Edit)")])
     assert dedupe.redundant_albums(albums, keep="radio") == [(1, 2, ["only it has the radio version of: B (Radio Edit)"], [])]
+
+
+def test_missing_leaves_out_owned_and_live():
+    from types import SimpleNamespace
+
+    from tunedex import missing
+    item = lambda title, recording, length=197.0, album="CHROMAKOPIA", path="/l/a.flac": SimpleNamespace(
+        title=title, mb_trackid=recording, albumartist="Tyler", album=album, length=length, path=path.encode())
+    items = [item("St. Chroma", "std-1", path="/l/1.flac"), item("Noid", "std-2", 280.0, path="/l/2.flac"),
+             item("Darling, I", "std-3", 253.0, path="/l/3.flac"), item("Sour", "x", 212.9, "Three", "/l/4.flac")]
+    row = lambda title, length, recording, disamb="", types="album": "\t".join(
+        ["Tyler - CHROMAKOPIA +", "01", title, "Tyler", "CHROMAKOPIA +", length, recording, "Tyler", disamb, types])
+    out = "\n".join([
+        row("Mother", "3:00", "dlx-0"),                   # Not in the library.
+        row("Noid", "4:40", "std-2"),                     # Same recording.
+        row("St. Chroma", "3:17", "dlx-1"),               # AcoustID: the standard file is this recording too.
+        row("Darling, I", "4:13", "dlx-3"),               # AcoustID knows the file as another recording only.
+        row("Sour (edited)", "3:33", "dlx-4"),            # Another version.
+        row("Like Him (Live)", "4:38", "dlx-5"),          # Live, by its title.
+        row("Balloon", "3:00", "dlx-6", "live, 2025-01-01: Coachella")])  # Live, by its disambiguation.
+    lookup = {"/l/1.flac": {"std-1", "dlx-1"}, "/l/3.flac": {"std-3"}}.get
+    kept, dropped = missing.leave_out(out, items, lookup=lambda path: lookup(str(path)))
+    assert [r.split("\t")[2] for r in kept.splitlines()] == ["Mother", "Darling, I", "Sour (edited)"]
+    assert dropped == ["  Tyler - CHROMAKOPIA +: Noid (same recording in CHROMAKOPIA)",
+                       "  Tyler - CHROMAKOPIA +: St. Chroma (same audio in CHROMAKOPIA, by AcoustID)",
+                       "  Tyler - CHROMAKOPIA +: Like Him (Live) (live)", "  Tyler - CHROMAKOPIA +: Balloon (live)"]
+    # Without AcoustID (or when it does not know a file), the same title and length decide.
+    kept, dropped = missing.leave_out(out, items, fingerprint=False, live=True)
+    assert [r.split("\t")[2] for r in kept.splitlines()] == ["Mother", "Sour (edited)", "Like Him (Live)", "Balloon"]
+
+
+def test_dedupe_compares_audio():
+    from types import SimpleNamespace
+
+    from tunedex import dedupe
+    track = lambda title, path: SimpleNamespace(title=title, albumtotal=0, format="FLAC", bitdepth=16,
+                                                samplerate=44100, bitrate=0, path=path.encode())
+    albums = {1: ("Standard", "X", [track("A", "/s/a"), track("B", "/s/b")]),
+              2: ("Deluxe", "X", [track("A", "/d/a"), track("B", "/d/b"), track("C", "/d/c")])}
+    scores = {("/s/a", "/d/a"): 0.99, ("/s/b", "/d/b"): 0.52}  # B: a live take under the same title.
+    compare = lambda first, second: scores[(str(first), str(second))]
+    assert dedupe.redundant_albums(albums, compare=compare) == [
+        (1, 2, ["its audio is another song than the kept copy: B"], [])]
+    assert dedupe.redundant_albums(albums, compare=lambda first, second: None) == [(1, 2, [], [])]  # Unknown: no reason.

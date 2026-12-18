@@ -7,11 +7,17 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tomllib
 from pathlib import Path
 
 # beets runs in this interpreter's environment, so it always matches the installed version.
 BEET = [sys.executable, "-m", "beets"]
+
+
+def added_since(since: float) -> str:
+    """A beets query for the items added at or after `since` (a time.time() value)."""
+    return f"added:{time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(since))}.."
 
 
 def run_beets(command: list[str], **popen_options) -> int:

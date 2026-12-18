@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import dedupe, diff, hires, importer, playlist
+from . import dedupe, diff, hires, importer, missing, playlist
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -116,9 +116,15 @@ def run() -> int:
         "missing", help="List the tracks missing from the library's albums",
         description="Look up on MusicBrainz the tracks missing from each album of LIBRARY "
                     "that has fewer tracks than its release, and write them to a CSV with "
-                    "Exportify's columns, or to an M3U of MusicBrainz links. Changes nothing in the library.",
+                    "Exportify's columns, or to an M3U of MusicBrainz links. Leaves out the tracks the library "
+                    "has under another album (same recording, the same audio by AcoustID, or the same "
+                    "title, version and length) and live tracks. Changes nothing in the library.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--live", action="store_true", help="Also list live tracks (left out by default)")
+    command.add_argument("--no-fingerprint", action="store_true",
+                         help="Do not ask AcoustID whether a track of the same title is the same audio: "
+                              "match by title and length only (offline, faster)")
     command.add_argument("-o", "--output", type=Path, default=Path("missing.csv"), metavar="FILE",
                          help="Where to write the missing tracks: CSV, or M3U for a .m3u or .m3u8 file (default: %(default)s)")
 
@@ -139,6 +145,9 @@ def run() -> int:
                          help="Also refuse when the album to remove has the VERSION of a song that the "
                               "larger album lacks: explicit (the album version), clean (edited, censored) "
                               "or radio (radio edit)")
+    command.add_argument("--no-fingerprint", action="store_true",
+                         help="Do not compare the audio of the two copies (by default a track that "
+                              "sounds like another song than the kept one is not removed)")
     command.add_argument("--prefer", choices=dedupe.PREFERENCES,
                          help="deluxe (default): remove the smaller album, so no track is lost; "
                               "standard: remove the deluxe edition, with its bonus tracks")
@@ -243,7 +252,9 @@ def run() -> int:
         library_db = organizer_library_db(library)
         if not library_db.exists():
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
-        return importer.print_missing_tracks(write_config(library, library_db), output=args.output.expanduser())
+        return missing.print_missing_tracks(write_config(library, library_db), library, library_db,
+                                            output=args.output.expanduser(), live=args.live,
+                                            fingerprint=not args.no_fingerprint)
 
     if args.command == "dedupe":
         library = library_arg(args.library)
@@ -252,7 +263,8 @@ def run() -> int:
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
         return dedupe.run(library, library_db, data_dir, dry_run=args.dry_run, force=args.force, yes=args.yes,
                           keep=args.keep or user_setting("keep") or None,
-                          prefer=args.prefer or user_setting("prefer") or "deluxe")
+                          prefer=args.prefer or user_setting("prefer") or "deluxe",
+                          fingerprints=not args.no_fingerprint)
 
     if args.command == "lyrics":
         library = library_arg(args.library)
