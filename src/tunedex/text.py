@@ -27,12 +27,23 @@ EDITION_SUFFIX = re.compile(
 VERSIONS = ("explicit", "clean", "radio")
 
 
-def version_kind(title: str) -> str:
-    """Which version of a song the title names: "radio" ("Song (Radio Edit)"), "clean"
-    ("Sour (edited)", "Song - Album Version (Edited)") or else "explicit" (the album version)."""
+# The same versions in a MusicBrainz disambiguation: "clean", "radio edit", "single edit";
+# "explicit" and "album version – dirty" are the album version.
+RADIO_WORDS = re.compile(r"\b(?:radio\s+(?:edit|version|mix)|single\s+edit)\b", re.IGNORECASE)
+CLEAN_WORDS = re.compile(r"\b(?:clean|edited|censored)\b", re.IGNORECASE)
+
+
+def version_kind(title: str, disambiguation: str = "") -> str:
+    """Which version of a song a track is: "radio" ("Song (Radio Edit)"), "clean" ("Sour
+    (edited)", "Song - Album Version (Edited)") or else "explicit" (the album version). The
+    title decides; an unmarked title, its MusicBrainz disambiguation ("clean")."""
     if re.search(RADIO_MARK, title, re.IGNORECASE):
         return "radio"
-    return "clean" if re.search(CLEAN_MARK, title, re.IGNORECASE) else "explicit"
+    if re.search(CLEAN_MARK, title, re.IGNORECASE):
+        return "clean"
+    if RADIO_WORDS.search(disambiguation):
+        return "radio"
+    return "clean" if CLEAN_WORDS.search(disambiguation) else "explicit"
 
 
 # "Song (Live)", "Song (Live at Wembley)", "Song - Live".

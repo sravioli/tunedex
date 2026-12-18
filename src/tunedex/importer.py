@@ -234,7 +234,8 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
             print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
             check_failed = run_check(data_dir, destination, newly_imported) != 0
         if args.partial:  # Last, so the list is not lost above the lyrics and check output.
-            print_missing_tracks(config_path, destination, library_db, import_started)
+            print_missing_tracks(config_path, destination, library_db, import_started,
+                                 keep=user_setting("keep") or None)
     except KeyboardInterrupt:
         print("\nInterrupted. The import is complete; run `tunedex lyrics` and `tunedex check` "
               "to finish the lyrics and checks.", file=sys.stderr)
