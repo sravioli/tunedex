@@ -122,6 +122,9 @@ def run() -> int:
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
     command.add_argument("--live", action="store_true", help="Also list live tracks (left out by default)")
+    command.add_argument("--keep", choices=VERSIONS, metavar="VERSION",
+                         help="Leave out the other versions of a song you have as VERSION: explicit, clean "
+                              f"or radio (default: `keep` in {CONFIG_PATH})")
     command.add_argument("--no-fingerprint", action="store_true",
                          help="Do not ask AcoustID whether a track of the same title is the same audio: "
                               "match by title and length only (offline, faster)")
@@ -254,7 +257,8 @@ def run() -> int:
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
         return missing.print_missing_tracks(write_config(library, library_db), library, library_db,
                                             output=args.output.expanduser(), live=args.live,
-                                            fingerprint=not args.no_fingerprint)
+                                            fingerprint=not args.no_fingerprint,
+                                            keep=args.keep or user_setting("keep") or None)
 
     if args.command == "dedupe":
         library = library_arg(args.library)

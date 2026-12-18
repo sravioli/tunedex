@@ -52,11 +52,12 @@ def missing_songs(beet_missing_output: str) -> list[Wanted]:
 
 
 def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprint: bool = True,
-              lookup=fingerprints.recordings) -> tuple[str, list[str]]:
+              keep: str | None = None, lookup=fingerprints.recordings) -> tuple[str, list[str]]:
     """Drop from `beet missing` rows the tracks the library already has under another album,
     and live tracks unless `live`. Returns the rows kept and a line for each one dropped.
 
-    A track is in the library when one of `items` is its MusicBrainz recording. Else, a
+    A track is in the library when one of `items` is its MusicBrainz recording, or, with
+    keep (a text.VERSIONS kind), when the library has the song in that version. Else, a
     track of the same album artist, title and version (explicit, clean, radio) is looked up
     on AcoustID (`lookup`), which says whether its audio is that recording; when AcoustID does
     not know it (or with fingerprint off), a length within LENGTH_GAP decides.
@@ -67,11 +68,16 @@ def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprin
         by_artist.setdefault(item.albumartist.casefold(), []).append(item)
     known: dict[str, set[str] | None] = {}
 
-    def already_have(title: str, length: float, recording: str, album_artist: str) -> str | None:
+    def already_have(title: str, length: float, recording: str, album_artist: str, disambiguation: str) -> str | None:
         if recording in albums_by_recording:
             return f"same recording in {albums_by_recording[recording]}"
-        candidates = [item for item in by_artist.get(album_artist.casefold(), [])
-                      if title_key(item.title) == title_key(title) and version_kind(item.title) == version_kind(title)]
+        version = version_kind(title, disambiguation)
+        songs = [item for item in by_artist.get(album_artist.casefold(), []) if title_key(item.title) == title_key(title)]
+        if keep and version != keep:
+            for item in songs:
+                if version_kind(item.title, item.trackdisambig) == keep:
+                    return f"you have the {keep} version in {item.album}"
+        candidates = [item for item in songs if version_kind(item.title, item.trackdisambig) == version]
         answered = False
         for item in candidates if fingerprint else []:
             path = os.fsdecode(item.path)
@@ -97,7 +103,7 @@ def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprin
         name, _, title, _, _, length, recording, album_artist, disambiguation, release_types = fields[:10]
         if not live and is_live(title, disambiguation, release_types):
             dropped.append(f"  {name}: {title} (live)")
-        elif reason := already_have(title, seconds(length), recording, album_artist):
+        elif reason := already_have(title, seconds(length), recording, album_artist, disambiguation):
             dropped.append(f"  {name}: {title} ({reason})")
         else:
             kept.append(row)
@@ -105,7 +111,8 @@ def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprin
 
 
 def print_missing_tracks(config_path: Path, library: Path, library_db: Path, since: float | None = None,
-                         output: Path | None = None, *, live: bool = False, fingerprint: bool = True) -> int:
+                         output: Path | None = None, *, live: bool = False, fingerprint: bool = True,
+                         keep: str | None = None) -> int:
     """List, from MusicBrainz, the tracks missing from the albums added since `since`
     (default: every album of the library); also write them to `output` (CSV, or M3U by its
     extension) if given. Tracks the library has under another album, and live tracks
@@ -122,7 +129,7 @@ def print_missing_tracks(config_path: Path, library: Path, library_db: Path, sin
         print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
         return 1
     rows, dropped = leave_out(result.stdout, Library(str(library_db), directory=str(library)).items(),
-                              live=live, fingerprint=fingerprint)
+                              live=live, fingerprint=fingerprint, keep=keep)
     if dropped:
         print(f"\nLeft out ({len(dropped)}): already in the library under another album, or live:")
         print("\n".join(dropped))

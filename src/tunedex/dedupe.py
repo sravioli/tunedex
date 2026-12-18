@@ -61,9 +61,11 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
         if better:
             reasons.append(f"its copy is better quality: {', '.join(better)}")
         if keep:
-            kept_versions = {title_key(item.title) for item in kept_items if version_kind(item.title) == keep}
+            kept_versions = {title_key(item.title) for item in kept_items
+                             if version_kind(item.title, item.trackdisambig) == keep}
             only_here = sorted({item.title for item in removed_items
-                                if version_kind(item.title) == keep and title_key(item.title) not in kept_versions})
+                                if version_kind(item.title, item.trackdisambig) == keep
+                                and title_key(item.title) not in kept_versions})
             if only_here:
                 reasons.append(f"only it has the {keep} version of: {', '.join(only_here)}")
         if compare:

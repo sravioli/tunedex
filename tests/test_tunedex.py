@@ -281,6 +281,10 @@ def test_playlist_update():
     assert [version_kind(t) for t in ("Sour (edited)", "Pollution - Album Version (Edited)", "Sour - Clean",
                                       "Sour [Radio Edit]", "Sour", "Sour (Explicit)", "Come (Come Clean)")] == [
         "clean", "clean", "clean", "radio", "explicit", "explicit", "explicit"]
+    # An unmarked title: MusicBrainz's disambiguation decides.
+    assert [version_kind("St. Chroma", d) for d in ("clean", "explicit", "album version – dirty", "single edit", "")] == [
+        "clean", "explicit", "explicit", "radio", "explicit"]
+    assert version_kind("Sour (edited)", "explicit") == "clean"  # The title wins.
     assert playlist.playlist_name(Path("Road_Trip (1).csv")) == "Road Trip"
     assert playlist.playlist_name(Path("Jam(2).csv")) == "Jam"
     old = "#EXTM3U\n#EXTINF:1,a\nA/1.flac\n#EXTINF:1,b\nB/2.flac\n"
@@ -457,7 +461,7 @@ def test_redundant_albums():
     from types import SimpleNamespace
 
     from tunedex import dedupe
-    track = lambda title, total, bits=16: SimpleNamespace(title=title, albumtotal=total, format="FLAC",
+    track = lambda title, total, bits=16: SimpleNamespace(title=title, trackdisambig="", albumtotal=total, format="FLAC",
                                                           bitdepth=bits, samplerate=44100, bitrate=0)
     standard = [track(t, 2) for t in ("A", "B")]
     albums = {1: ("Standard", "X", standard), 2: ("Deluxe", "X", [*(track(t, 3) for t in ("A", "B (feat. Y)")), track("C", 3)]),
@@ -483,7 +487,7 @@ def test_keep_version():
     from types import SimpleNamespace
 
     from tunedex import dedupe
-    track = lambda title: SimpleNamespace(title=title, albumtotal=0, format="FLAC", bitdepth=16, samplerate=44100, bitrate=0)
+    track = lambda title: SimpleNamespace(title=title, trackdisambig="", albumtotal=0, format="FLAC", bitdepth=16, samplerate=44100, bitrate=0)
     albums = {1: ("Explicit", "X", [track("A"), track("B")]),
               2: ("Clean deluxe", "X", [track("A (edited)"), track("B"), track("C")])}
     assert dedupe.redundant_albums(albums) == [(1, 2, [], [])]
@@ -498,7 +502,7 @@ def test_missing_leaves_out_owned_and_live():
 
     from tunedex import missing
     item = lambda title, recording, length=197.0, album="CHROMAKOPIA", path="/l/a.flac": SimpleNamespace(
-        title=title, mb_trackid=recording, albumartist="Tyler", album=album, length=length, path=path.encode())
+        title=title, trackdisambig="", mb_trackid=recording, albumartist="Tyler", album=album, length=length, path=path.encode())
     items = [item("St. Chroma", "std-1", path="/l/1.flac"), item("Noid", "std-2", 280.0, path="/l/2.flac"),
              item("Darling, I", "std-3", 253.0, path="/l/3.flac"), item("Sour", "x", 212.9, "Three", "/l/4.flac")]
     row = lambda title, length, recording, disamb="", types="album": "\t".join(
@@ -526,7 +530,7 @@ def test_dedupe_compares_audio():
     from types import SimpleNamespace
 
     from tunedex import dedupe
-    track = lambda title, path: SimpleNamespace(title=title, albumtotal=0, format="FLAC", bitdepth=16,
+    track = lambda title, path: SimpleNamespace(title=title, trackdisambig="", albumtotal=0, format="FLAC", bitdepth=16,
                                                 samplerate=44100, bitrate=0, path=path.encode())
     albums = {1: ("Standard", "X", [track("A", "/s/a"), track("B", "/s/b")]),
               2: ("Deluxe", "X", [track("A", "/d/a"), track("B", "/d/b"), track("C", "/d/c")])}
@@ -546,3 +550,16 @@ def test_live_tracks():
             row("3", "Nirvana - Bleach", "Love Buzz (Lively mix)")]  # "Lively" is not "live".
     assert check.live_tracks(rows) == ["Nirvana - Nevermind: Polly (Live), Breed",
                                        "Nirvana - Unplugged: all 2 tracks (a live album)"]
+
+
+def test_missing_keep_version():
+    from types import SimpleNamespace
+
+    from tunedex import missing
+    items = [SimpleNamespace(title="Noid", trackdisambig="explicit", mb_trackid="std", albumartist="Tyler",
+                             album="CHROMAKOPIA", length=280.0, path=b"/l/1.flac")]
+    out = "\t".join(["Tyler - CHROMAKOPIA +", "03", "Noid", "Tyler", "CHROMAKOPIA +", "4:40", "dlx", "Tyler", "clean", "album"])
+    assert missing.leave_out(out, items, fingerprint=False)[0] == out  # The clean version: not in the library.
+    assert missing.leave_out(out, items, fingerprint=False, keep="explicit") == (
+        "", ["  Tyler - CHROMAKOPIA +: Noid (you have the explicit version in CHROMAKOPIA)"])
+    assert missing.leave_out(out, items, fingerprint=False, keep="clean")[0] == out
