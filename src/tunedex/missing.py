@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -13,15 +12,12 @@ from beets.library import Library
 from . import fingerprint as fingerprints
 from .config import BEET, added_since
 from .playlist import Wanted, title_key, write_missing
-from .text import version_kind
+from .text import is_live, version_kind
 
 # `beet missing` fields: "album name\ttrack\ttitle\tartist\talbum\tm:ss\trecording ID\talbum artist\t
 # disambiguation\trelease types". group_missing reads the first three, missing_songs seven.
 FORMAT = ("$albumartist - $album\t$track\t$title\t$artist\t$album\t$length\t$mb_trackid\t$albumartist\t"
           "$trackdisambig\t$albumtypes")
-# "Song (Live)", "Song (Live at Wembley)", "Song - Live".
-LIVE_TITLE = re.compile(r"[(\[][^()\[\]]*\blive\b[^()\[\]]*[)\]]|\s-\s+live\b", re.IGNORECASE)
-LIVE_WORD = re.compile(r"\blive\b", re.IGNORECASE)
 LENGTH_GAP = 2.0  # Seconds: the same track on two releases differs by about 1 s at most.
 
 
@@ -53,10 +49,6 @@ def missing_songs(beet_missing_output: str) -> list[Wanted]:
             link = f"https://musicbrainz.org/recording/{recording}" if recording else ""
             songs.append(Wanted(title, [artist], album, seconds(length) or None, "", link=link))
     return songs
-
-
-def is_live(title: str, disambiguation: str, release_types: str) -> bool:
-    return bool(LIVE_TITLE.search(title) or LIVE_WORD.search(disambiguation) or LIVE_WORD.search(release_types))
 
 
 def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprint: bool = True,
