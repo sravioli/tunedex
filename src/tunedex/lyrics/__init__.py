@@ -14,8 +14,13 @@ from ..config import BEET, run_beets
 from ..pool import thread_pool
 from .formats import is_word_synced, qrc_to_enhanced_lrc, ttml_to_enhanced_lrc
 from .providers import (
-    fetch_amll, fetch_better_lyrics, fetch_better_lyrics_qq, fetch_lyricsplus,
-    fetch_paxsenix, fetch_zarz, lookup_apple_track_id,
+    fetch_amll,
+    fetch_better_lyrics,
+    fetch_better_lyrics_qq,
+    fetch_lyricsplus,
+    fetch_paxsenix,
+    fetch_zarz,
+    lookup_apple_track_id,
 )
 from .tags import LYRICS_WRITABLE, get_easy_tag, read_embedded_lyrics, write_embedded_lyrics
 

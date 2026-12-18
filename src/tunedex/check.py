@@ -15,13 +15,12 @@ from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
 
-from .pool import thread_pool
 from .config import BEET, organizer_library_db, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
 from .playlist import title_key
+from .pool import thread_pool
 from .scan import audio_files
-
 
 # Raw tag names per format (Vorbis, ID3, MP4), casefolded.
 BASIC_TAGS = {
@@ -141,7 +140,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     # Decoding is local and CPU-bound, so one job per CPU thread.
     with thread_pool(os.cpu_count() or 4) as pool:
         decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
-        for path, error in zip(tracks, decode_results):
+        for path, error in zip(tracks, decode_results, strict=True):
             name = str(path.relative_to(library))
             if error:
                 failures["decode errors"].append(f"{name}: {error}")

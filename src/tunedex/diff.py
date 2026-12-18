@@ -11,7 +11,6 @@ from .lyrics.tags import get_easy_tag
 from .scan import audio_files
 from .text import norm_match, strip_edition
 
-
 LOSSLESS_EXTENSIONS = {".flac", ".wav", ".aif", ".aiff", ".ape", ".wv"}
 
 

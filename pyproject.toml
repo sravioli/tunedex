@@ -15,7 +15,15 @@ dependencies = [
 tunedex = "tunedex.cli:main"
 
 [dependency-groups]
-dev = ["pytest"]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle errors, import order, bugbear. Long lines and test lambdas are the house style.
+select = ["E", "F", "I", "B"]
+ignore = ["E501", "E731"]
 
 [build-system]
 requires = ["hatchling"]

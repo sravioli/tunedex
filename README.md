@@ -30,7 +30,16 @@ https://genius.com/api-clients and copy its "client access token"):
 genius_token = "..."
 ```
 
-Genius is then the last lyrics source of an import. beets' shared Genius key is
+Genius is then the last lyrics source of an import.
+
+To choose what `tunedex dedupe` keeps without typing its flags each time:
+
+```toml
+keep = "explicit"   # or "clean", "radio": the --keep default
+prefer = "deluxe"   # or "standard": the --prefer default
+```
+
+The flags still override these settings. beets' shared Genius key is
 rate-limited, so Genius is not used without a token.
 
 ## Commands
@@ -47,7 +56,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
 | `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and write them to `missing.csv` with Exportify's columns. `-o FILE.m3u8` writes an M3U of MusicBrainz links instead. Changes nothing in the library. |
-| `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)". `--dry-run` only lists them. The files go to the `.replaced` folder. |
+| `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)". `--dry-run` only lists them. The files go to the `.replaced` folder. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
 | `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
@@ -131,6 +140,9 @@ ignores the others. To use another category, set `TUNEDEX_CATEGORY`. The output
 goes to `~/.local/share/tunedex/hook.log`. Albums with no strong match are
 skipped: run `tunedex retry` to choose their matches. When two torrents finish
 together, the second import waits for the first.
+
+A torrent of a single file (not a folder) is not imported: the hook writes a line
+about it to the log.
 
 To make sure tunedex never imports a half-downloaded album, also select
 "Append .!qB extension to incomplete files" in the same tab.

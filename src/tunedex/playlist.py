@@ -76,7 +76,7 @@ def read_exportify(path: Path) -> list[Wanted]:
             raise ValueError(f"{path} is not an Exportify CSV: it has no 'Track Name' and 'Artist Name(s)' column")
         tracks = []
         for row in reader:
-            def get(key: str) -> str:
+            def get(key: str, row=row) -> str:
                 return (row.get(columns[key]) or "").strip() if columns[key] else ""
             if not get("title"):
                 continue

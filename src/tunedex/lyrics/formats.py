@@ -8,7 +8,6 @@ import xml.etree.ElementTree as ET
 
 from ..text import norm_match
 
-
 WORD_TIMESTAMP_RE = re.compile(r"<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>")
 
 

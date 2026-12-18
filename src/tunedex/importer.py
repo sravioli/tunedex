@@ -12,12 +12,13 @@ import time
 from pathlib import Path
 
 from beets.importer.state import ImportState
+from beets.library import Library
 
 from .check import run_check
-from .config import BEET, make_config, run_beets, organizer_library_db, user_setting, write_config
+from .config import BEET, make_config, organizer_library_db, run_beets, user_setting, write_config
 from .lyrics import lyrics_pass
 from .playlist import Wanted, write_missing
-from .scan import audio_files, still_downloading
+from .scan import still_downloading
 
 
 def skipped_albums(log_text: str) -> list[Path]:
@@ -122,10 +123,15 @@ def missing_songs(beet_missing_output: str) -> list[Wanted]:
     return songs
 
 
+def added_since(since: float) -> str:
+    """A beets query for the items added at or after `since` (a time.time() value)."""
+    return f"added:{time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(since))}.."
+
+
 def print_missing_tracks(config_path: Path, since: float | None = None, output: Path | None = None) -> int:
     """List, from MusicBrainz, the tracks missing from the albums added since `since`
     (default: every album of the library); also write them to `output` (CSV, or M3U by its extension) if given."""
-    query = [f"added:{time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(since))}.."] if since else []
+    query = [added_since(since)] if since else []
     which = "the albums just added" if since else "the library's albums"
     print(f"\nLooking up the tracks missing from {which}...", flush=True)
     # -p: only these plugins, so no lyrics, art or ReplayGain plugin runs.
@@ -138,7 +144,7 @@ def print_missing_tracks(config_path: Path, since: float | None = None, output: 
         print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
         return 1
     lines = group_missing(result.stdout)
-    print(f"\nAlbums with missing tracks, to buy them ({len([l for l in lines if not l.startswith('    ')])}):"
+    print(f"\nAlbums with missing tracks, to buy them ({sum(not line.startswith('    ') for line in lines)}):"
           if lines else f"None of {which} is missing tracks.")
     print("\n".join(lines))
     if output:
@@ -269,9 +275,11 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
         print("\n".join(f"  {album}" for album in downloading))
     print(f"Full log: {import_log}. Run `tunedex retry` to choose matches for the skipped albums.")
 
-    # mtime, not a before/after diff: --force re-imports files at the same paths.
+    # From the database, not by walking the library: beets records when it added each track
+    # (--force re-imports files at the same paths, so a before/after diff would miss them).
     newly_imported = sorted(
-        path for path in audio_files(destination) if path.stat().st_mtime >= import_started
+        path for item in Library(str(library_db), directory=str(destination)).items(added_since(import_started))
+        if (path := Path(os.fsdecode(item.path))).is_file()
     )
     if not newly_imported:
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")

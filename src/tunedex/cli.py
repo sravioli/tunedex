@@ -9,8 +9,14 @@ from pathlib import Path
 
 from . import dedupe, diff, hires, importer, playlist
 from .check import run_check
-from .config import (CONFIG_PATH, configured_library, organizer_data_dir, organizer_library_db,
-                     user_setting, write_config)
+from .config import (
+    CONFIG_PATH,
+    configured_library,
+    organizer_data_dir,
+    organizer_library_db,
+    user_setting,
+    write_config,
+)
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
 from .scan import album_directories, audio_files, paths_overlap
@@ -118,10 +124,11 @@ def run() -> int:
 
     command = commands.add_parser(
         "dedupe", help="Remove the albums whose tracks are all in a larger album",
-        description="Remove the albums whose tracks are all in a larger album of the same artist, "
-                    "for example a standard edition next to its deluxe edition. Refuses when "
-                    "either album is incomplete or the album to remove has better-quality copies. "
-                    "The removed files are kept in the .replaced folder.",
+        description="Of two albums of an artist where one holds every track of the other, for "
+                    "example a standard edition next to its deluxe edition, remove one. Refuses "
+                    "when either album is incomplete or the album to remove has better-quality "
+                    "copies. The removed files are kept in the .replaced folder. --keep and "
+                    f"--prefer default to `keep` and `prefer` in {CONFIG_PATH}.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
     command.add_argument("--dry-run", action="store_true", help="Only list the albums to remove")
@@ -132,6 +139,9 @@ def run() -> int:
                          help="Also refuse when the album to remove has the VERSION of a song that the "
                               "larger album lacks: explicit (the album version), clean (edited, censored) "
                               "or radio (radio edit)")
+    command.add_argument("--prefer", choices=dedupe.PREFERENCES,
+                         help="deluxe (default): remove the smaller album, so no track is lost; "
+                              "standard: remove the deluxe edition, with its bonus tracks")
 
     command = commands.add_parser(
         "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
@@ -183,6 +193,9 @@ def run() -> int:
     try:
         default_library = configured_library()
         user_setting("genius_token")  # A wrong value fails here, not halfway through a run.
+        for name, choices in (("keep", VERSIONS), ("prefer", dedupe.PREFERENCES)):
+            if (value := user_setting(name)) and value not in choices:
+                raise ValueError(f"`{name}` must be one of {', '.join(choices)}, not {value!r}")
     except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
         parser.error(f"Cannot read {CONFIG_PATH}: {exc}")
 
@@ -238,7 +251,8 @@ def run() -> int:
         if not library_db.exists():
             parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
         return dedupe.run(library, library_db, data_dir, dry_run=args.dry_run, force=args.force, yes=args.yes,
-                          keep=args.keep)
+                          keep=args.keep or user_setting("keep") or None,
+                          prefer=args.prefer or user_setting("prefer") or "deluxe")
 
     if args.command == "lyrics":
         library = library_arg(args.library)
