@@ -563,3 +563,8 @@ def test_missing_keep_version():
     assert missing.leave_out(out, items, fingerprint=False, keep="explicit") == (
         "", ["  Tyler - CHROMAKOPIA +: Noid (you have the explicit version in CHROMAKOPIA)"])
     assert missing.leave_out(out, items, fingerprint=False, keep="clean")[0] == out
+
+
+def test_import_log_summary_of_one_album_folder():
+    log = "duplicate-keep /dl/Creed - Weathered\n"
+    assert importer.import_log_summary(log, Path("/dl/Creed - Weathered"))[1:] == ["  /dl/Creed - Weathered"]

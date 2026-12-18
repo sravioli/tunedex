@@ -113,7 +113,8 @@ def import_log_summary(log_text: str, source: Path) -> list[str]:
         if status in IMPORT_LOG_GROUPS and paths:
             path = Path(paths.split("; ")[0])
             groups.setdefault(status, []).append(
-                str(path.relative_to(source)) if path.is_relative_to(source) else str(path)
+                # Importing one album folder: its relative path would be ".".
+                str(path.relative_to(source)) if path.is_relative_to(source) and path != source else str(path)
             )
     lines = []
     for status, title in IMPORT_LOG_GROUPS.items():
