@@ -1,0 +1,148 @@
+"""`tunedex missing`: the tracks missing from the library's albums, from MusicBrainz."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from beets.library import Library
+
+from . import fingerprint as fingerprints
+from .config import BEET, added_since
+from .playlist import Wanted, title_key, write_missing
+from .text import version_kind
+
+# `beet missing` fields: "album name\ttrack\ttitle\tartist\talbum\tm:ss\trecording ID\talbum artist\t
+# disambiguation\trelease types". group_missing reads the first three, missing_songs seven.
+FORMAT = ("$albumartist - $album\t$track\t$title\t$artist\t$album\t$length\t$mb_trackid\t$albumartist\t"
+          "$trackdisambig\t$albumtypes")
+# "Song (Live)", "Song (Live at Wembley)", "Song - Live".
+LIVE_TITLE = re.compile(r"[(\[][^()\[\]]*\blive\b[^()\[\]]*[)\]]|\s-\s+live\b", re.IGNORECASE)
+LIVE_WORD = re.compile(r"\blive\b", re.IGNORECASE)
+LENGTH_GAP = 2.0  # Seconds: the same track on two releases differs by about 1 s at most.
+
+
+def group_missing(beet_missing_output: str) -> list[str]:
+    """Console lines from `beet missing` rows "album\ttrack\ttitle[\t...]", one block per album."""
+    albums: dict[str, list[str]] = {}
+    for row in beet_missing_output.splitlines():
+        album, track, title = (row.split("\t") + ["", ""])[:3]
+        if album and title:
+            albums.setdefault(album, []).append(f"    {track}. {title}")
+    lines = []
+    for album, tracks in sorted(albums.items()):
+        lines += [f"  {album} ({len(tracks)} missing):", *tracks]
+    return lines
+
+
+def seconds(length: str) -> float:
+    """Seconds of a beets "m:ss" or "h:mm:ss" length; 0 if it is not one."""
+    return sum(int(part) * 60 ** i for i, part in enumerate(reversed(length.split(":"))) if part.isdigit())
+
+
+def missing_songs(beet_missing_output: str) -> list[Wanted]:
+    """The tracks of `beet missing` rows in FORMAT, for a CSV or an M3U."""
+    songs = []
+    for row in beet_missing_output.splitlines():
+        fields = row.split("\t")
+        if len(fields) >= 7 and fields[2]:
+            _, _, title, artist, album, length, recording = fields[:7]
+            link = f"https://musicbrainz.org/recording/{recording}" if recording else ""
+            songs.append(Wanted(title, [artist], album, seconds(length) or None, "", link=link))
+    return songs
+
+
+def is_live(title: str, disambiguation: str, release_types: str) -> bool:
+    return bool(LIVE_TITLE.search(title) or LIVE_WORD.search(disambiguation) or LIVE_WORD.search(release_types))
+
+
+def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprint: bool = True,
+              lookup=fingerprints.recordings) -> tuple[str, list[str]]:
+    """Drop from `beet missing` rows the tracks the library already has under another album,
+    and live tracks unless `live`. Returns the rows kept and a line for each one dropped.
+
+    A track is in the library when one of `items` is its MusicBrainz recording. Else, a
+    track of the same album artist, title and version (explicit, clean, radio) is looked up
+    on AcoustID (`lookup`), which says whether its audio is that recording; when AcoustID does
+    not know it (or with fingerprint off), a length within LENGTH_GAP decides.
+    """
+    albums_by_recording = {item.mb_trackid: item.album for item in items if item.mb_trackid}
+    by_artist: dict[str, list] = {}
+    for item in items:
+        by_artist.setdefault(item.albumartist.casefold(), []).append(item)
+    known: dict[str, set[str] | None] = {}
+
+    def already_have(title: str, length: float, recording: str, album_artist: str) -> str | None:
+        if recording in albums_by_recording:
+            return f"same recording in {albums_by_recording[recording]}"
+        candidates = [item for item in by_artist.get(album_artist.casefold(), [])
+                      if title_key(item.title) == title_key(title) and version_kind(item.title) == version_kind(title)]
+        answered = False
+        for item in candidates if fingerprint else []:
+            path = os.fsdecode(item.path)
+            if path not in known:
+                known[path] = lookup(Path(path))
+            if known[path] is not None:
+                answered = True
+                if recording in known[path]:
+                    return f"same audio in {item.album}, by AcoustID"
+        if answered:  # AcoustID knows these files and none is this recording: another version.
+            return None
+        for item in candidates:
+            if length and abs(item.length - length) <= LENGTH_GAP:
+                return f"same title and length in {item.album}"
+        return None
+
+    kept, dropped = [], []
+    for row in beet_missing_output.splitlines():
+        fields = row.split("\t")
+        if len(fields) < 10:
+            kept.append(row)
+            continue
+        name, _, title, _, _, length, recording, album_artist, disambiguation, release_types = fields[:10]
+        if not live and is_live(title, disambiguation, release_types):
+            dropped.append(f"  {name}: {title} (live)")
+        elif reason := already_have(title, seconds(length), recording, album_artist):
+            dropped.append(f"  {name}: {title} ({reason})")
+        else:
+            kept.append(row)
+    return "\n".join(kept), dropped
+
+
+def print_missing_tracks(config_path: Path, library: Path, library_db: Path, since: float | None = None,
+                         output: Path | None = None, *, live: bool = False, fingerprint: bool = True) -> int:
+    """List, from MusicBrainz, the tracks missing from the albums added since `since`
+    (default: every album of the library); also write them to `output` (CSV, or M3U by its
+    extension) if given. Tracks the library has under another album, and live tracks
+    unless `live`, are left out."""
+    query = [added_since(since)] if since else []
+    which = "the albums just added" if since else "the library's albums"
+    print(f"\nLooking up the tracks missing from {which}...", flush=True)
+    # -p: only these plugins, so no lyrics, art or ReplayGain plugin runs.
+    result = subprocess.run(
+        [*BEET, "-c", str(config_path), "-p", "musicbrainz,missing", "missing", "-f", FORMAT, *query],
+        capture_output=True, text=True,
+    )
+    if result.returncode:
+        print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    rows, dropped = leave_out(result.stdout, Library(str(library_db), directory=str(library)).items(),
+                              live=live, fingerprint=fingerprint)
+    if dropped:
+        print(f"\nLeft out ({len(dropped)}): already in the library under another album, or live:")
+        print("\n".join(dropped))
+    lines = group_missing(rows)
+    print(f"\nAlbums with missing tracks, to buy them ({sum(not line.startswith('    ') for line in lines)}):"
+          if lines else f"None of {which} is missing tracks.")
+    print("\n".join(lines))
+    if output:
+        try:
+            if write_missing(output, missing_songs(rows)):
+                print(f"\nThe missing tracks: {output}")
+        except OSError as exc:
+            print(f"Cannot write {output}: {exc}", file=sys.stderr)
+            return 1
+    return 0
