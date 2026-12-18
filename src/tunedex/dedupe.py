@@ -13,13 +13,13 @@ from .check import largest_overlaps
 from .config import BEET, make_config, run_beets
 from .importer import wait_for_lock
 from .playlist import title_key
-from .text import is_clean
+from .text import version_kind
 
 
-def redundant_albums(albums: dict, keep_explicit: bool = False) -> list[tuple[object, object, list[str]]]:
+def redundant_albums(albums: dict, keep: str | None = None) -> list[tuple[object, object, list[str]]]:
     """(album, larger album holding all its titles, reasons not to remove it) for `albums`
-    (key: (name, album artist, items)). Without a reason, the album can go. With
-    keep_explicit, the explicit version of a song the larger album has only clean is one."""
+    (key: (name, album artist, items)). Without a reason, the album can go. With keep (a
+    text.VERSIONS kind), a version of a song that the larger album lacks is one."""
     titles = {key: (artist.casefold(), {title_key(item.title) for item in items})
               for key, (_, artist, items) in albums.items()}
     redundant = []
@@ -38,13 +38,12 @@ def redundant_albums(albums: dict, keep_explicit: bool = False) -> list[tuple[ob
         better = sorted({item.title for item in albums[key][2] if quality(item) > best_kept[title_key(item.title)]})
         if better:
             reasons.append(f"its copy is better quality: {', '.join(better)}")
-        if keep_explicit:
-            clean_kept = {title_key(item.title) for item in albums[other][2] if is_clean(item.title)}
-            explicit_kept = {title_key(item.title) for item in albums[other][2] if not is_clean(item.title)}
-            explicit = sorted({item.title for item in albums[key][2] if not is_clean(item.title)
-                               and title_key(item.title) in clean_kept - explicit_kept})
-            if explicit:
-                reasons.append(f"its version is explicit, the other one clean: {', '.join(explicit)}")
+        if keep:
+            kept = {title_key(item.title) for item in albums[other][2] if version_kind(item.title) == keep}
+            only_here = sorted({item.title for item in albums[key][2]
+                                if version_kind(item.title) == keep and title_key(item.title) not in kept})
+            if only_here:
+                reasons.append(f"only it has the {keep} version of: {', '.join(only_here)}")
         redundant.append((key, other, reasons))
     return redundant
 
@@ -57,13 +56,13 @@ def confirm(question: str) -> bool:
 
 
 def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force: bool, yes: bool,
-        keep_explicit: bool = False) -> int:
+        keep: str | None = None) -> int:
     lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
     beets_library = Library(str(library_db), directory=str(library))
     albums = {album.id: (f"{album.albumartist} - {album.album}", album.albumartist, list(album.items()))
               for album in beets_library.albums()}
     remove, refused = [], []
-    for key, other, reasons in redundant_albums(albums, keep_explicit):
+    for key, other, reasons in redundant_albums(albums, keep):
         line = f"  {albums[key][0]} ({len(albums[key][2])} tracks): all in {albums[other][0]}"
         if reasons and not force:
             refused.append(f"{line}\n    kept: {'; '.join(reasons)}")

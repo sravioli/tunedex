@@ -11,19 +11,28 @@ def norm_match(value: str) -> str:
     return "".join(ch for ch in value if ch.isalnum())
 
 
-# "(Edited)", "[Clean Version]": the censored version. Only as the whole bracket: "(Come Clean)" is a title.
-CLEAN_MARK = r"[(\[]\s*(?:edited|clean|censored)(?:\s+version)?\s*[)\]]"
+# "(Edited)", "[Clean Version]": the censored version; "(Radio Edit)": the radio version. Only as
+# the whole bracket, or after " - ": "(Come Clean)" is part of a title.
+CLEAN_MARK = r"[(\[]\s*(?:edited|clean|censored)(?:\s+version)?\s*[)\]]|\s-\s+(?:edited|clean)\b"
+RADIO_MARK = r"[(\[]\s*radio\s+(?:edit|version|mix)\s*[)\]]|\s-\s+radio\s+(?:edit|version|mix)\b"
+BRACKETED_MARK = r"[(\[]\s*(?:edited|clean|censored|radio\s+(?:edit|version|mix))(?:\s+version)?\s*[)\]]"
 # A trailing (...) or [...] that names an edition, not the album itself.
 EDITION_SUFFIX = re.compile(
     r"\s*(?:[(\[][^()\[\]]*\b(remaster(ed)?|deluxe|expanded|edition|explicit|"
-    rf"anniversary|bonus|reissue|version)\b[^()\[\]]*[)\]]|{CLEAN_MARK})\s*$",
+    rf"anniversary|bonus|reissue|version)\b[^()\[\]]*[)\]]|{BRACKETED_MARK})\s*$",
     re.IGNORECASE,
 )
 
 
-def is_clean(title: str) -> bool:
-    """Whether the title marks the censored version: "Sour (edited)", "Song - Album Version (Edited)"."""
-    return re.search(CLEAN_MARK, title, re.IGNORECASE) is not None
+VERSIONS = ("explicit", "clean", "radio")
+
+
+def version_kind(title: str) -> str:
+    """Which version of a song the title names: "radio" ("Song (Radio Edit)"), "clean"
+    ("Sour (edited)", "Song - Album Version (Edited)") or else "explicit" (the album version)."""
+    if re.search(RADIO_MARK, title, re.IGNORECASE):
+        return "radio"
+    return "clean" if re.search(CLEAN_MARK, title, re.IGNORECASE) else "explicit"
 
 
 def strip_edition(title: str) -> str:
