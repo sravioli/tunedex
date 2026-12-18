@@ -21,7 +21,7 @@ from .lyrics.tags import read_embedded_lyrics
 from .playlist import title_key
 from .pool import thread_pool
 from .scan import audio_files
-from .text import is_live
+from .text import is_live, version_kind
 
 # Raw tag names per format (Vorbis, ID3, MP4), casefolded.
 BASIC_TAGS = {
@@ -238,13 +238,13 @@ def overlapping_albums(rows: list[str]) -> list[str]:
 
 
 def repeated_titles(rows: list[str]) -> list[str]:
-    """Titles that an album holds more than once (generic ones left out), from `beet ls`
-    rows "album_id\talbumtotal\tname\talbumartist\ttitle\tpath"."""
-    copies: dict[tuple[str, str], list] = {}
+    """Titles that an album holds more than once in the same version (generic ones left out),
+    from `beet ls` rows "album_id\talbumtotal\tname\talbumartist\ttitle\tdisambiguation\t..."."""
+    copies: dict[tuple[str, str, str], list] = {}
     for row in rows:
-        album_id, _, name, _, title, _ = (row.split("\t", 5) + [""] * 6)[:6]
+        album_id, _, name, _, title, disambiguation = (row.split("\t", 6) + [""] * 7)[:6]
         if album_id and title and not GENERIC_TITLE.fullmatch(key := title_key(title)):
-            copies.setdefault((album_id, key), [name, title, 0])[2] += 1
+            copies.setdefault((album_id, key, version_kind(title, disambiguation)), [name, title, 0])[2] += 1
     return sorted(f"{name}: {count} copies of {title}" for name, title, count in copies.values() if count > 1)
 
 
