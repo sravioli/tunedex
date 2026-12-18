@@ -285,6 +285,12 @@ def test_playlist_update():
     assert [version_kind("St. Chroma", d) for d in ("clean", "explicit", "album version – dirty", "single edit", "")] == [
         "clean", "explicit", "explicit", "radio", "explicit"]
     assert version_kind("Sour (edited)", "explicit") == "clean"  # The title wins.
+    assert playlist.title_key("Weathered (edit)") == playlist.title_key("Weathered")
+    assert version_kind("Weathered (edit)") == version_kind("Weathered (Single Edit)") == "radio"
+    # Another take is another song; an edition is not.
+    assert playlist.title_key("Dancing (Acoustic Version)") != playlist.title_key("Dancing")
+    assert playlist.title_key("Dancing (Live Version)") != playlist.title_key("Dancing")
+    assert playlist.title_key("Dancing (2011 Version)") == playlist.title_key("Dancing")
     assert playlist.playlist_name(Path("Road_Trip (1).csv")) == "Road Trip"
     assert playlist.playlist_name(Path("Jam(2).csv")) == "Jam"
     old = "#EXTM3U\n#EXTINF:1,a\nA/1.flac\n#EXTINF:1,b\nB/2.flac\n"
@@ -478,8 +484,9 @@ def test_redundant_albums():
 
 
 def test_repeated_titles():
-    row = lambda album_id, title: f"{album_id}\t\tWolf\tTyler\t{title}\t/l/{title}.flac"
-    rows = [row("1", "Domo 23"), row("1", "Domo23"), row("1", "Skit"), row("1", "Skit"), row("2", "Domo23")]
+    row = lambda album_id, title: f"{album_id}\t\tWolf\tTyler\t{title}\t\t\t/l/{title}.flac"
+    rows = [row("1", "Domo 23"), row("1", "Domo23"), row("1", "Skit"), row("1", "Skit"), row("2", "Domo23"),
+            row("1", "Weathered"), row("1", "Weathered (edit)")]  # Another version is no copy.
     assert check.repeated_titles(rows) == ["Wolf: 2 copies of Domo 23"]
 
 
