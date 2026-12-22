@@ -10,7 +10,7 @@ from pathlib import Path
 from beets.library import Library
 
 from . import albums as album_commands
-from . import auto, backup, dedupe, diff, hires, importer, missing, playlist, soulseek, ui
+from . import auto, backup, dedupe, diff, discography, hires, importer, missing, playlist, soulseek, ui
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -167,6 +167,16 @@ def build_parser() -> argparse.ArgumentParser:
                          help='Only this song, as "ARTIST / ALBUM / TITLE" (repeatable); another copy if it was downloaded before')
 
     command = commands.add_parser(
+        "discography", help="List the albums of an artist, or download them from Soulseek",
+        description="List the albums, EPs and singles that MusicBrainz knows of ARTIST, and which of them you have. "
+                    "With --download, ask slskd for them, each one whole and lossless from one person (see `download`).",
+    )
+    command.add_argument("artist", metavar="ARTIST", help="A name or a MusicBrainz artist ID")
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--download", action="append", default=[], metavar="ID",
+                         help='The ID of an album in the list (repeatable), or "albums": all studio albums you do not have')
+
+    command = commands.add_parser(
         "dedupe", help="Remove the albums whose tracks are all in a larger album",
         description="Of two albums of an artist where one holds every track of the other, for "
                     "example a standard edition next to its deluxe edition, remove one. Refuses "
@@ -315,14 +325,14 @@ def run() -> int:
     except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
         parser.error(f"Cannot read {CONFIG_PATH}: {exc}")
 
-    def library_arg(value: Path | None) -> Path:
+    def library_arg(value: Path | None, new: bool = False) -> Path:
         """A LIBRARY argument, or the configured library when it was left out."""
         if value is None:
             if default_library is None:
                 parser.error(f"{args.command} needs a LIBRARY, or set `library` in {CONFIG_PATH}.")
             value = default_library
         library = Path(value).expanduser().resolve()
-        if not library.is_dir():
+        if not new and not library.is_dir():
             parser.error(f"Library directory does not exist: {library}")
         return library
 
@@ -401,6 +411,13 @@ def run() -> int:
             if args.command == "rematch":
                 return album_commands.rematch(library, library_db, data_dir, args.album, args.release, args.lyrics_jobs)
             return album_commands.manage_replaced(library, library_db, data_dir, args.restore, args.delete, args.yes)
+        except ValueError as exc:
+            parser.error(str(exc))
+
+    if args.command == "discography":
+        library = library_arg(args.library, new=True)  # A new library can start with this.
+        try:
+            return discography.run(args.artist, args.download, library, organizer_library_db(library), user_sources())
         except ValueError as exc:
             parser.error(str(exc))
 

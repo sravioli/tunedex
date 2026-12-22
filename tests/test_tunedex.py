@@ -1110,3 +1110,111 @@ def test_soulseek_download(tmp_path, monkeypatch, capsys):
         server.server_close()
     with pytest.raises(ValueError, match="does not answer"):
         soulseek.run(songs)
+
+
+def test_discography_choose():
+    from tunedex.discography import Edition, Track, choose, progress
+    from tunedex.soulseek import Copy
+    titles = ["Hearts/Wires", "Wires", "Gore", "Rubicon"]
+
+    def edition(names, album="Gore", disc=lambda i: 1):
+        return Edition(album, "Deftones", "2016", "CD", 1, tuple(Track(disc(i), i, t, 200.0 + i) for i, t in enumerate(names, 1)))
+
+    def share(user, folder, names, bits=16, rate=44100, gap=0, **more):
+        return [Copy(user, rf"m\Deftones\{folder}\{i:02d} - {t.replace('/', '_')}.flac", 1, bits, rate, 200 + i + gap,
+                     more.get("ready", True), 1) for i, t in enumerate(names, 1)]
+    normal, bonus = edition(titles), edition([*titles, "Bonus"])
+    copies = [*share("cd", "Gore", titles), *share("hires", "Gore 24", titles, 24, 96000), *share("vinyl", "Gore Vinyl", titles, 24, 192000),
+              *share("part", "Gore", titles[:3], 24, 192000), *share("scrap", "Gore", titles[:2], 24, 192000),
+              *share("other", "Gore", titles, gap=30), *share("tried", "Gore", titles, 24, 192000)]
+    good = choose((normal,), copies, {("tried", r"m\Deftones\Gore\03 - Gore.flac")})
+    assert [next(iter(f.files.values())).user for f in good] == ["hires", "cd", "vinyl", "part"]
+    # "Wires" also ends "Hearts/Wires": each file is used once, for its own song.
+    assert all(copy.filename.endswith(f"{track.title.replace('/', '_')}.flac") for track, copy in good[0].files.items())
+    assert [track.title for track in good[-1].lacks()] == ["Rubicon"]
+    # Another edition, when nobody has the usual one.
+    assert choose((bonus, normal), share("cd", "Gore", titles), set())[0].edition == normal
+    # CD1 and CD2 are one album, also with the same file names.
+    two = edition(["One", "Two"], disc=lambda i: i)
+    files = [Copy("a", rf"m\Deftones\Gore\CD{i}\01 {t}.flac", 1, 16, 44100, 200 + i, True, 1) for i, t in ((1, "One"), (2, "Two"))]
+    assert not choose((two,), files, set())[0].lacks()
+    live = share("a", "Gore (Live)", [f"{t} (Live)" for t in titles])
+    assert not choose((normal,), live, set()) and choose((normal,), live, set(), live=True)
+
+    attempts = [{"batches": ["old"], "songs": {}}, {"batches": ["b"], "songs": {"x": [1, 1, "X", 1.0], "y": [1, 2, "Y", 2.0]}}]
+
+    def transfer(name, state, batch="b"):
+        return {"filename": name, "state": state, "batchId": batch, "percentComplete": 50}
+    ok, bad = "Completed, Succeeded", "Completed, Errored"
+    assert progress(attempts, [transfer("x", ok, None)]) is None  # The same song for another album.
+    assert progress(attempts, [transfer("x", ok), transfer("y", "InProgress")]) == {"state": "active", "percent": 75, "left": []}
+    assert progress(attempts, [transfer("x", ok), transfer("y", bad)])["left"] == [[1, 2, "Y", 2.0]]
+    assert progress(attempts, [transfer("x", ok)])["state"] == "partial"  # slskd did not take the other one.
+    assert progress(attempts, [transfer("x", ok), transfer("y", ok)])["state"] == "done"
+    assert progress(attempts, [transfer("x", bad), transfer("y", bad)])["state"] == "failed"
+
+
+def test_discography_editions(monkeypatch):
+    from tunedex import discography
+    monkeypatch.setattr(discography, "user_setting", lambda name: "")
+
+    def release(country, formats, titles):
+        titles = iter(titles)
+        return {"title": "Gore", "date": "2016-04-08", "country": country, "artist_credit": [{"name": "Deftones"}], "media": [
+            {"format": form, "tracks": [{"position": i + 1, "title": next(titles), "length": 1000, "recording": {"video": False}}
+                                        for i in range(n)]} for form, n in formats]}
+    releases = [release("XE", [('12" Vinyl', 1), ('12" Vinyl', 1)], "AB"), release("US", [("CD", 2)], "AB"),
+                release("JP", [("CD", 3), ("DVD-Video", 1)], "ABCV")]
+    # Fewer at a time than asked for.
+    monkeypatch.setattr(discography, "_get", lambda path, offset, **k: {"release_count": 3, "releases": releases[offset:offset + 2]})
+    group = "7527f6c2-d762-4b88-b5e2-9244f1e34c46"
+    discography.editions.cache_clear()
+    usual, japan = discography.editions(group)
+    assert usual.releases == 2 and [t.disc for t in usual.tracks] == [1, 1] and len(japan.tracks) == 3
+    monkeypatch.setattr(discography, "user_setting", lambda name: "deluxe")
+    discography.editions.cache_clear()
+    assert len(discography.editions(group)[0].tracks) == 3
+    discography.editions.cache_clear()
+    with pytest.raises(ValueError, match="not a MusicBrainz ID"):
+        discography.editions("--config=x")
+
+
+def test_discography_download(tmp_path, monkeypatch, capsys):
+    from tunedex import discography, soulseek
+    from tunedex.discography import Edition, Track
+    album = Edition("Deftones", "Deftones", "2003", "CD", 1, tuple(Track(d, 1, t, 200.0) for d, t in ((1, "Hexagram"), (2, "Minerva"))))
+    monkeypatch.setattr(discography, "editions", lambda group: (album,))
+    asked, searches, transfers, songs = [], [], [], []
+
+    class Fake:
+        def search(self, text):
+            searches.append(text)
+            return [soulseek.Copy(user, rf"m\Deftones\Deftones\CD{t.disc}\01 {t.title}.flac", 1, 16, 44100, 200, True, speed)
+                    for user, speed in (("offline", 9), ("gives", 5), ("next", 1)) for t in album.tracks]
+
+        def transfers(self):
+            return transfers
+
+        def download(self, copies, folder, batch):
+            if copies[0].user == "offline":
+                raise soulseek.SlskdError("User offline", 404)
+            asked.append((copies[0].user, folder, batch, [c.filename for c in copies]))
+    monkeypatch.setattr(soulseek, "connect", Fake)
+    monkeypatch.setattr(soulseek, "run", lambda wanted, slskd: songs.extend(wanted))
+    group, library_db = {"id": "g", "title": "Deftones", "kind": "Albums"}, tmp_path / "new" / "x.db"
+
+    def again(*states):
+        transfers[:] = [{"username": user, "filename": name, "batchId": batch, "state": state}
+                        for (user, _, batch, (name,)), state in zip(asked, states, strict=True)]
+        discography.download([group], library_db)
+    again()
+    assert searches == ["Deftones 2003"]
+    assert [(user, folder) for user, folder, *_ in asked] == [("gives", "Deftones Deftones 2003/CD1"), ("gives", "Deftones Deftones 2003/CD2")]
+    again("InProgress", "Queued, Remotely")
+    again("Completed, Succeeded", "Completed, Succeeded")
+    assert len(asked) == 2 and not songs
+    again("Completed, Succeeded", "Completed, Errored")
+    assert len(asked) == 2 and [song.title for song in songs] == ["Minerva"]
+    again("Completed, Errored", "Completed, Errored")
+    assert asked[-1][:2] == ("next", "Deftones Deftones 2003 copy 2/CD2")
+    assert "Not found" not in capsys.readouterr().out

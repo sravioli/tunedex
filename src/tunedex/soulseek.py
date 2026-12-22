@@ -27,7 +27,9 @@ DEFAULT_URL = "http://127.0.0.1:5030"
 LOSSLESS = {".flac", ".wv", ".ape", ".wav", ".aif", ".aiff"}
 SEARCH_INTERVAL = 8.0  # Seconds: the Soulseek server bans for a while who searches too often.
 SEARCH_LIMIT = 90.0  # Seconds until a search that does not end is given up.
+LIVE_MARK = re.compile(r"\s*[(\[]live\b.*", re.IGNORECASE)
 SHORT_QUEUE = 10
+HOPELESS = (0, 401, 403, 409)  # No answer, no access or not connected: nothing else will work either.
 
 
 class SlskdError(ValueError):
@@ -99,11 +101,13 @@ class Slskd:
                  for directory in user["directories"] for file in directory["files"]]
         return sorted(found, key=lambda file: file.get("requestedAt") or "")
 
-    def download(self, copy: Copy, folder: str) -> None:
+    def download(self, copies: list[Copy], folder: str, batch: str | None = None) -> None:
+        """Queue files of one person. Raises if slskd took none of them."""
         answer = self.call("POST", "transfers/downloads/batches", {
-            "username": copy.user, "files": [{"filename": copy.filename, "size": copy.size}],
+            "id": batch, "username": copies[0].user, "files": [{"filename": copy.filename, "size": copy.size} for copy in copies],
             "options": {"destination": folder}})
-        if failures := answer.get("failures"):  # Also with a status that means success.
+        failures = answer.get("failures") or []  # Also with a status that means success.
+        if len(failures) == len(copies):
             raise SlskdError(failures[0].get("message") or "the download was refused")
 
 
@@ -121,16 +125,19 @@ def copies(responses: list[dict]) -> list[Copy]:
             for answer in responses for file in answer.get("files") or []]
 
 
-def names(song: Wanted, filename: str) -> bool:
-    """Whether a file of this name is that version of `song`: "Artist - Album - 09 - Title (2011 Remaster).flac"."""
+def names(song: Wanted, filename: str, live: bool = False) -> bool:
+    """Whether a file of this name is that version of `song`: "Artist - Album - 09 - Title (2011 Remaster).flac".
+    `live`: for a live album, whose files say so or not."""
     path = PureWindowsPath(filename.replace("/", "\\"))
     title, folder = path.stem, path.parent.name
-    wanted = title_key(song.title)
+    plain = (lambda value: title_key(LIVE_MARK.sub("", value))) if live else title_key
+    wanted = plain(song.title)
     around = norm_match(str(path.parent) + title)
-    return (path.suffix.lower() in LOSSLESS and bool(wanted) and title_key(title).endswith(wanted)
+    return (path.suffix.lower() in LOSSLESS and bool(wanted) and plain(title).endswith(wanted)
             and any(name and norm_match(name) in around for name in (*song.artists, song.album))
             and version_kind(title) == version_kind(song.title)
-            and (is_live(title) or bool(LIVE_WORD.search(folder))) == (is_live(song.title) or bool(LIVE_WORD.search(song.album))))
+            and (live or (is_live(title) or bool(LIVE_WORD.search(folder)))
+                 == (is_live(song.title) or bool(LIVE_WORD.search(song.album)))))
 
 
 def is_vinyl(filename: str) -> bool:
@@ -173,9 +180,9 @@ def printable(text: str) -> str:
     return "".join(char if char.isprintable() else "?" for char in text)
 
 
-def run(songs: list[Wanted], again: bool = False) -> int:
+def run(songs: list[Wanted], again: bool = False, slskd: Slskd | None = None) -> int:
     """Ask for the best copy of each song. `again`: also for songs that slskd has downloaded before."""
-    slskd = connect()
+    slskd = slskd or connect()
     transfers = slskd.transfers()
     asked = missed = 0
     for i, song in enumerate(songs, 1):
@@ -190,7 +197,7 @@ def run(songs: list[Wanted], again: bool = False) -> int:
             for copy in good[:5]:
                 name = printable(re.split(r"[\\/]", copy.filename)[-1])
                 try:
-                    slskd.download(copy, folder_for(song, copy))
+                    slskd.download([copy], folder_for(song, copy))
                 except SlskdError as exc:
                     print(f"    {name} from {printable(copy.user)}: {printable(str(exc))}")
                     continue
@@ -202,7 +209,7 @@ def run(songs: list[Wanted], again: bool = False) -> int:
                 if not good:
                     print(f"    no sure lossless copy among {len(found)} file(s)")
         except SlskdError as exc:
-            if exc.status in (0, 401, 403, 409):  # No answer, no access or not connected: no song will work.
+            if exc.status in HOPELESS:
                 raise
             print(f"    {exc}", file=sys.stderr)
             missed += 1
