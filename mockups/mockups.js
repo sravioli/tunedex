@@ -38,6 +38,22 @@ const inbox = (open = true) => head('Inbox', 'New music on its way into your lib
     <div class="sub"><b>Generic Animal</b></div>${item('', 'Il canto dell’asino', 'New album · 11 songs', btn('Choose a match') + btn('Import', 'primary'))}</section>`
   + section('On the way', 'You can close this page, downloads go on', [item('holes', 'Black Holes and Revelations by Muse', 'Downloading · 7 of 11 songs', '<div class="progress"><span style="width:64%"></span></div>')]);
 
+// Automatic import: the switch is in Settings; these show what it does.
+const INBOX = [['Now', 3], ['Replaced files', 3], ['Automatic imports', 4]];
+const automatic = () => head('Inbox', 'New music on its way into your library', tabs(INBOX))
+  + `<div class="bar">${finder('Search the Inbox')}<div class="actions">${btn('Look for new folders', 'ghost')}${btn('Import options')}</div></div>`
+  + `<p class="muted">Automatic import is on. Last look 3 minutes ago. <a class="inline" href="#">Change in Settings</a></p>`
+  + section('Needs your choice', 'No match was sure enough', [item('deftones', 'Deftones by Deftones', '10 of 11 songs · tried by itself at 14:05, again tomorrow', btn('Skip') + btn('Choose a match', 'primary'))])
+  + section('Ready to import', 'These import by themselves', [
+    item('ohms', 'Ohms by Deftones', 'New album · 10 songs · in about 18 minutes, if nothing new arrives', btn('Choose a match') + btn('Import now')),
+    item('eyes', 'Diamond Eyes by Deftones', 'New album · 14 songs · at the next look', btn('Choose a match') + btn('Import now'))], btn('Import both now'));
+const history = () => head('Inbox', 'New music on its way into your library', tabs(INBOX, 2))
+  + section('Automatic imports', 'Newest first. Looks that found nothing new are not listed.', [
+    item(null, 'Today, 14:05', '1 album added: White Pony by Deftones · 1 needs your choice', btn('Show log', 'ghost') + btn('Choose a match')),
+    item(null, 'Today, 09:40', 'Finished with problems. 1 album added: The Resistance by Muse', btn('Show log'), 'warn'),
+    item(null, 'Yesterday, 22:15', '2 albums added: Drones and Absolution by Muse', btn('Show log', 'ghost')),
+    item(null, '19 December 2026, 18:30', 'Nothing added · 1 needed your choice', btn('Show log', 'ghost'))]);
+
 const duplicates = () => back('Tools') + head('Duplicate albums', 'All songs of these albums are also in a larger album', btn('Remove 2 albums', 'primary'))
   + `<div class="section">${[['absolution', 'Absolution by Muse', '2003 · 14 songs · all are also in Absolution (XX Anniversary), 28 songs', true], ['eyes', 'Diamond Eyes by Deftones', '2010 · 11 songs · all are also in Diamond Eyes (Deluxe), 14 songs', true], ['showbiz', 'Showbiz by Muse', '1999 · 12 songs · this copy sounds better than the larger album', false]]
     .map(([c, t, s, on]) => `<div class="pick"><input class="input" type="checkbox" aria-label="Remove ${t}" ${on ? 'checked' : ''}>${item(c, t, s, btn('Compare songs'))}</div>`).join('')}</div>
@@ -135,12 +151,14 @@ const SCREENS = {
   emptyinbox: ['Empty Inbox', 'inbox', 'Approved for computers; here for phones and the light theme.', () => head('Inbox', 'New music on its way into your library', tabs([['Now', 0], ['Replaced files', 1]])) + empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', btn('Look for new folders') + btn('Find an artist'))],
   fine: ['Nothing needs attention', 'library', 'Approved for computers; here for phones and the light theme.', () => head('Library', '14 albums') + tabs([LIBRARY[0], ['Needs attention', 0], LIBRARY[2], LIBRARY[3]], 1) + empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', btn('Check the library again'))],
   states: ['Small states', 'library', 'Finished tasks, short messages, loading, errors, no results, and no slskd key.', states],
+  automatic: ['Inbox with automatic import', 'inbox', 'When the switch in Settings is on, the Inbox says so, and each folder says when it is imported. You can still import it now.', automatic],
+  history: ['What the automatic import did', 'inbox', 'One line per import, with its log. The tab is there once an automatic import has run.', history],
 };
 
 const query = new URLSearchParams(location.search), one = SCREENS[query.get('s')], theme = query.get('theme') || 'dark';
 document.documentElement.classList.toggle('dark', theme === 'dark');
 if (one) {
-  const id = query.get('s'), nav = [['library', 'Library', id === 'emptylibrary' ? '' : 14], ['inbox', 'Inbox', {emptylibrary: 2, emptyinbox: ''}[id] ?? 8], ['discover', 'Discover', ''], ['settings', 'Settings', '']];
+  const id = query.get('s'), nav = [['library', 'Library', id === 'emptylibrary' ? '' : 14], ['inbox', 'Inbox', {emptylibrary: 2, emptyinbox: '', automatic: 3, history: 3}[id] ?? 8], ['discover', 'Discover', ''], ['settings', 'Settings', '']];
   document.getElementById('root').innerHTML = `<div id="side"><p class="brand">tunedex</p><nav id="nav" aria-label="Sections">${nav.map(([page, name, n]) => `<a href="#" ${page === one[1] ? 'aria-current="page"' : ''}>${icon(page)}<span>${name}</span><small>${n}</small></a>`).join('')}</nav></div><main>${one[3]()}</main>`;
   document.title = `${one[0]}, tunedex mockup`;
   document.querySelector('dialog')?.showModal();
