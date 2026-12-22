@@ -16,9 +16,11 @@ h2{font-size:18px;margin:32px 0 12px}
 .soft{color:var(--soft)}.hot{color:var(--hot)}
 small,.small{font-size:14px}
 nav{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);margin-top:14px}
-nav div{max-width:1240px;margin:auto;padding:0 max(16px,3vw);display:flex;gap:22px;overflow-x:auto;scrollbar-width:none}
-nav button{all:unset;cursor:pointer;white-space:nowrap;padding:11px 0 9px;border-bottom:3px solid transparent;color:var(--soft)}
-nav button[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+.tabs{max-width:1240px;margin:auto;padding:0 max(16px,3vw);display:flex;gap:16px;align-items:center}
+[role=tablist]{flex:1;display:flex;gap:22px;overflow-x:auto;scrollbar-width:none}
+#refresh{flex:none;justify-content:center;min-width:108px}
+[role=tab]{all:unset;cursor:pointer;white-space:nowrap;padding:11px 0 9px;border-bottom:3px solid transparent;color:var(--soft)}
+[role=tab][aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
 main{flex:1 0 auto;padding-block:24px 40px}
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:20px}
@@ -57,8 +59,8 @@ main a{color:inherit}#stop{margin-top:8px}
 @media(max-width:640px){.match{grid-template-columns:60px 1fr}.row .match img{width:60px;height:60px}.side{grid-column:1/-1;justify-items:start}}
 [hidden]{display:none!important}
 </style>
-<header><h1>tunedex</h1><span id="where" class="soft small"></span></header>
-<nav><div role="tablist" id="tabs"></div></nav>
+<header><h1>tunedex</h1><span id="where" class="soft small"></span><span id="updated" class="soft small" role="status"></span></header>
+<nav><div class="tabs"><div role="tablist" id="tabs"></div><button class="act" id="refresh">Refresh</button></div></nav>
 <main id="view" aria-live="polite"><p class="soft">Reading the library…</p></main>
 <details id="job" hidden><summary id="jobtitle"></summary><button class="act" id="stop" hidden>Stop</button><pre id="joblog"></pre></details>
 <script>
@@ -130,7 +132,7 @@ const views = {
   artists: {name: 'Artists', count: () => '', html() {
     const d = disco || {}, key = state.settings.values.slskd_key;
     const chooser = `<form id="artist" class="bar" style="margin:0;flex-wrap:nowrap"><input id="artist-name" type="search" placeholder="Artist" aria-label="Artist"> <button class="act main" style="flex:none" ${d.loading ? 'disabled' : ''}>Show albums</button></form>`;
-    let html = `<div class="bar">${d.picture ? `<img class="face" alt="" src="${e(d.picture)}">` : ''}<p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>${d.time ? `<br><span class="small soft">List of ${new Date(d.time * 1000).toLocaleDateString()}</span> <button class="act small" data-fresh>Refresh</button>` : ''}` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
+    let html = `<div class="bar">${d.picture ? `<img class="face" alt="" src="${e(d.picture)}">` : ''}<p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>${d.time ? `<br><span class="small soft">List of ${new Date(d.time * 1000).toLocaleDateString()}</span> <button class="act small" data-fresh>Check MusicBrainz again</button>` : ''}` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
     if (d.loading) return html + '<p class="soft">Asking MusicBrainz…</p>';
     if (d.error) return html + `<p class="hot">${e(d.error)}</p>`;
     const others = (d.artists || []).filter(a => a.id !== d.artist?.id).map(a => `<div class="row"><div><b>${e(a.name)}</b> <span class="soft">${e(a.details.join(', '))}</span></div><button class="act" data-artist="${e(a.id)}">Show albums</button></div>`).join('');
@@ -346,8 +348,24 @@ async function call(path, body) {
   return answer;
 }
 async function load() {
-  try { state = await call('/api/state'); drawJob(state.job); draw(); loadDownloads(); if (busy) setTimeout(poll, 1000); }
-  catch (error) { fail(`Cannot read the library: ${error.message}`); }
+  const polling = busy; // Then the next poll is already on its way.
+  try { state = await call('/api/state'); drawJob(state.job); draw(); loadDownloads(); if (busy && !polling) setTimeout(poll, 1000); return true; }
+  catch (error) { fail(`Cannot read the library: ${error.message}`); return false; }
+}
+async function refresh() {
+  const b = $('refresh'), shown = disco;
+  if (b.ariaBusy === 'true') return;
+  b.ariaBusy = 'true'; b.textContent = 'Reading…';
+  let ok = await load();
+  // Only the marks change: what is ticked stays ticked.
+  if (ok && tab === 'artists' && shown?.groups) try {
+    const {groups, time} = await call('/api/discography', {artist: shown.artist, fresh: false});
+    Object.assign(shown, {groups, time});
+    if (disco === shown && tab === 'artists') draw();
+  } catch (error) { ok = false; fail(error.message); }
+  b.ariaBusy = 'false'; b.textContent = ok ? 'Updated' : 'Failed';
+  $('updated').textContent = ok ? `Updated at ${new Date().toLocaleTimeString()}` : 'Could not update';
+  setTimeout(() => { if (b.ariaBusy !== 'true') b.textContent = 'Refresh'; }, 1500);
 }
 async function poll() {
   try {
@@ -397,6 +415,7 @@ document.addEventListener('click', event => {
   else if ('asis' in b.dataset) startImport(picker.folders, {'as-is': true});
   else if (b.dataset.nohires) act('/api/no-hires', {name: b.dataset.nohires, recorded: b.dataset.value === 'true'});
   else if ('dedupe' in b.dataset) { if (confirm('Remove the duplicate albums that “Look” lists? The files go to the Replaced tab.')) act('/api/run', {tool: 'dedupe', ...options('dedupe'), yes: true}); }
+  else if (b.id === 'refresh') refresh();
   else if (b.id === 'stop') { b.disabled = true; act('/api/stop', {}); }
   else if ('analyze' in b.dataset) { b.disabled = true; act('/api/analyze', {}); }
   else if (b.dataset.ok) act('/api/ok', {path: b.dataset.ok, ok: b.dataset.value === 'true'});
