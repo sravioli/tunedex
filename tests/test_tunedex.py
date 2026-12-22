@@ -987,6 +987,8 @@ def test_search_words():
 
 
 def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
+    import json
+
     from beets.library import Library
 
     from tunedex import ui
@@ -995,6 +997,9 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
     root = tmp_path / "lib"
     site = ui.Site(root, [], None)
     Library(str(site.library_db), directory=str(root)).add_album([library_item(root, "Muse/Drones/a", album="Drones")])
+    [shown] = site.state()["albums"]
+    assert [song["number"] for song in shown["songs"]] == [item.track for item in Library(str(site.library_db)).items()]
+    assert json.dumps(shown) and shown["genres"] == [] and shown["edition"] == []
     ran = []
     monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
     folder = str(root / "Muse/Drones")
