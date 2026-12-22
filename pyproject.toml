@@ -7,6 +7,7 @@ requires-python = ">=3.11.5"
 dependencies = [
     "beets[lyrics,chroma,lastgenre,reflink]==2.15.0",
     "mutagen",
+    "numpy",
     "pillow",
     "requests",
 ]

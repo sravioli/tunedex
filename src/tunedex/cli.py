@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import dedupe, diff, hires, importer, missing, playlist
+from . import dedupe, diff, hires, importer, missing, playlist, ui
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -90,6 +90,11 @@ def run() -> int:
         "--auto", action="store_true",
         help="Unattended: apply strong MusicBrainz matches without asking and skip "
              "uncertain albums (choose their matches later with `tunedex retry`)",
+    )
+
+    command.add_argument(
+        "--only", type=Path, action="append", metavar="FOLDER",
+        help="Import only this album folder of SOURCE (repeat it for more folders)",
     )
 
     command = commands.add_parser(
@@ -199,6 +204,18 @@ def run() -> int:
     command.add_argument("first", type=Path, metavar="LIBRARY")
     command.add_argument("second", type=Path, nargs="?", metavar="OTHER")
 
+    command = commands.add_parser(
+        "ui", help="Follow and run the building of a library in the browser",
+        description="Open a local web page with the albums of LIBRARY, what they miss, the folders "
+                    "of a source to import, the tracks of suspect quality and the albums of an old "
+                    f"library left to rebuild. --source and --old default to `source` and `old` in {CONFIG_PATH}.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--source", type=Path, metavar="DIR", help="Folder of album folders to import from")
+    command.add_argument("--old", type=Path, metavar="DIR", help="Library that LIBRARY replaces, to see what is left")
+    command.add_argument("--port", type=int, default=8765, help="Port of the page (default: %(default)s; 0: any free one)")
+    command.add_argument("--no-browser", action="store_true", help="Do not open the browser")
+
     args = parser.parse_args()
     if getattr(args, "lyrics_jobs", 1) < 1:
         parser.error("--lyrics-jobs must be at least 1.")
@@ -229,6 +246,23 @@ def run() -> int:
         a, b = (None, args.first) if args.second is None else (args.first, args.second)
         a, b = library_arg(a), library_arg(b)
         return diff.run(a, b)
+
+    if args.command == "ui":
+        library = args.library or default_library
+        if library is None:
+            parser.error(f"ui needs a LIBRARY, or set `library` in {CONFIG_PATH}.")
+        library = library.expanduser().resolve()  # It may not exist yet: the first import creates it.
+        folders = {}
+        for name in ("source", "old"):
+            folder = getattr(args, name) or (Path(value) if (value := user_setting(name)) else None)
+            folders[name] = folder and folder.expanduser().resolve()
+            if folder and not folders[name].is_dir():
+                parser.error(f"--{name}: no such directory: {folders[name]}")
+        if folders["source"] and paths_overlap(folders["source"], library):
+            parser.error("The source and the library must be separate, non-overlapping directories.")
+        if folders["old"] == library:
+            folders["old"] = None
+        return ui.run(library, folders["source"], folders["old"], args.port, not args.no_browser)
 
     if args.command == "hi-res":
         library = library_arg(args.library)
@@ -316,5 +350,10 @@ def run() -> int:
                 file=sys.stderr,
             )
             return 1
+        if args.only:
+            only = {folder.expanduser().resolve() for folder in args.only}
+            if unknown := only - set(albums):
+                parser.error(f"--only: not an album folder of {source}: {', '.join(map(str, sorted(unknown)))}")
+            albums = [album for album in albums if album in only]
 
     return importer.run(source, destination, albums, args, data_dir)

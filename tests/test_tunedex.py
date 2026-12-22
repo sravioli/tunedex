@@ -575,3 +575,140 @@ def test_missing_keep_version():
 def test_import_log_summary_of_one_album_folder():
     log = "duplicate-keep /dl/Creed - Weathered\n"
     assert importer.import_log_summary(log, Path("/dl/Creed - Weathered"))[1:] == ["  /dl/Creed - Weathered"]
+
+
+def album(name, numbers, total=0, artist="Deftones", path=None, **fields):
+    from tunedex.strays import Album, Track
+    return Album(artist, name, [Track(1, n, total, f"song {n}") for n in numbers], path and Path(path), **fields)
+
+
+def test_strays_plan():
+    from tunedex.strays import plan
+    def names(folders):
+        return [str(folder.path) for folder in folders]
+    # The stray sorts first, but the larger folder is the album.
+    stray, main = album("Wrist", [2], path="A"), album("Wrist", [1, 3], 3, path="B")
+    other = album("Gore", [1, 2], 2, path="C")
+    result = plan([stray, main, other], [])
+    assert (names(result.normal), names(result.incomplete), names(result.strays)) == (["C"], ["B"], ["A"])
+    # Two whole editions are two albums; so is an album with holes that nothing fills.
+    result = plan([album("Gore (Deluxe)", [1, 2, 3], 3, path="D"), other, main], [])
+    assert (names(result.normal), result.incomplete, result.strays) == (["B", "C", "D"], [], [])
+    # Songs for an album of the library; a whole copy of a whole album is an upgrade, not a stray.
+    library = [album("Wrist", [1, 3], 3, id=1), album("Gore", [1, 2], 2, id=2)]
+    result = plan([stray, other], library)
+    assert (names(result.normal), names(result.strays)) == (["C"], ["A"])
+    # --force replaces an album by an equally large folder, never by a few songs.
+    result = plan([stray, main], library, force=True)
+    assert (names(result.normal), names(result.strays)) == (["B"], ["A"])
+    # Without an artist or album tag nothing is grouped.
+    assert not plan([album("", [2], path="A"), album("", [1, 3], path="B")], []).strays
+
+
+def test_grown_folders_are_imported_again(tmp_path):
+    import pickle
+
+    from tunedex import strays
+    record, statefile = tmp_path / "x.folders.json", tmp_path / "state.pickle"
+    assert strays.grown({"/m/A": ["1", "2"]}, strays.read_contents(record)) == []  # Imported by an older tunedex.
+    strays.write_contents(record, {"/m/A": ["1", "2"]})
+    strays.write_contents(record, {"/m/A": ["1"]})  # A moved file stays known.
+    known = strays.read_contents(record)
+    assert strays.grown({"/m/A": ["2"], "/m/B": ["1"]}, known) == []
+    assert strays.grown({"/m/A": ["2", "3"]}, known) == [Path("/m/A")]
+    history = {(b"/m/A",), (b"/m/B/CD1", b"/m/B/CD2"), (b"/m/C",)}
+    statefile.write_bytes(pickle.dumps({"taghistory": history, "tagprogress": {}}))
+    strays.forget(statefile, [Path("/m/A"), Path("/m/B")])
+    assert pickle.loads(statefile.read_bytes())["taghistory"] == {(b"/m/C",)}
+
+
+def test_fake_quality_is_detected():
+    import numpy as np
+
+    from tunedex.spectrum import judge
+    rate = 96000
+    noise = np.random.default_rng(1).normal(0, 0.1, rate * 4)
+    spectrum = np.fft.rfft(noise)
+    spectrum[np.fft.rfftfreq(len(noise), 1 / rate) > 22000] = 0
+    upsampled = np.fft.irfft(spectrum)
+    def pcm(signal):
+        return (np.stack([signal, signal], axis=1) * 2**31).astype("<i4") & ~0xFF
+    assert judge(pcm(noise), rate, 24) == []
+    assert "upsampled" in judge(pcm(upsampled), rate, 24)[0]
+    assert judge(pcm(noise) & ~0xFFFF, rate, 24) == ["24-bit file with only 16-bit audio in it"]
+    assert judge(np.zeros((rate, 2), dtype="<i4"), rate, 24) == []  # Silence.
+
+
+def test_genuine_copy_replaces_a_fake(tmp_path, monkeypatch):
+    from beets import config as beets_config
+    from beets.importer import tasks
+
+    from beetsplug.quality_upgrade import QualityUpgradePlugin
+    from tunedex.spectrum import Verdicts
+    monkeypatch.setattr(tasks, "resolve_upgrade", tasks.resolve_upgrade)
+    monkeypatch.setattr(Verdicts, "notes", lambda self, path: ["fake"] if "fake" in str(path) else [])
+    beets_config["quality_upgrade"].set({"replaced_dir": str(tmp_path / "r"), "keep_all": False, "verdicts": ""})
+    plugin = QualityUpgradePlugin()
+    high, low = dict(format="FLAC", bitdepth=24, samplerate=96000), dict(format="FLAC", bitdepth=16, samplerate=44100)
+    def upgrades(new, old):
+        return bool(plugin.resolve_upgrade([new], [old], ["artist", "title"])[0])
+    assert upgrades(library_item(tmp_path, "new/a", **low), library_item(tmp_path, "fake/a", **high))
+    assert not upgrades(library_item(tmp_path, "fake2/a", **high), library_item(tmp_path, "old/a", **low))
+    assert not upgrades(library_item(tmp_path, "fake2/a", **high), library_item(tmp_path, "fake/a", **high))
+
+
+def test_verdicts_are_kept(tmp_path, monkeypatch):
+    from types import SimpleNamespace as T
+
+    from tunedex import spectrum
+    calls = []
+    monkeypatch.setattr(spectrum, "MutagenFile", lambda path: T(info=T(sample_rate=96000, bits_per_sample=24, length=9.0)))
+    monkeypatch.setattr(spectrum, "analyze", lambda path, info: calls.append(path) or ["fake"])
+    record, track = tmp_path / "v.audio.json", Path("/m/a.flac")
+    verdicts = spectrum.Verdicts(record)
+    assert verdicts.notes(track) == verdicts.notes(track) == ["fake"]
+    verdicts.set_ok(track, True)
+    verdicts.save()
+    assert spectrum.Verdicts(record).notes(track) == [] and len(calls) == 1
+
+
+def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
+    import http.client
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    (tmp_path / "src/Album").mkdir(parents=True)
+    (tmp_path / "src/Album/1.flac").touch()
+    site = ui.Site(tmp_path / "lib", tmp_path / "src", None)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), None)
+    port = server.server_address[1]
+    server.RequestHandlerClass = ui.handler(site, port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def call(method, path, body=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request(method, path, body and json.dumps(body), headers)
+        response = connection.getresponse()
+        return response.status, response.read()
+    own = {"X-Tunedex": "1"}
+    started = []
+    monkeypatch.setattr(site.job, "start", lambda title, work: started.append(title))
+    try:
+        status, body = call("GET", "/api/state")  # A library that does not exist yet.
+        state = json.loads(body)
+        assert status == 200 and state["albums"] == [] and state["left"] is None
+        assert [row["name"] for row in state["waiting"]] == ["Album"]
+        assert call("GET", "/api/state", Host="evil.example")[0] == 403  # DNS rebinding.
+        assert call("POST", "/api/analyze", {"a": 1})[0] == 403  # A form on another website.
+        assert call("POST", "/api/import", {"folders": ["/etc"]}, **own)[0] == 400
+        assert call("POST", "/api/ok", {"path": "/etc/passwd", "ok": True}, **own)[0] == 400
+        assert call("GET", "/spectrum?path=/etc/passwd")[0] == 404
+        assert started == []
+        assert call("POST", "/api/import", {"folders": [str(tmp_path / "src/Album")]}, **own)[0] == 200
+        assert started == ["Import"]
+    finally:
+        server.shutdown()
+        server.server_close()
