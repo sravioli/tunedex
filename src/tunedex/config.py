@@ -295,7 +295,8 @@ def user_sources() -> list[Path]:
     return [Path(folder) for folder in folders if folder]
 
 
-SETTINGS = ("library", "source", "old", "genius_token", "keep", "prefer")
+SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
+SETTINGS = ("library", "source", "old", "keep", "prefer", "slskd_url", *SECRETS)
 
 
 def value_end(lines: list[str], start: int, end: int) -> int:
@@ -337,8 +338,8 @@ def save_user_settings(values: dict[str, str | list[str]]) -> None:
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     target = CONFIG_PATH.resolve()  # It may be a link into a dotfiles folder.
     temporary = target.with_name(target.name + ".tmp")
-    temporary.touch(mode=0o600)  # It may hold the Genius token.
-    if target.exists() and "genius_token" not in expected:
+    temporary.touch(mode=0o600)  # It may hold secrets.
+    if target.exists() and not any(name in expected for name in SECRETS):
         temporary.chmod(target.stat().st_mode & 0o777)
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(target)

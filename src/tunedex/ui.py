@@ -20,11 +20,12 @@ from beets.library import Library
 from mutagen import File as MutagenFile
 from PIL import Image
 
-from . import auto, dedupe, strays
+from . import auto, dedupe, soulseek, strays
 from .backup import output_dir
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
+    SECRETS,
     SETTINGS,
     make_config,
     organizer_library_db,
@@ -35,11 +36,11 @@ from .config import (
 )
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
-from .playlist import read_exportify, search_words, title_key
+from .playlist import search_words
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import albums_of, check_paths, still_downloading
 from .spectrum import Verdicts
-from .text import VERSIONS, norm_match
+from .text import VERSIONS
 
 PAGE = Path(__file__).with_name("ui.html")
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
@@ -58,6 +59,7 @@ TOOLS = {
     "rematch": ((), {}),
     "replaced": ((), {}),
     "backup": ((), {}),
+    "download": ((), {}),
 }
 
 
@@ -202,10 +204,18 @@ class Site:
         library = self.open_library() if path.exists() else None
         if library is None:
             return []
-        have = {(norm_match(item.album), title_key(item.title)) for item in library.items()}
-        return [{"artist": (artist := next(iter(song.artists), "")), "album": song.album, "title": song.title,
-                 "search": search_words(artist, song.title)}
-                for song in read_exportify(path) if (norm_match(song.album), title_key(song.title)) not in have]
+        return [{"id": soulseek.song_id(song), "artist": (artist := next(iter(song.artists), "")), "album": song.album,
+                 "title": song.title, "search": search_words(artist, song.title)}
+                for song in soulseek.songs_of(path, library.items())]
+
+    def downloads(self) -> dict[str, dict]:
+        """How far slskd is with the missing songs. Not part of state(): slskd may be slow or off."""
+        path, library = self.outputs / "missing.csv", self.open_library()
+        if library is None or not path.exists() or not user_setting("slskd_key"):
+            return {}
+        transfers = soulseek.connect().transfers(timeout=5)
+        return {soulseek.song_id(song): state for song in soulseek.songs_of(path, library.items())
+                if (state := soulseek.progress(song, transfers))}
 
     def library_folder(self, folder: str) -> str:
         library = self.open_library()
@@ -336,6 +346,11 @@ class Site:
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
             return self.run_commands(tool, [tool, library, *([f"--restore={self.outputs / name}"] if name else [])])
+        if tool == "download":
+            only = [str(song) for song in body.get("songs") or []]
+            if not set(only) <= {song["id"] for song in self.wanted()}:
+                raise ValueError("not a missing song")
+            return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library, *(f"--only={song}" for song in only)])
         if tool == "diff":
             other = Path(str(body.get("other") or "")).expanduser()
             if not other.is_absolute() or not other.is_dir():
@@ -377,7 +392,7 @@ class Site:
     def settings(self) -> dict:
         values = {name: user_setting(name) for name in SETTINGS if name != "source"}
         values["source"] = "\n".join(map(str, user_sources()))  # One per line on the page.
-        values["genius_token"] = bool(values["genius_token"])  # The page never gets the token itself.
+        values |= {name: bool(values[name]) for name in SECRETS}  # The page never gets the secrets themselves.
         return {"path": str(CONFIG_PATH), "values": values, "auto": auto.is_on()}
 
     def save_settings(self, values: dict) -> None:
@@ -516,6 +531,11 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(site.state())
                 if url.path == "/file" and query.get("name") in site.files():
                     return self.answer(200, (site.outputs / query["name"]).read_bytes(), "application/octet-stream")
+                if url.path == "/api/downloads":
+                    try:
+                        return self.json(site.downloads())
+                    except soulseek.SlskdError as exc:
+                        return self.json({"error": str(exc)}, 502)
                 if url.path == "/api/job":
                     return self.json(site.job.state())
                 image = None

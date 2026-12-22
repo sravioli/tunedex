@@ -1,0 +1,221 @@
+"""`tunedex download`: get missing songs from Soulseek, through the API of a running slskd.
+
+slskd puts the files where it puts all its downloads; whatever checks them there comes before
+tunedex, which imports them from its source folders like any other song.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path, PureWindowsPath
+from typing import NamedTuple
+
+from beetsplug.quality_upgrade import VINYL
+
+from .config import user_setting
+from .playlist import Wanted, read_exportify, search_words, title_key
+from .strays import LENGTH_GAP
+from .text import LIVE_WORD, is_live, norm_match, version_kind
+
+DEFAULT_URL = "http://127.0.0.1:5030"
+LOSSLESS = {".flac", ".wv", ".ape", ".wav", ".aif", ".aiff"}
+SEARCH_INTERVAL = 8.0  # Seconds: the Soulseek server bans for a while who searches too often.
+SEARCH_LIMIT = 90.0  # Seconds until a search that does not end is given up.
+SHORT_QUEUE = 10
+
+
+class SlskdError(ValueError):
+    """What slskd refused, in words for the user."""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Copy(NamedTuple):
+    """A file that someone shares."""
+    user: str
+    filename: str  # As the other computer writes it: "music\\Album\\01 Song.flac".
+    size: int
+    bits: int
+    rate: int
+    seconds: int | None
+    ready: bool  # Starts soon: a free slot or a short queue.
+    speed: int
+
+
+class Slskd:
+    def __init__(self, url: str, key: str) -> None:
+        self.url, self.key = url.rstrip("/"), key
+        self.last_search = 0.0
+
+    def call(self, method: str, path: str, body: dict | None = None, timeout: float = 30):
+        request = urllib.request.Request(
+            f"{self.url}/api/v0/{path}", method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"X-API-Key": self.key, "Content-Type": "application/json"})
+        for _ in range(5):
+            try:
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    text = response.read()
+                    return json.loads(text) if text else None
+            except urllib.error.HTTPError as exc:
+                message = exc.read(500).decode(errors="replace").strip('" \n')
+                if exc.code == 429:  # Another request of the same kind is running.
+                    time.sleep(1)
+                    continue
+                if exc.code in (401, 403):
+                    message = "slskd refused the API key: it must be the one slskd has, with the role ReadWrite"
+                raise SlskdError(message or f"slskd answered {exc.code}", exc.code) from exc
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                raise SlskdError(f"slskd does not answer at {self.url}: {exc}") from exc
+        raise SlskdError("slskd is busy", 429)
+
+    def search(self, text: str) -> list[Copy]:
+        time.sleep(max(0.0, self.last_search + SEARCH_INTERVAL - time.monotonic()))
+        self.last_search = time.monotonic()
+        path = f"searches/{self.call('POST', 'searches', {'searchText': text})['id']}"
+        try:
+            # Not `isComplete`: slskd sets that before it saves the results.
+            while not self.call("GET", path).get("endedAt"):
+                if time.monotonic() - self.last_search > SEARCH_LIMIT:
+                    raise SlskdError("the search did not end", 408)
+                time.sleep(1)
+            return copies(self.call("GET", f"{path}/responses") or [])
+        finally:
+            try:
+                self.call("DELETE", path)  # Not left in the list of the slskd page.
+            except SlskdError:
+                pass
+
+    def transfers(self, timeout: float = 30) -> list[dict]:
+        """The downloads that slskd lists, oldest first."""
+        found = [file for user in self.call("GET", "transfers/downloads", timeout=timeout) or []
+                 for directory in user["directories"] for file in directory["files"]]
+        return sorted(found, key=lambda file: file.get("requestedAt") or "")
+
+    def download(self, copy: Copy, folder: str) -> None:
+        answer = self.call("POST", "transfers/downloads/batches", {
+            "username": copy.user, "files": [{"filename": copy.filename, "size": copy.size}],
+            "options": {"destination": folder}})
+        if failures := answer.get("failures"):  # Also with a status that means success.
+            raise SlskdError(failures[0].get("message") or "the download was refused")
+
+
+def connect() -> Slskd:
+    if not (key := user_setting("slskd_key")):
+        raise SlskdError("set `slskd_key` first: an API key of slskd (see the README)")
+    return Slskd(user_setting("slskd_url") or DEFAULT_URL, key)
+
+
+def copies(responses: list[dict]) -> list[Copy]:
+    # `lockedFiles` are left out: their owner does not give them to everyone.
+    return [Copy(answer["username"], file["filename"], file["size"], file.get("bitDepth") or 0, file.get("sampleRate") or 0,
+                 file.get("length"), bool(answer.get("hasFreeUploadSlot")) or answer.get("queueLength", 0) < SHORT_QUEUE,
+                 answer.get("uploadSpeed") or 0)
+            for answer in responses for file in answer.get("files") or []]
+
+
+def names(song: Wanted, filename: str) -> bool:
+    """Whether a file of this name is that version of `song`: "Artist - Album - 09 - Title (2011 Remaster).flac"."""
+    path = PureWindowsPath(filename.replace("/", "\\"))
+    title, folder = path.stem, path.parent.name
+    wanted = title_key(song.title)
+    around = norm_match(str(path.parent) + title)
+    return (path.suffix.lower() in LOSSLESS and bool(wanted) and title_key(title).endswith(wanted)
+            and any(name and norm_match(name) in around for name in (*song.artists, song.album))
+            and version_kind(title) == version_kind(song.title)
+            and (is_live(title) or bool(LIVE_WORD.search(folder))) == (is_live(song.title) or bool(LIVE_WORD.search(song.album))))
+
+
+def is_vinyl(filename: str) -> bool:
+    return bool(VINYL.search(filename.replace("\\", "\n")))
+
+
+def choose(song: Wanted, found: list[Copy], tried: set[tuple[str, str]]) -> list[Copy]:
+    """The lossless copies that are `song` for sure, best first. No guess: without a length nothing is sure."""
+    album = title_key(song.album)
+    fitting = [copy for copy in found
+               if (copy.user, copy.filename) not in tried and names(song, copy.filename)
+               and copy.seconds and song.duration and abs(copy.seconds - song.duration) <= LENGTH_GAP + 1]  # Whole seconds.
+    return sorted(fitting, reverse=True, key=lambda copy: (
+        not is_vinyl(copy.filename), bool(album) and album in norm_match(copy.filename), copy.ready,
+        copy.bits, copy.rate, copy.speed))
+
+
+def progress(song: Wanted, transfers: list[dict]) -> dict | None:
+    """The newest download of `song`: {"state": "active" | "done" | "failed", "percent"}."""
+    mine = [file for file in transfers if names(song, file["filename"])]
+    if not mine:
+        return None
+    states = [set(file["state"].split(", ")) for file in mine]
+    if any("Completed" not in state for state in states):
+        return {"state": "active", "percent": int(max(file.get("percentComplete") or 0 for file, state in zip(mine, states, strict=True)
+                                                      if "Completed" not in state))}
+    return {"state": "done" if "Succeeded" in states[-1] else "failed", "percent": 0}
+
+
+def folder_for(song: Wanted, copy: Copy) -> str:
+    """A folder of its own for the song, so that a wrong file cannot spoil others. The name of the
+    other person's folder is lost, so it says "vinyl" if that did: imports go by it."""
+    # Letters, digits and spaces only, and short: a file name takes 255 bytes at most.
+    name = search_words(next(iter(song.artists), ""), song.album, song.title)[:60].strip() or "song"
+    return f"{name} vinyl" if is_vinyl(copy.filename) else name
+
+
+def printable(text: str) -> str:
+    """Names chosen by strangers, for the terminal."""
+    return "".join(char if char.isprintable() else "?" for char in text)
+
+
+def run(songs: list[Wanted], again: bool = False) -> int:
+    """Ask for the best copy of each song. `again`: also for songs that slskd has downloaded before."""
+    slskd = connect()
+    transfers = slskd.transfers()
+    asked = missed = 0
+    for i, song in enumerate(songs, 1):
+        print(f"[{i}/{len(songs)}] {song}", flush=True)
+        state = progress(song, transfers)
+        if state and (state["state"] == "active" or state["state"] == "done" and not again):
+            print("    already downloading" if state["state"] == "active" else "    already downloaded: import it")
+            continue
+        try:
+            found = slskd.search(search_words(next(iter(song.artists), ""), song.title))
+            good = choose(song, found, {(file["username"], file["filename"]) for file in transfers})
+            for copy in good[:5]:
+                name = printable(re.split(r"[\\/]", copy.filename)[-1])
+                try:
+                    slskd.download(copy, folder_for(song, copy))
+                except SlskdError as exc:
+                    print(f"    {name} from {printable(copy.user)}: {printable(str(exc))}")
+                    continue
+                print(f"    asked {printable(copy.user)} for {name} ({copy.bits}/{copy.rate / 1000:g})")
+                asked += 1
+                break
+            else:
+                missed += 1
+                if not good:
+                    print(f"    no sure lossless copy among {len(found)} file(s)")
+        except SlskdError as exc:
+            if exc.status in (0, 401, 403, 409):  # No answer, no access or not connected: no song will work.
+                raise
+            print(f"    {exc}", file=sys.stderr)
+            missed += 1
+    print(f"\nAsked for {asked} song(s), nothing for {missed}. slskd downloads them now.")
+    return 0
+
+
+def songs_of(csv: Path, items) -> list[Wanted]:
+    """The songs of a `tunedex missing` CSV that the library still lacks."""
+    have = {(norm_match(item.album), title_key(item.title)) for item in items}
+    return [song for song in read_exportify(csv) if (norm_match(song.album), title_key(song.title)) not in have]
+
+
+def song_id(song: Wanted) -> str:
+    """What `--only` and the page call a song."""
+    return " / ".join((next(iter(song.artists), ""), song.album, song.title))
