@@ -66,7 +66,7 @@ const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
 const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null;
+let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null, downloads = {};
 const form = {}; // What the person typed, by input id: a redraw puts it back.
 
 const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
@@ -124,11 +124,16 @@ const views = {
   missing: {name: 'Missing', count: () => state.albums.filter(a => a.holes.length).length, html() {
     const rows = state.albums.filter(a => a.holes.length);
     const copy = (text, label) => `<button class="act" data-copy="${e(text)}">${label}</button>`;
+    const soulseek = state.settings.values.slskd_key;
+    const status = s => ({active: d => `<br><span class="small soft">Downloading, ${d.percent}%</span>`, done: () => '<br><span class="small">Downloaded. It shows up under “To import” when its check is done.</span>',
+      failed: () => '<br><span class="small hot">The download failed</span>'})[downloads[s.id]?.state]?.(downloads[s.id]) || '';
     const albums = Object.values(Object.groupBy(state.wanted, s => `${s.artist}\n${s.album}`));
-    const songs = `<div class="bar"><p>${albums.length ? 'The songs to look for, as of the last search. “Copy” gives the words to paste into the Soulseek search.' : 'Look up the titles of the missing songs, to search for them on Soulseek.'}</p>
-      ${albums.length ? copy(state.wanted.map(s => s.search).join('\n'), 'Copy all') : ''}<button class="act ${albums.length ? '' : 'main'}" data-titles ${busy ? 'disabled' : ''}>${albums.length ? 'Look up again' : 'Look up the titles'}</button></div>` +
+    const songs = `<div class="bar"><p>${albums.length ? 'The songs to look for, as of the last search. “Copy” gives the words to paste into a Soulseek search.' : 'Look up the titles of the missing songs, to search for them on Soulseek.'}</p>
+      ${albums.length ? copy(state.wanted.map(s => s.search).join('\n'), 'Copy all') + (soulseek ? `<button class="act main" data-download="" ${busy ? 'disabled' : ''}>Download all</button>` : '') : ''}<button class="act ${albums.length ? '' : 'main'}" data-titles ${busy ? 'disabled' : ''}>${albums.length ? 'Look up again' : 'Look up the titles'}</button></div>` +
+      (!albums.length ? '' : !soulseek ? '<p class="small soft">To download them from here, add an slskd API key on the <b>Settings</b> tab.</p>'
+        : `<p class="small soft">“Download” takes the best lossless copy with the same title and length. Downloaded songs show up on the <b>To import</b> tab when their folder is one of the sources.</p>${state.sources.length ? '' : '<p class="hot">No source folder is set, so downloaded songs will not show up.</p>'}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`) +
       albums.map(list => `<div class="row"><div><b>${e(list[0].album)}</b> <span class="soft">${e(list[0].artist)}</span></div><div style="flex:1 0 100%">
-      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}</p>${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
+      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}${status(s)}</p>${soulseek ? `<button class="act" data-download="${e(s.id)}" ${busy || downloads[s.id]?.state === 'active' ? 'disabled' : ''}>${downloads[s.id] ? 'Another copy' : 'Download'}</button>` : ''}${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
     return songs + (rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
       <span class="small">Missing track ${e(a.holes.join(', '))}</span></div>${search(a)}</div>`).join('') +
       '' : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`);
@@ -175,6 +180,7 @@ const views = {
   }},
   settings: {name: 'Settings', count: () => '', html() {
     const token = state.settings.values.genius_token;
+    const key = state.settings.values.slskd_key;
     return `<form id="settings" class="row tool"><div>
       ${text('set-library', 'Library folder', 'Also where the torrent hook imports. A new folder is created by the first import. tunedex ties its records to this path, so do not rename the folder later.', 'required')}
       <div class="field">${field('set-source', 'Source folders', '<textarea id="set-source" rows="3"></textarea>')}<span class="small soft">Where the album folders to import are. One folder per line.</span></div>
@@ -185,6 +191,9 @@ const views = {
       ${pick1('set-prefer', 'Edition to keep', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.')}
       ${text('set-genius_token', 'Genius token', `${token ? 'A token is saved. Leave empty to keep it.' : 'Optional: adds Genius as the last source of lyrics.'} Create one at <a target="_blank" rel="noreferrer" href="https://genius.com/api-clients">genius.com/api-clients</a>.`, 'type="password" autocomplete="off"')}
       ${token ? '<label class="check"><input type="checkbox" id="set-notoken"> Delete the saved token</label>' : ''}
+      ${text('set-slskd_key', 'slskd API key', `${key ? 'A key is saved. Leave empty to keep it.' : 'Optional: downloads missing songs from Soulseek. The README tells how to make one.'}`, 'type="password" autocomplete="off"')}
+      ${key ? '<label class="check"><input type="checkbox" id="set-nokey"> Delete the saved key</label>' : ''}
+      ${text('set-slskd_url', 'slskd address', 'Empty: http://127.0.0.1:5030')}
       <p class="small soft">Saved in ${e(state.settings.path)}</p></div><button class="act main" ${busy ? 'disabled' : ''}>Save</button></form>`;
   }},
 };
@@ -242,7 +251,7 @@ function draw() {
   $('view').innerHTML = views[tab].html();
   open.forEach(id => { if ($(id)) $(id).open = true; });
   if (tab === 'settings') form['set-auto'] ??= state.settings.auto;
-  if (tab === 'settings') for (const [k, v] of Object.entries(state.settings.values)) if (k !== 'genius_token') form[`set-${k}`] ??= v;
+  if (tab === 'settings') for (const [k, v] of Object.entries(state.settings.values)) if (!['genius_token', 'slskd_key'].includes(k)) form[`set-${k}`] ??= v;
   for (const [id, value] of Object.entries(form)) {
     const input = $(id);
     if (input?.type === 'checkbox') input.checked = value; else if (input && input.type !== 'file') input.value = value;
@@ -256,6 +265,13 @@ function drawJob(job) {
   const log = job.lines.join('\n');
   if ($('joblog').textContent !== log) $('joblog').textContent = log;
 }
+async function loadDownloads() {
+  if (tab !== 'missing' || !state?.wanted.length || !state.settings.values.slskd_key || document.hidden) return;
+  let now;
+  try { now = await call('/api/downloads'); } catch (error) { now = {error: error.message}; }
+  if (JSON.stringify(now) !== JSON.stringify(downloads)) { downloads = now; if (tab === 'missing') draw(); }
+}
+setInterval(loadDownloads, 5000);
 function fail(message) { $('job').hidden = false; $('jobtitle').textContent = message; }
 async function call(path, body) {
   const response = await fetch(path, body && {method: 'POST', headers: {'X-Tunedex': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -264,7 +280,7 @@ async function call(path, body) {
   return answer;
 }
 async function load() {
-  try { state = await call('/api/state'); drawJob(state.job); draw(); if (busy) setTimeout(poll, 1000); }
+  try { state = await call('/api/state'); drawJob(state.job); draw(); loadDownloads(); if (busy) setTimeout(poll, 1000); }
   catch (error) { fail(`Cannot read the library: ${error.message}`); }
 }
 async function poll() {
@@ -279,7 +295,7 @@ async function act(path, body) {
 document.addEventListener('click', event => {
   const b = event.target.closest('button');
   if (!b) return;
-  if (b.dataset.tab) { tab = b.dataset.tab; find = ''; picker = opened = null; history.replaceState(null, '', '#' + tab); draw(); $('tabs').querySelector('[aria-selected=true]').focus(); }
+  if (b.dataset.tab) { tab = b.dataset.tab; find = ''; picker = opened = null; history.replaceState(null, '', '#' + tab); draw(); loadDownloads(); $('tabs').querySelector('[aria-selected=true]').focus(); }
   else if (b.dataset.import) startImport(JSON.parse(b.dataset.import));
   else if (b.dataset.pick) {
     if (picker?.key === b.dataset.pick) { picker = null; draw(); return; }
@@ -298,6 +314,7 @@ document.addEventListener('click', event => {
   else if (b.dataset.restore) act('/api/run', {tool: 'replaced', action: 'restore', paths: JSON.parse(b.dataset.restore)});
   else if (b.dataset.delete) { if (confirm(`Delete ${b.dataset.what} for good? This cannot be undone.`)) act('/api/run', {tool: 'replaced', action: 'delete', paths: JSON.parse(b.dataset.delete)}); }
   else if (b.dataset.unzip) { if (confirm(`Put the data of ${b.dataset.unzip} back? The present data is saved first. Your music files do not change.`)) act('/api/run', {tool: 'backup', restore: b.dataset.unzip}); }
+  else if ('download' in b.dataset) { const one = b.dataset.download; if (one || confirm(`Download ${plural(state.wanted.length, 'song')} from Soulseek?`)) act('/api/run', {tool: 'download', songs: one ? [one] : []}); }
   else if ('titles' in b.dataset) act('/api/run', {tool: 'missing'});
   else if (b.dataset.copy) navigator.clipboard.writeText(b.dataset.copy).then(() => { const label = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = label, 1500); }, () => fail('The browser did not allow copying'));
   else if (b.dataset.release && picker.library) { const folder = picker.key; opened = picker = null; act('/api/run', {tool: 'rematch', folder, release: b.dataset.release}); }
@@ -314,8 +331,9 @@ document.addEventListener('submit', async event => {
   const f = event.target;
   if (f.id === 'research') return loadMatches(picker.folders);
   if (f.id === 'settings') {
-    const {notoken, genius_token, ...values} = options('set');
+    const {notoken, genius_token, nokey, slskd_key, ...values} = options('set');
     if (genius_token) values.genius_token = genius_token; else if (notoken) values.genius_token = '';
+    if (slskd_key) values.slskd_key = slskd_key; else if (nokey) values.slskd_key = '';
     try {
       await call('/api/settings', values);
       Object.keys(form).filter(k => k.startsWith('set-')).forEach(k => delete form[k]);

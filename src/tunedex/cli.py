@@ -7,8 +7,10 @@ import os
 import sys
 from pathlib import Path
 
+from beets.library import Library
+
 from . import albums as album_commands
-from . import auto, backup, dedupe, diff, hires, importer, missing, playlist, ui
+from . import auto, backup, dedupe, diff, hires, importer, missing, playlist, soulseek, ui
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -151,6 +153,18 @@ def build_parser() -> argparse.ArgumentParser:
                               "match by title and length only (offline, faster)")
     command.add_argument("-o", "--output", type=Path, default=Path("missing.csv"), metavar="FILE",
                          help="Where to write the missing tracks: CSV, or M3U for a .m3u or .m3u8 file (default: %(default)s)")
+
+    command = commands.add_parser(
+        "download", help="Download missing songs from Soulseek, with slskd",
+        description="For each song that `tunedex missing` listed in CSV and LIBRARY still lacks, ask slskd for the best "
+                    "lossless copy with the same title, version and length. Needs `slskd_key`, an API key of slskd, "
+                    f"in {CONFIG_PATH}. The songs arrive where slskd puts its downloads: import them from there.",
+    )
+    command.add_argument("csv", type=Path, nargs="?", default=Path("missing.csv"), metavar="CSV",
+                         help="The list that `tunedex missing` made (default: %(default)s)")
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--only", action="append", metavar="SONG",
+                         help='Only this song, as "ARTIST / ALBUM / TITLE" (repeatable); another copy if it was downloaded before')
 
     command = commands.add_parser(
         "dedupe", help="Remove the albums whose tracks are all in a larger album",
@@ -388,6 +402,16 @@ def run() -> int:
                 return album_commands.rematch(library, library_db, data_dir, args.album, args.release, args.lyrics_jobs)
             return album_commands.manage_replaced(library, library_db, data_dir, args.restore, args.delete, args.yes)
         except ValueError as exc:
+            parser.error(str(exc))
+
+    if args.command == "download":
+        library, library_db = imported_library(args.library)
+        try:
+            songs = soulseek.songs_of(args.csv.expanduser(), Library(str(library_db), directory=str(library)).items())
+            if args.only:
+                songs = [song for song in songs if soulseek.song_id(song) in args.only]
+            return soulseek.run(songs, again=bool(args.only))
+        except (OSError, ValueError) as exc:
             parser.error(str(exc))
 
     if args.command == "backup":

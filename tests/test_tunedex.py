@@ -999,3 +999,114 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
                 {"tool": "backup", "restore": "../x.zip"}):
         with pytest.raises(ValueError):
             site.start_tool(bad)
+
+
+def test_soulseek_takes_only_the_right_song():
+    from tunedex.playlist import Wanted
+    from tunedex.soulseek import Copy, choose, folder_for, names, progress
+    song = Wanted("Hearts/Wires", ["Deftones"], "Gore", 321.0, "")
+    good = r"music\Deftones\2016 - Gore\05 - Hearts_Wires.flac"
+    assert names(song, good) and names(song, "x/Deftones - Gore - 05 - Hearts-Wires (2020 Remaster).flac")
+    for bad in (r"m\Deftones\Gore\05 - Hearts_Wires.mp3", r"m\Deftones\Gore\05 - Hearts_Wires (Live).flac",
+                r"m\Deftones\Live in Rome\05 - Hearts_Wires.flac", r"m\Deftones\Gore\Hearts Wires (Remix).flac",
+                r"m\Deftones\Gore\Hearts Wires (Clean).flac", r"m\Other\Covers\05 - Hearts_Wires.flac",
+                r"m\Deftones\Gore\06 - Pittura Infamante.flac"):
+        assert not names(song, bad), bad
+    assert not names(Wanted("???", ["Deftones"], "Gore", 321.0, ""), good)
+
+    def copy(filename=good, user="a", bits=16, rate=44100, seconds=321, ready=True, speed=1):
+        return Copy(user, filename, 1, bits, rate, seconds, ready, speed)
+    vinyl = copy(r"m\Deftones\Gore (24-192 Vinyl)\Hearts Wires.flac", "vinyl", 24, 192000)
+    best = choose(song, [vinyl, copy(user="cd"), copy(user="hires", bits=24, rate=96000), copy(user="slow", bits=24, rate=96000, ready=False),
+                         copy(r"m\Deftones\Best of\Hearts Wires.flac", "other album", 24, 96000),
+                         copy(user="long", seconds=340), copy(user="unknown", seconds=None), copy(user="tried")], {("tried", good)})
+    assert [c.user for c in best] == ["hires", "cd", "slow", "other album", "vinyl"]
+    assert not choose(Wanted("Hearts/Wires", ["Deftones"], "Gore", None, ""), [copy()], set())
+    assert folder_for(song, copy()) == "Deftones Gore Hearts Wires" and folder_for(song, vinyl).endswith(" vinyl")
+
+    def transfer(state, percent=0.0):
+        return {"filename": good, "state": state, "percentComplete": percent}
+    failed, done, active = transfer("Completed, Errored"), transfer("Completed, Succeeded"), transfer("InProgress", 42.7)
+    assert progress(song, []) is None and progress(song, [failed])["state"] == "failed"
+    assert progress(song, [failed, done])["state"] == "done"
+    assert progress(song, [failed, active]) == {"state": "active", "percent": 42}
+
+
+def test_soulseek_download(tmp_path, monkeypatch, capsys):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from tunedex import soulseek, ui
+    from tunedex.playlist import Wanted
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(soulseek, "SEARCH_INTERVAL", 0)
+    monkeypatch.setattr(soulseek.time, "sleep", lambda s: None)
+    calls, asked, downloads = [], [], []
+    name = r"m\Deftones\Gore\05 - Hearts_Wires.flac"
+
+    class Fake(BaseHTTPRequestHandler):
+        def reply(self, status, value=None):
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(b"" if value is None else json.dumps(value).encode())
+
+        def answer(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
+            path = self.path.removeprefix("/api/v0/")
+            calls.append((self.command, path))
+            if self.headers["X-API-Key"] != "right":
+                self.reply(401)
+            elif (self.command, path) == ("POST", "searches"):
+                self.reply(200, {"id": "S"}) if calls.count(("POST", "searches")) > 1 else self.reply(429, "busy")
+            elif path == "searches/S/responses":
+                self.reply(200, [{"username": user, "hasFreeUploadSlot": True, "uploadSpeed": speed, "queueLength": 0,
+                                  "files": [{"filename": name, "size": 7, "length": 321}],
+                                  "lockedFiles": [{"filename": name, "size": 9, "length": 321}]}
+                                 for user, speed in (("offline", 9), ("refuses", 8), ("gives", 7), ("last", 6))])
+            elif path == "searches/S":  # Complete before its results are saved.
+                ended = {"endedAt": "now"} if calls.count(("GET", path)) > 1 else {}
+                self.reply(204) if self.command == "DELETE" else self.reply(200, {"isComplete": True} | ended)
+            elif path == "transfers/downloads/batches":
+                asked.append(body)
+                if body["username"] == "offline":
+                    self.reply(404, "User offline")
+                else:
+                    self.reply(200, {"failures": [{"message": "no"}] if body["username"] == "refuses" else []})
+            else:
+                self.reply(200, [{"username": "gives", "directories": [{"files": downloads}]}])
+        do_GET = do_POST = do_DELETE = answer
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    songs = [Wanted("Hearts/Wires", ["Deftones"], "Gore", 321.0, "")]
+    try:
+        with pytest.raises(ValueError, match="slskd_key"):
+            soulseek.run(songs)
+        config.save_user_settings({"slskd_url": f"http://127.0.0.1:{server.server_port}", "slskd_key": "wrong"})
+        assert config.CONFIG_PATH.stat().st_mode & 0o777 == 0o600
+        with pytest.raises(ValueError, match="refused the API key"):
+            soulseek.run(songs)
+        config.save_user_settings({"slskd_key": "right"})
+        soulseek.run(songs)
+        assert [body["username"] for body in asked] == ["offline", "refuses", "gives"]
+        assert asked[-1]["files"] == [{"filename": name, "size": 7}]
+        assert asked[-1]["options"] == {"destination": "Deftones Gore Hearts Wires"}
+        assert ("DELETE", "searches/S") in calls
+        downloads.append({"username": "gives", "filename": name, "state": "Completed, Succeeded"})
+        soulseek.run(songs)
+        assert len(asked) == 3 and "already downloaded" in capsys.readouterr().out
+        soulseek.run(songs, again=True)  # Another copy, not the same one.
+        assert asked[-1]["username"] == "last"
+
+        site = ui.Site(tmp_path / "lib", [], None)
+        assert '"right"' not in json.dumps(site.state()) and site.state()["settings"]["values"]["slskd_key"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+    with pytest.raises(ValueError, match="does not answer"):
+        soulseek.run(songs)
