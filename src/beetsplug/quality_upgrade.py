@@ -4,8 +4,9 @@ beets' `duplicate_action: upgrade` compares the tracks of a duplicate album one
 by one, but by bitrate only: a 320 kbps MP3 can then replace a FLAC that
 compresses well, and two equal FLACs can replace each other. This plugin ranks
 lossless above lossy, then bit depth, then sample rate; bitrate counts only
-between lossy copies. A track is replaced only when the new copy is strictly
-better. Replaced files are moved to `quality_upgrade.replaced_dir` (same
+between lossy copies. A lossless copy that is probably fake (upsampled, or made
+from a lossy file: tunedex/spectrum.py) ranks below every other lossless one.
+A track is replaced only when the new copy is strictly better. Replaced files are moved to `quality_upgrade.replaced_dir` (same
 relative path as in the library) instead of being deleted.
 
 The plugin turns on `duplicate_action: upgrade` itself, only after its patch is
@@ -25,6 +26,8 @@ from beets import config
 from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
+from tunedex.spectrum import Verdicts
+
 LOSSLESS = {"FLAC", "ALAC", "APE", "WavPack", "AIFF", "WAVE", "DSD Stream File"}
 
 
@@ -37,7 +40,7 @@ def quality(item) -> tuple[int, int, int, int]:
 class QualityUpgradePlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
-        self.config.add({"replaced_dir": "", "keep_all": False})
+        self.config.add({"replaced_dir": "", "keep_all": False, "verdicts": ""})
         self.superseded: set[bytes] = set()
         self.keep_all = self.config["keep_all"].get(bool)
         self.register_listener("item_removed", self.keep_replaced_file)
@@ -51,6 +54,12 @@ class QualityUpgradePlugin(BeetsPlugin):
 
     def resolve_upgrade(self, new_items, old_items, keys):
         """Same contract as beets.importer.tasks.resolve_upgrade, ranked by quality()."""
+        verdicts = Verdicts(Path(self.config["verdicts"].as_str()))
+
+        def rank(item):
+            fake = item.format in LOSSLESS and bool(verdicts.notes(Path(item.filepath)))
+            return (quality(item)[0], not fake, *quality(item)[1:])
+
         by_key: dict[tuple, list] = {}
         for item in old_items:
             by_key.setdefault(tasks._item_dup_key(item, keys), []).append(item)
@@ -59,7 +68,8 @@ class QualityUpgradePlugin(BeetsPlugin):
             old_group = by_key.get(tasks._item_dup_key(new, keys))
             if old_group is None:
                 kept.append(new)
-            elif quality(new) > max(quality(old) for old in old_group):
+            # The new copy is analyzed only if it can win: it takes a second or two.
+            elif (best := max(map(rank, old_group))) < (quality(new)[0], True, *quality(new)[1:]) and rank(new) > best:
                 kept.append(new)
                 superseded.extend(old_group)
         # Only files beets then removes reach keep_replaced_file.

@@ -15,12 +15,13 @@ from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
 
-from .config import BEET, organizer_library_db, write_config
+from .config import BEET, organizer_library_db, verdicts_path, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
 from .playlist import title_key
 from .pool import thread_pool
 from .scan import audio_files
+from .spectrum import Verdicts
 from .text import is_live, version_kind
 
 # Raw tag names per format (Vorbis, ID3, MP4), casefolded.
@@ -36,6 +37,7 @@ PICTURE_KEYS = ("apic", "covr", "metadata_block_picture")
 
 
 MIN_COVER_PX = 1000  # Same floor fetchart uses on import.
+FAKE = "probably upsampled, or made from a lossy file"
 
 
 # Only the header is read: never refuse a large scan as a "decompression bomb".
@@ -130,7 +132,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     )}
     warnings: dict[str, list[str]] = {name: [] for name in (
         "no MusicBrainz match (imported as-is)", f"cover under {MIN_COVER_PX} px",
-        "no synced lyrics",
+        "no synced lyrics", FAKE,
     )}
     lyrics_counts = {"word": 0, "line": 0, "plain": 0, "none": 0}
 
@@ -138,11 +140,15 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
         print("Neither flac nor ffmpeg found: skipping the decode check.", file=sys.stderr)
     print(f"Checking {len(tracks)} track(s){', decoding each one' if decode else ' (audio not decoded)'}...",
           flush=True)
+    verdicts = Verdicts(verdicts_path(organizer_library_db(library)))
     # Decoding is local and CPU-bound, so one job per CPU thread.
     with thread_pool(os.cpu_count() or 4) as pool:
         decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
-        for path, error in zip(tracks, decode_results, strict=True):
+        fakes = pool.map(verdicts.notes, tracks) if decode else ([] for _ in tracks)
+        for path, error, notes in zip(tracks, decode_results, fakes, strict=True):
             name = str(path.relative_to(library))
+            if notes:
+                warnings[FAKE].append(f"{name}: {'; '.join(notes)}")
             if error:
                 failures["decode errors"].append(f"{name}: {error}")
             try:
@@ -170,6 +176,8 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
             if report["lyrics"] in ("plain", "none"):
                 warnings["no synced lyrics"].append(name)
 
+    verdicts.save()
+
     for title, groups in (("FAILED", failures), ("WARNING", warnings)):
         for problem, entries in groups.items():
             if entries:
@@ -179,7 +187,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     print(f"\nChecked {len(tracks)} track(s) in {library}")
     for problem, entries in (*failures.items(), *warnings.items()):
         print(f"  {problem}: {len(entries)}")
-    # Missing lyrics, small covers and as-is albums are allowed, so they never fail the check.
+    # Missing lyrics, small covers, suspect audio and as-is albums are allowed, so they never fail the check.
     print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
           f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")
     return 1 if any(failures.values()) else 0

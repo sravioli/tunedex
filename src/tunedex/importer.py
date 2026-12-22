@@ -13,6 +13,7 @@ from pathlib import Path
 from beets.importer.state import ImportState
 from beets.library import Library
 
+from . import strays
 from .check import run_check
 from .config import BEET, added_since, make_config, organizer_library_db, run_beets, user_setting, write_config
 from .lyrics import lyrics_pass
@@ -44,18 +45,32 @@ def not_imported(albums: list[Path], statefile: Path) -> list[Path]:
             if album not in imported and not any(path.parent == album for path in imported)]
 
 
+def contents_path(library_db: Path) -> Path:
+    """The record of the files in each imported folder (strays.write_contents)."""
+    return library_db.with_suffix(".folders.json")
+
+
+def pending_albums(albums: list[Path], library_db: Path) -> tuple[list[Path], list[Path]]:
+    """The imported folders that got more songs since, and all the folders to import (those included)."""
+    more_songs = strays.grown({str(album): strays.folder_files(album) for album in albums},
+                              strays.read_contents(contents_path(library_db)))
+    new = set(not_imported(albums, library_db.with_suffix(".state.pickle")))
+    return more_songs, [album for album in albums if album in new or album in more_songs]
+
+
 def beet_import_command(config_path: Path, album_dirs: list[Path],
-                        log: Path | None = None) -> list[str]:
+                        log: Path | None = None, release: str = "") -> list[str]:
     return [
         # No --group-albums: it records files, not the folder, so incremental
         # re-runs would never recognise the album as already imported.
         *BEET, "-c", str(config_path), "import", *(["-l", str(log)] if log else []),
+        *(["--search-id", release] if release else []),
         *map(str, album_dirs),
     ]
 
 
 def preview_albums(album_dirs: list[Path], final_destination: Path,
-    auto: bool = False, fingerprint: bool = False, partial: bool = False,
+    auto: bool = False, fingerprint: bool = False, partial: bool = False, incomplete: bool = False,
 ) -> int:
     """Match albums into a throwaway DB, in place, and print beets' planned paths.
 
@@ -67,7 +82,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
             make_config(final_destination, temp_root / "library.db", preview=True, auto=auto,
-                        fingerprint=fingerprint, partial=partial),
+                        fingerprint=fingerprint, partial=partial, incomplete=incomplete),
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
@@ -125,6 +140,17 @@ def import_log_summary(log_text: str, source: Path) -> list[str]:
 
 
 
+def level_album_gain(config_path: Path, library_db: Path, destination: Path, since: float) -> None:
+    """Compute the album gain again where tracks added since `since` joined older ones:
+    it was measured on the new tracks alone."""
+    library = Library(str(library_db), directory=str(destination))
+    album_ids = {item.album_id for item in library.items(added_since(since)) if item.album_id}
+    uneven = [album_id for album_id in sorted(album_ids)
+              if len({item.rg_album_gain for item in library.get_album(album_id).items()}) > 1]
+    for album_id in uneven:
+        run_beets([*BEET, "-c", str(config_path), "replaygain", "-a", "-f", "-w", f"id:{album_id}"])
+
+
 def run(source: Path, destination: Path, albums: list[Path], args: argparse.Namespace, data_dir: Path) -> int:
     """Import `albums` (found under `source`) into `destination` with the options in `args`."""
     downloading = [album for album in albums if still_downloading(album)]
@@ -140,34 +166,44 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     print(f"Destination: {destination}")
     print(f"Albums found: {len(albums)}")
 
+    library_db = organizer_library_db(destination)
+    statefile = library_db.with_suffix(".state.pickle")
+    lock = None if args.dry_run else wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    # Listed before the import: a file that arrives during it is new to the next run.
+    contents = {str(album): strays.folder_files(album) for album in albums}
+    more_songs, pending = ([], albums) if args.force else pending_albums(albums, library_db)
+    if more_songs:
+        print(f"\nFolders with new songs since they were imported ({len(more_songs)}):")
+        print("\n".join(f"  {album}" for album in more_songs))
+    if len(pending) < len(albums):
+        print(f"Already imported, passed over: {len(albums) - len(pending)}")
+    plan = strays.plan([strays.read_folder(album) for album in pending],
+                       strays.library_albums(library_db, destination), args.force)
+    if plan.strays:
+        print(f"\nSongs for an album in another folder or in the library ({len(plan.strays)}), imported last:")
+        for stray in plan.strays:
+            print(f"  {stray.path.name}: {', '.join(track.title for track in stray.tracks)}")
+    batches = [([folder.path for folder in group], incomplete)
+               for group, incomplete in ((plan.normal, False), (plan.incomplete, True)) if group]
+
     if args.dry_run:
         print(
             "DRY RUN: MusicBrainz matching runs normally against a temporary database; "
             "no file is copied, moved or written.\n"
-            "Lyrics, artwork and ReplayGain are skipped."
+            "Lyrics, artwork and ReplayGain are skipped, and so are the songs imported last."
         )
         try:
-            result_code = preview_albums(albums, destination, args.auto, args.fingerprint, args.partial)
+            result_code = max([preview_albums(folders, destination, args.auto, args.fingerprint, args.partial, incomplete)
+                               for folders, incomplete in batches], default=0)
         except KeyboardInterrupt:
             print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
             return 130
-        print(f"\nPreview finished. Albums checked: {len(albums)}.")
+        print(f"\nPreview finished. Albums checked: {sum(len(folders) for folders, _ in batches)}.")
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
-    lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
     import_started = time.time()
-    library_db = organizer_library_db(destination)
     config_path = write_config(destination, library_db)
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
-    ) as run_config:
-        run_config.write(make_config(
-            destination, library_db, lyrics=not args.no_lyrics, force=args.force, move=args.move,
-            auto=args.auto, fingerprint=args.fingerprint, partial=args.partial,
-            genius_token=user_setting("genius_token"),
-        ))
-    run_config_path = Path(run_config.name)
     # beets appends here every album it skipped or imported as-is.
     import_log = library_db.with_suffix(".import.log")
     # The log is appended to on every run: only this run's part is summarized.
@@ -186,18 +222,50 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     else:
         print("Beets will ask you to confirm each MusicBrainz match.\n")
 
-    # One beets run for all albums: its threaded pipeline reads, fingerprints and
-    # looks up the next albums while you answer the prompt for the current one.
-    interrupted = False
-    try:
-        returncode = run_beets(beet_import_command(run_config_path, albums, import_log))
-        failures = int(returncode != 0)
-        if failures:
+    def beets_import(folders: list[Path], release: str = "", **options) -> int:
+        """One beets run: its threaded pipeline reads, fingerprints and looks up the next
+        albums while you answer the prompt for the current one."""
+        options = {"force": args.force, "partial": args.partial} | options
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
+        ) as run_config:
+            run_config.write(make_config(
+                destination, library_db, lyrics=not args.no_lyrics, move=args.move, auto=args.auto,
+                fingerprint=args.fingerprint, genius_token=user_setting("genius_token"), **options,
+            ))
+        try:
+            returncode = run_beets(beet_import_command(Path(run_config.name), folders, import_log, release))
+        finally:
+            Path(run_config.name).unlink(missing_ok=True)
+        if returncode:
             print(f"Beets exited with code {returncode}.", file=sys.stderr)
+        return int(returncode != 0)
+
+    interrupted, failures = False, 0
+    homeless: list[Path] = []
+    try:
+        strays.forget(statefile, more_songs)
+        for folders, incomplete in batches:
+            failures |= beets_import(folders, incomplete=incomplete)
+        for stray in plan.strays:
+            # Read again: the album may have been imported just now.
+            album = strays.album_for(stray, strays.library_albums(library_db, destination))
+            if album is None:
+                homeless.append(stray.path)
+                with import_log.open("a", encoding="utf-8") as log:
+                    log.write(f"skip {stray.path}\n")  # `tunedex retry` offers it again.
+                continue
+            print(f"\n{stray.path.name}: for {album.artist} - {album.name}", flush=True)
+            # Never with force: it would replace the whole album by these songs.
+            strays.forget(statefile, [stray.path])
+            failures |= beets_import([stray.path], album.release, force=False, partial=True)
+        level_album_gain(config_path, library_db, destination, import_started)
     except KeyboardInterrupt:
         interrupted, failures = True, 1
     finally:
-        run_config_path.unlink(missing_ok=True)
+        waiting = set(not_imported(albums, statefile))
+        strays.write_contents(contents_path(library_db), {
+            folder: files for folder, files in contents.items() if Path(folder) not in waiting})
 
     if interrupted:
         print("\nInterrupted. The albums imported so far stay in the library; run the same "
@@ -208,7 +276,14 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     if import_log.exists():
         with import_log.open(encoding="utf-8", errors="replace") as log:
             log.seek(log_start)
-            print("\n".join(import_log_summary(log.read(), source)))
+            stray_paths = {str(stray.path) for stray in plan.strays}
+            # Songs that joined their album are no duplicates, though beets logs them so.
+            print("\n".join(import_log_summary("\n".join(
+                line for line in log.read().splitlines()
+                if not (line.startswith("duplicate-keep ") and line.partition(" ")[2] in stray_paths)), source)))
+    if homeless:
+        print(f"\nNot imported, the album of these songs is not in the library yet ({len(homeless)}):")
+        print("\n".join(f"  {path}" for path in homeless))
     if downloading:
         print(f"\nNot imported, still downloading ({len(downloading)}):")
         print("\n".join(f"  {album}" for album in downloading))

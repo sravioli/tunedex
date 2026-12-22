@@ -1,0 +1,179 @@
+"""Folders that fill holes: songs of an album that arrived in another folder, or later."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import NamedTuple
+
+from beets.importer.state import ImportState
+from beets.library import Library
+from mediafile import MediaFile, UnreadableFileError
+
+from .playlist import title_key
+from .scan import audio_files
+from .text import norm_match, strip_edition
+
+
+class Track(NamedTuple):
+    disc: int
+    number: int  # 0: no track number.
+    total: int  # Tracks on the disc by the tags; 0 if they do not say.
+    title: str
+
+
+@dataclass
+class Album:
+    """An album folder of a source, or an album of the library."""
+    artist: str
+    name: str
+    tracks: list[Track]
+    path: Path | None = None  # Source folders only.
+    release: str = ""  # MusicBrainz release ID.
+    id: int = 0  # Library albums only.
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return norm_match(self.artist), norm_match(strip_edition(self.name) or self.name)
+
+    def discs(self) -> dict[int, tuple[set[int], int]]:
+        """Per disc: the track numbers here, and how many tracks it should have."""
+        discs: dict[int, tuple[set[int], int]] = {}
+        for track in self.tracks:
+            if track.number:
+                numbers, total = discs.get(track.disc, (set(), 0))
+                discs[track.disc] = (numbers | {track.number}, max(total, track.total, track.number))
+        return discs
+
+    def holes(self) -> list[tuple[int, int]]:
+        """The (disc, track number) pairs that are missing, as far as the tags tell."""
+        return [(disc, number) for disc, (numbers, total) in sorted(self.discs().items())
+                for number in range(1, total + 1) if number not in numbers]
+
+    def expected(self) -> int:
+        return max(len(self.tracks), sum(total for _, total in self.discs().values()))
+
+
+def read_folder(path: Path) -> Album:
+    """An album folder by its tags. The most common artist and album name count."""
+    artists, names, tracks = [], [], []
+    for file in sorted(audio_files(path)):
+        try:
+            tags = MediaFile(file)
+        except (UnreadableFileError, OSError):
+            continue  # beets reports it when it reads the folder.
+        artists.append(tags.albumartist or tags.artist or "")
+        names.append(tags.album or "")
+        tracks.append(Track(tags.disc or 1, tags.track or 0, tags.tracktotal or 0, tags.title or file.stem))
+    def common(values: list[str]) -> str:
+        return max(values, key=values.count, default="")
+    return Album(common(artists), common(names), tracks, path)
+
+
+def library_albums(library_db: Path, library: Path) -> list[Album]:
+    if not library_db.exists():
+        return []
+    return [
+        Album(album.albumartist, album.album,
+              [Track(item.disc or 1, item.track, item.tracktotal, item.title) for item in album.items()],
+              release=album.mb_albumid or "", id=album.id)
+        for album in Library(str(library_db), directory=str(library)).albums()
+    ]
+
+
+def album_for(folder: Album, albums: list[Album]) -> Album | None:
+    """The album `folder` belongs to: same artist and name, edition marks aside. Of several,
+    the one with exactly its name, then one with holes, then the largest."""
+    same = [album for album in albums if album.key == folder.key and all(folder.key)]
+    return max(same, key=lambda album: (norm_match(album.name) == norm_match(folder.name),
+                                        bool(album.holes()), len(album.tracks)), default=None)
+
+
+def fills(folder: Album, album: Album) -> bool:
+    """Whether `folder` holds songs for `album`, rather than being another copy or edition of it."""
+    if folder.holes():
+        return True
+    if album.holes() and len(folder.tracks) <= album.expected():
+        return True
+    return not {title_key(t.title) for t in folder.tracks} & {title_key(t.title) for t in album.tracks}
+
+
+@dataclass
+class Plan:
+    normal: list[Album] = field(default_factory=list)
+    incomplete: list[Album] = field(default_factory=list)  # Have holes that a stray may fill.
+    strays: list[Album] = field(default_factory=list)  # Import last, against the release of their album.
+
+
+def plan(folders: list[Album], library: list[Album], force: bool = False) -> Plan:
+    """Sort source folders by how to import them.
+
+    The largest folder of an album is the album, and the others that fill it are strays; a
+    folder that fills an album of the library is a stray too. With `force`, a folder as large
+    as its library album replaces it, as before.
+    """
+    result = Plan()
+    albums: list[Album] = list(library)
+    with_strays: set[Path | None] = set()
+    for folder in sorted(folders, key=lambda f: (-len(f.tracks), str(f.path))):
+        album = album_for(folder, albums)
+        if album and force and album.id and len(folder.tracks) >= len(album.tracks):
+            album = None
+        if album and fills(folder, album):
+            result.strays.append(folder)
+            with_strays.add(album.path)
+        else:
+            albums.append(folder)
+            result.normal.append(folder)
+    result.incomplete = [f for f in result.normal if f.path in with_strays and f.holes()]
+    result.normal = [f for f in result.normal if f not in result.incomplete]
+    # In the order of the source, as beets asks about them one by one.
+    for group in (result.normal, result.incomplete, result.strays):
+        group.sort(key=lambda f: str(f.path))
+    return result
+
+
+# beets remembers which folders it imported, not their files: a folder that gets more songs
+# later would never be read again. So tunedex records the files next to that history.
+
+def read_contents(record: Path) -> dict[str, list[str]]:
+    try:
+        return json.loads(record.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def folder_files(folder: Path) -> list[str]:
+    folder = folder.resolve()
+    return sorted(str(path.relative_to(folder)) for path in audio_files(folder) if path.is_relative_to(folder))
+
+
+def write_contents(record: Path, contents: dict[str, list[str]]) -> None:
+    """Add the files of imported folders to `record`; files moved away since stay recorded."""
+    known = read_contents(record)
+    for folder, files in contents.items():
+        known[folder] = sorted({*known.get(folder, ()), *files})
+    temporary = record.with_suffix(".tmp")
+    temporary.write_text(json.dumps(known, ensure_ascii=False, indent=0), encoding="utf-8")
+    temporary.replace(record)
+
+
+def grown(contents: dict[str, list[str]], record: dict[str, list[str]]) -> list[Path]:
+    """Folders with files that were not there when they were imported. A folder without a
+    record (imported by an older tunedex) counts as unchanged."""
+    return [Path(folder) for folder, files in contents.items()
+            if folder in record and set(files) - set(record[folder])]
+
+
+def forget(statefile: Path, folders: list[Path]) -> None:
+    """Take `folders` out of beets' history, so that it imports them again."""
+    if not folders or not statefile.exists():
+        return
+    with ImportState(path=os.fsencode(statefile)) as state:
+        state.taghistory = {
+            paths for paths in state.taghistory
+            if not any(path == folder or path.parent == folder
+                       for path in map(Path, map(os.fsdecode, paths)) for folder in folders)
+        }

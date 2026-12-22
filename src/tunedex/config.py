@@ -42,7 +42,7 @@ def run_beets(command: list[str], **popen_options) -> int:
 def make_config(
     destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
-    partial: bool = False, genius_token: str = "",
+    partial: bool = False, incomplete: bool = False, genius_token: str = "",
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -122,6 +122,7 @@ replaygain:
     destination_yaml = json.dumps(str(destination))
     # Lower-quality tracks replaced by an upgrade; delete them yourself when sure.
     replaced_dir_yaml = json.dumps(str(library_db.with_suffix(".replaced")))
+    verdicts_yaml = json.dumps(str(verdicts_path(library_db)))
     library_yaml = json.dumps(str(library_db))
     # Per-library state file: the global one would let dry runs mark albums as imported.
     statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")))
@@ -137,8 +138,11 @@ replaygain:
     # --partial: folders holding a few tracks of an album (e.g. a playlist download).
     # Missing tracks then cost nothing and do not cap the match below strong, and the
     # search leaves out the track count, which would rank singles first.
-    partial_yaml = ("  max_rec:\n    missing_tracks: strong\n  distance_weights:\n    missing_tracks: 0.0\n"
-                    if partial else "")
+    # incomplete: an album with a few holes that other folders fill. They still count a little,
+    # so an edition with even more missing tracks does not win.
+    partial_yaml = "  max_rec:\n    missing_tracks: strong\n" if partial or incomplete else ""
+    if partial:
+        partial_yaml += "  distance_weights:\n    missing_tracks: 0.0\n"
     move_files = "yes" if move and not preview else "no"
     reflink = "auto" if not preview and not move else "no"
     return f'''directory: {destination_yaml}
@@ -152,6 +156,7 @@ plugins:
 quality_upgrade:
   replaced_dir: {replaced_dir_yaml}
   keep_all: {yaml_force}
+  verdicts: {verdicts_yaml}
 
 import:
   autotag: yes
@@ -178,7 +183,7 @@ import:
 # ranks the 14-track edition first. Not label/country/catalognum/media:
 # downloaded files often carry junk there (label: PMEDIA), which misleads the search.
 musicbrainz:
-  extra_tags: [year{"" if partial else ", tracks"}]
+  extra_tags: [year{"" if partial or incomplete else ", tracks"}]
   # Albums have many same-titled editions; beets scores every candidate and the
   # track-count penalty picks the closest. Each costs ~1 s (MusicBrainz 1 req/s).
   search_limit: 10
@@ -228,6 +233,11 @@ def organizer_library_db(destination: Path) -> Path:
     """Return a persistent, destination-specific DB isolated from normal beets."""
     destination_id = hashlib.sha256(os.fsencode(str(destination))).hexdigest()[:16]
     return organizer_data_dir() / f"beets-{destination_id}.db"
+
+
+def verdicts_path(library_db: Path) -> Path:
+    """The record of spectrum.Verdicts for a library."""
+    return library_db.with_suffix(".audio.json")
 
 
 def write_config(destination: Path, library_db: Path, **options) -> Path:

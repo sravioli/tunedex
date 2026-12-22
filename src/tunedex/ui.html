@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>tunedex</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#141313);--card:light-dark(#fff,#201e1e);--ink:light-dark(#1b1818,#f3efea);
+--soft:light-dark(#665f5b,#aaa29c);--line:light-dark(#dcd6ce,#383434);--hot:light-dark(#b3261e,#ff8a75);--go:light-dark(#1b1818,#f3efea)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,main{max-width:1240px;margin:auto;padding:0 max(16px,3vw)}
+header{padding-top:28px;display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline}
+h1{margin:0;font-size:34px;line-height:1.1;letter-spacing:-.02em}
+h2{font-size:18px;margin:32px 0 12px}
+.soft{color:var(--soft)}.hot{color:var(--hot)}
+small,.small{font-size:14px}
+nav{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--line);margin-top:14px}
+nav div{max-width:1240px;margin:auto;padding:0 max(16px,3vw);display:flex;gap:22px;overflow-x:auto;scrollbar-width:none}
+nav button{all:unset;cursor:pointer;white-space:nowrap;padding:11px 0 9px;border-bottom:3px solid transparent;color:var(--soft)}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+main{padding-block:24px 90px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:20px}
+.bar p{margin:0;flex:1 1 300px}
+input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:min(300px,100%)}
+.act,a.act{font:inherit;font-size:15px;font-weight:600;cursor:pointer;border:1px solid var(--ink);border-radius:8px;padding:8px 14px;min-height:42px;background:none;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center}
+.act.main{background:var(--go);color:var(--bg)}
+.act:disabled{opacity:.4;cursor:default}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 16px}
+.wall img,.none{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--line);display:block}
+.wall b,.wall span{display:block;overflow-wrap:anywhere;line-height:1.35}
+.wall b{margin-top:8px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.row>div:first-child{flex:1 1 320px;overflow-wrap:anywhere}
+.row img{width:100%;border-radius:6px;background:#000;min-height:120px}
+.done{opacity:.55}
+.meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0 18px}.meter i{display:block;height:100%;background:var(--ink)}
+#job{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:10px max(16px,3vw);max-height:60vh;overflow:auto}
+#job pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:8px 0 0}
+summary{cursor:pointer;font-weight:600}
+[hidden]{display:none!important}
+</style>
+<header><h1>tunedex</h1><span id="where" class="soft small"></span></header>
+<nav><div role="tablist" id="tabs"></div></nav>
+<main id="view" aria-live="polite"><p class="soft">Reading the library…</p></main>
+<details id="job" hidden><summary id="jobtitle"></summary><pre id="joblog"></pre></details>
+<script>
+{
+const $ = id => document.getElementById(id);
+// Names come from file tags: every value goes through here before it joins HTML.
+const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false;
+
+const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
+const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowerCase());
+const finder = () => `<input id="find" type="search" placeholder="Artist or album" aria-label="Filter by artist or album" value="${e(find)}">`;
+
+const views = {
+  albums: {name: 'Albums', count: () => state.albums.length, html() {
+    if (!state.albums.length) return `<h2>No albums yet</h2><p>Import the first ones from <b>To import</b>. The library folder will be ${e(state.library)}.</p>`;
+    return `<div class="bar"><p>${plural(state.albums.length, 'album')}, ${plural(state.albums.reduce((n, a) => n + a.tracks, 0), 'track')}</p>${finder()}</div>
+      <div class="wall">${state.albums.filter(matches).map(a => `<div><img loading="lazy" alt="" src="/cover?id=${a.id}">
+      <b>${e(a.album)}</b><span class="small">${e(a.artist)}</span><span class="small soft">${a.year || ''} · ${e(a.quality)}</span>
+      ${a.holes.length ? `<span class="small hot">Missing track ${e(a.holes.join(', '))}</span>` : ''}
+      ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>`).join('')}</div>`;
+  }},
+  import: {name: 'To import', count: () => state.waiting.length, html() {
+    if (!state.source) return `<h2>No source folder</h2><p>Start with <code>tunedex ui --source DIR</code>, or set <code>source</code> in the config file.</p>`;
+    if (!state.waiting.length) return `<h2>Everything is imported</h2><p>New folders in ${e(state.source)} show up here.</p>`;
+    const ready = state.waiting.filter(w => !w.downloading);
+    return `<div class="bar"><p>From ${e(state.source)}. Only sure matches are imported; the others wait for your choice in the terminal.</p>
+      <button class="act main" data-import="${e(JSON.stringify(ready.flatMap(w => w.folders)))}" ${busy || !ready.length ? 'disabled' : ''}>Import all</button></div>` +
+      state.waiting.map(w => w.downloading ? `<div class="row done"><div><b>${e(w.name)}</b><br><span class="small">Still downloading</span></div></div>` :
+      `<div class="row"><div><b>${e(w.album || w.name)}</b> <span class="soft">${e(w.artist)}</span><br>
+        <span class="small soft">${plural(w.tracks, 'track')} · ${e(w.name)}</span>
+        ${w.joins ? `<br><span class="small">Adds ${e(w.extra.join(', '))} to ${e(w.joins)}, in your library</span>` : w.extra.length ? `<br><span class="small">Includes ${e(w.extra.join(', '))} from another folder</span>` : ''}
+        ${w.holes.length ? `<br><span class="small hot">Missing track ${e(w.holes.join(', '))}. An album with holes is not a sure match</span>` : ''}
+        ${w.skipped ? `<br><span class="small hot">Skipped before. Choose its match with: tunedex retry ${e(quote(state.library))}</span>` : ''}</div>
+        <button class="act" data-import="${e(JSON.stringify(w.folders))}" ${busy ? 'disabled' : ''}>Import</button></div>`).join('');
+  }},
+  missing: {name: 'Missing', count: () => state.albums.filter(a => a.holes.length).length, html() {
+    const rows = state.albums.filter(a => a.holes.length);
+    return rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
+      <span class="small">Missing track ${e(a.holes.join(', '))}</span></div>${search(a)}</div>`).join('') +
+      `<p class="soft small">For the titles, run <code>tunedex missing ${e(quote(state.library))}</code>. It asks MusicBrainz.</p>`
+      : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`;
+  }},
+  suspect: {name: 'Suspect audio', count: () => state.suspects.filter(s => !s.ok).length, html() {
+    const row = s => `<div class="row ${s.ok ? 'done' : ''}"><div><b>${e(s.title)}</b> <span class="soft">${e(s.artist)}, ${e(s.album)} · ${e(s.quality)}</span><br>
+      <span class="small">${e(s.notes.join('; '))}</span></div>
+      <button class="act" data-ok="${e(s.path)}" data-value="${!s.ok}">${s.ok ? 'Mark as suspect' : "It's fine"}</button>${s.ok ? '' : search(s)}
+      ${s.ok ? '' : `<img loading="lazy" alt="Spectrogram of ${e(s.title)}" src="/spectrum?path=${encodeURIComponent(s.path)}">`}</div>`;
+    const open = state.suspects.filter(s => !s.ok), fine = state.suspects.filter(s => s.ok);
+    return `<div class="bar"><p>${state.unchecked ? `${plural(state.unchecked, 'track')} not analyzed yet.` : 'Every track is analyzed.'}</p>
+      ${state.unchecked ? `<button class="act main" data-analyze ${busy ? 'disabled' : ''}>Analyze</button>` : ''}</div>
+      ${open.length ? `<p class="small soft">A sharp horizontal edge with black above it means the sound was cut there. A gradual fade is natural.</p>` : '<h2>Nothing suspect</h2>'}
+      ${open.map(row).join('')}${fine.length ? `<h2>Marked as fine</h2>${fine.map(row).join('')}` : ''}`;
+  }},
+  left: {name: 'Left to rebuild', count: () => state.left ? state.left.filter(a => !a.done).length : '', html() {
+    if (!state.left) return `<h2>No old library</h2><p>Start with <code>tunedex ui --old DIR</code>, or set <code>old</code> in the config file.</p>`;
+    const done = state.left.filter(a => a.done).length;
+    return `<div class="bar"><p>${done} of ${plural(state.left.length, 'album')} from ${e(state.old)} rebuilt</p>${finder()}</div>
+      <div class="meter"><i style="width:${state.left.length ? done / state.left.length * 100 : 0}%"></i></div>` +
+      state.left.filter(a => !a.done).filter(matches).map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
+      <span class="small soft">${plural(a.tracks, 'track')}</span></div>${search(a)}</div>`).join('');
+  }},
+};
+const quote = s => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
+
+function draw() {
+  if (!views[tab]) tab = 'albums';
+  $('tabs').innerHTML = Object.entries(views).map(([id, v]) => `<button role="tab" data-tab="${id}" aria-selected="${id === tab}">${v.name} ${v.count()}</button>`).join('');
+  $('where').textContent = state.library;
+  $('view').innerHTML = views[tab].html();
+}
+function drawJob(job) {
+  busy = job.running;
+  $('job').hidden = !job.title;
+  $('jobtitle').textContent = `${job.title}: ` + (job.running ? (job.total ? `${job.done} of ${job.total}` : 'running') : job.failed ? 'finished with problems, open for details' : 'finished');
+  const log = job.lines.join('\n');
+  if ($('joblog').textContent !== log) $('joblog').textContent = log;
+}
+function fail(message) { $('job').hidden = false; $('jobtitle').textContent = message; }
+async function call(path, body) {
+  const response = await fetch(path, body && {method: 'POST', headers: {'X-Tunedex': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const answer = await response.json();
+  if (!response.ok) throw Error(answer.error);
+  return answer;
+}
+async function load() {
+  try { state = await call('/api/state'); drawJob(state.job); draw(); if (busy) setTimeout(poll, 1000); }
+  catch (error) { fail(`Cannot read the library: ${error.message}`); }
+}
+async function poll() {
+  try {
+    drawJob(await call('/api/job'));
+    if (busy) setTimeout(poll, 1000); else load();
+  } catch (error) { fail(`tunedex does not answer: ${error.message}`); setTimeout(poll, 5000); }
+}
+async function act(path, body) {
+  try { await call(path, body); await load(); } catch (error) { fail(error.message); }
+}
+document.addEventListener('click', event => {
+  const b = event.target.closest('button');
+  if (!b) return;
+  if (b.dataset.tab) { tab = b.dataset.tab; find = ''; history.replaceState(null, '', '#' + tab); draw(); $('tabs').querySelector('[aria-selected=true]').focus(); }
+  else if (b.dataset.import) { b.disabled = true; act('/api/import', {folders: JSON.parse(b.dataset.import)}); }
+  else if ('analyze' in b.dataset) { b.disabled = true; act('/api/analyze', {}); }
+  else if (b.dataset.ok) act('/api/ok', {path: b.dataset.ok, ok: b.dataset.value === 'true'});
+});
+document.addEventListener('input', event => {
+  if (event.target.id !== 'find') return;
+  find = event.target.value; draw(); const box = $('find'); box.focus(); box.setSelectionRange(find.length, find.length);
+});
+addEventListener('focus', () => { if (state && !busy && !$('find')?.value) load(); });
+load();
+}
+</script>
+</html>

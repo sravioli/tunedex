@@ -54,13 +54,14 @@ Run `tunedex COMMAND -h` to see the options of a command.
 |---|---|
 | `tunedex import SOURCE [DESTINATION]` | Import SOURCE into the library. |
 | `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
-| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
+| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and write them to `missing.csv` with Exportify's columns. `-o FILE.m3u8` writes an M3U of MusicBrainz links instead. Changes nothing in the library. Leaves out the tracks you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live tracks; with `--keep VERSION` (or `keep` in the config file), also the other versions of a song you have in that version. `--live` keeps live tracks, `--no-fingerprint` matches by title and length only. |
 | `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
 | `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
 | `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
+| `tunedex ui [LIBRARY]` | Open a local web page to follow and run the building of a library. |
 
 ## Import
 
@@ -76,10 +77,11 @@ was, so torrents keep seeding.
 | `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. The old files go to the `.replaced` folder, as with upgrades. |
 | `--move` | Move the files instead of copying them. |
 | `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
+| `--only FOLDER` | Import only this album folder of SOURCE (`import` only). Repeat it for more folders. |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
 
-`retry` takes the same options, except `--auto`. `tunedex retry --list` only lists the
+`retry` takes the same options, except `--auto` and `--only`. `tunedex retry --list` only lists the
 skipped albums. Albums imported since they were skipped are left out.
 
 tunedex skips album folders that are still downloading (`.!qB`, `.part`,
@@ -88,6 +90,41 @@ of a track has better quality (bit depth, sample rate, then bitrate), it replace
 the old track. The old file goes to `~/.local/share/tunedex/beets-*.replaced`.
 
 At the end of a run, tunedex lists the albums it skipped and checks the new tracks.
+
+### Songs that arrive separately
+
+When some songs of an album are in another folder (`Deftones (2003)/07 - Battle-Axe.flac`
+next to `(2003) Deftones/`), tunedex imports the largest folder as the album, and then adds
+the others to it, matched against the same MusicBrainz release. This also works later: a
+folder with songs that an album of the library lacks goes into that album. The folders are
+recognized by their artist and album tags. When the album itself is not in the library yet,
+the songs wait, and `tunedex retry` offers them again.
+
+A folder that gets more songs after its import is imported again, for the new songs only.
+Folders imported by a tunedex older than this feature are recorded as they are now.
+
+### Fake quality
+
+`tunedex check` (also after an import) warns about lossless tracks that are probably
+upsampled from 44.1/48 kHz, made from a lossy file, or 24-bit with only 16-bit audio in them.
+It looks at 60 seconds of each track, so it can miss some, and it does not see 96 kHz audio
+upsampled to 192. Such a track loses against any other lossless copy: a real 16-bit one
+replaces it.
+
+## The page
+
+`tunedex ui` shows the albums of the library, the folders to import, the albums with holes,
+the suspect tracks with their spectrograms, and what is left to rebuild from an old library.
+Set its folders in `config.toml`, or use `--source` and `--old`:
+
+```toml
+source = "~/slsk/verified"   # where the album folders to import arrive
+old = "~/Music/flac"         # the library that the new one replaces
+```
+
+"Import" works like `tunedex import --auto`: it takes sure matches only. Choose the others in
+the terminal with `tunedex retry`. "It's fine" on a suspect track means that tunedex treats
+it as genuine. The page is reachable from this computer only.
 
 ## Hi-res editions
 
@@ -161,6 +198,9 @@ that tunedex prints at the start of an import.
 | `src/tunedex/config.py` | Paths, `config.toml` and the beets config that tunedex writes. |
 | `src/tunedex/scan.py` | Finds the album folders in a source. |
 | `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
+| `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |
+| `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
+| `src/tunedex/ui.py`, `ui.html` | The `ui` command: a local server and its page. |
 | `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
 | `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |
