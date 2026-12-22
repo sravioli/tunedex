@@ -783,8 +783,6 @@ def test_ui_commands(tmp_path, monkeypatch):
     for wrong in (f"{source}\n{a}", library, "/no/such"):  # Nested, the library itself, missing.
         with pytest.raises(ValueError):
             site.save_settings({"source": wrong})
-    site.start_tool({"tool": "dedupe", "dry-run": True, "prefer": "standard", "output": "/x"})
-    assert ran.pop() == (["dedupe", library, "--dry-run", "--prefer=standard"],)
     for bad in ({"tool": "dedupe", "prefer": "--yes"}, {"tool": "diff", "other": "--help"},
                 {"tool": "playlist", "filename": "../x.sh", "content": ""}):
         with pytest.raises(ValueError):
@@ -1064,6 +1062,72 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
                 {"tool": "backup", "restore": "../x.zip"}):
         with pytest.raises(ValueError):
             site.start_tool(bad)
+
+
+def test_ui_removes_only_the_chosen_duplicates(tmp_path, monkeypatch):
+    from beets.library import Library
+
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    root = tmp_path / "lib"
+    site = ui.Site(root, [], None)
+    library = Library(str(site.library_db), directory=str(root))
+    for album, titles in (("Single", "a"), ("Album", "ab"), ("Deluxe", "abc")):
+        library.add_album([library_item(root, f"Muse/{album}/{title}", album=album) for title in titles])
+
+    def folder(album):
+        return str(root / "Muse" / album)
+    ran = []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
+    with pytest.raises(ValueError, match="again"):
+        site.start_tool({"tool": "dedupe", "folders": [folder("Album")]})  # Nothing was looked for yet.
+    assert site.state()["duplicates"] is None
+    site.start_tool({"tool": "dedupe", "no-fingerprint": True})
+    site.job.thread.join(10)
+    assert not site.job.failed, site.job.lines
+    found = {row["folder"]: row for row in site.state()["duplicates"]}
+    assert set(found) == {folder("Single"), folder("Album")} and found[folder("Album")]["kept"]["folder"] == folder("Deluxe")
+    assert [song["title"] for song in found[folder("Album")]["songs"]] == ["a", "b"]
+    site.start_tool({"tool": "dedupe", "folders": [folder("Album")]})
+    assert ran.pop() == (["remove", folder("Album"), str(root), "--yes"],)
+    site.start_tool({"tool": "dedupe", "folders": [folder("Single"), folder("Album")]})  # Deluxe holds both.
+    assert len(ran.pop()) == 2
+    for bad in ([], [folder("Deluxe")], [folder("Album"), "/etc"]):
+        with pytest.raises(ValueError):
+            site.start_tool({"tool": "dedupe", "folders": bad})
+    one, two = ({"folder": folder(a), "tracks": n, "kept": {"folder": folder(b), "tracks": m}}
+                for a, n, b, m in (("Single", 1, "Album", 2), ("Album", 2, "Single", 1)))
+    monkeypatch.setattr(site, "duplicates", [one, two])
+    with pytest.raises(ValueError, match="keep one"):  # Each of them stands in for the other.
+        site.start_tool({"tool": "dedupe", "folders": [folder("Single"), folder("Album")]})
+    library.items("title:c").get().remove()  # The album that would stay has lost a song.
+    monkeypatch.setattr(site, "duplicates", list(found.values()))
+    assert folder("Album") not in {row["folder"] for row in site.state()["duplicates"]}
+    assert ran == []
+
+
+def test_failed_downloads_can_be_hidden(tmp_path, monkeypatch):
+    from tunedex import discography, ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    config.save_user_settings({"slskd_key": "k"})
+    site = ui.Site(tmp_path / "lib", [], None)
+    site.library_db.parent.mkdir(parents=True, exist_ok=True)
+    attempt = {"title": "Gore", "songs": {"x": [1, 1, "x", 1]}, "repairs": 0, "repaired": 0, "batches": ["b"], "better": None, "live": False}
+    discography.record_path(site.library_db).write_text(json.dumps({"g": [attempt], "h": [attempt]}))
+    transfers = [{"filename": "x", "batchId": "b", "state": "Completed, Errored", "username": "u"}]
+    monkeypatch.setattr(discography.soulseek, "connect", lambda: type("Slskd", (), {"transfers": lambda self, timeout=0: transfers})())
+    assert set(site.downloads()) == {"g", "h"}
+    site.hide_download("g")
+    assert set(site.downloads()) == {"h"}
+    downloads = discography.Downloads(site.library, site.library_db, [])
+    assert set(downloads.to_repair(transfers)) == {"h"}  # tunedex stops trying it by itself, too.
+    with pytest.raises(ValueError):
+        site.hide_download("other")
+    monkeypatch.setattr(downloads, "ask", lambda *args: True)
+    downloads.album("g", "Gore", False)
+    assert set(site.downloads()) == {"g", "h"}  # Asked for again.
 
 
 def test_soulseek_takes_only_the_right_song():

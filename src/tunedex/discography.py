@@ -34,6 +34,7 @@ from .strays import LENGTH_GAP
 from .text import norm_match
 
 KINDS = ("Albums", "EPs", "Singles", "Live", "Compilations", "Other")
+FAILED = ("held", "partial", "failed")  # The states of a download that needs another copy.
 FEW = 2  # Songs that a shared folder may lack: they are then searched one by one.
 CHECK_TIME = 60 * 60  # Seconds that a virus check between slskd and the sources may take.
 REPAIR_INTERVAL = 60 * 60
@@ -281,6 +282,25 @@ def read_record(library_db: Path) -> dict[str, list[dict]]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def hidden_path(library_db: Path) -> Path:
+    """The failed downloads that the person took off the page's list: release groups and `soulseek.song_id`s."""
+    return library_db.with_suffix(".hidden.json")
+
+
+def read_hidden(library_db: Path) -> set[str]:
+    path = hidden_path(library_db)
+    return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
+
+
+def set_hidden(library_db: Path, names: set[str], hide: bool) -> None:
+    before = read_hidden(library_db)
+    if (now := before | names if hide else before - names) != before:
+        path = hidden_path(library_db)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(sorted(now), ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
+
+
 @contextmanager
 def locked(library_db: Path, wait: bool = True):
     """One process at a time may ask for albums. Without `wait`, BlockingIOError if another one does."""
@@ -388,7 +408,7 @@ class Downloads:
         state = progress(self.record[group], transfers)
         if not state:
             return None
-        state |= {"title": attempt["title"], "songs": len(attempt["songs"]), "checking": 0, "again": attempt["repairs"] < MAX_REPAIRS}
+        state |= {"title": attempt["title"], "artist": attempt.get("artist", ""), "songs": len(attempt["songs"]), "checking": 0, "again": attempt["repairs"] < MAX_REPAIRS}
         if attempt.get("settled") or self.arrived is None:
             return state
         have = self.in_library(group)
@@ -429,10 +449,10 @@ class Downloads:
 
     def to_repair(self, transfers: list[dict]) -> dict[str, list[str]]:
         """The albums that lack files and are due for another try. Marks the complete ones as settled."""
-        due = {}
+        due, hidden = {}, read_hidden(self.library_db)
         for group, attempts in self.record.items():
             attempt = attempts[-1]
-            if attempt.get("settled") or attempt["repairs"] >= MAX_REPAIRS or time.time() - attempt["repaired"] < REPAIR_INTERVAL:
+            if group in hidden or attempt.get("settled") or attempt["repairs"] >= MAX_REPAIRS or time.time() - attempt["repaired"] < REPAIR_INTERVAL:
                 continue
             if lost := self.lost(group, attempt, transfers):
                 due[group] = lost
@@ -472,6 +492,7 @@ class Downloads:
 
     def album(self, group: str, title: str, live: bool, better: list[int] | None = None) -> bool:
         """Get an album, or what is still missing of it. `better`: only a copy that ranks above this."""
+        set_hidden(self.library_db, {group}, False)  # Asked for again: its problems count again.
         transfers = self.slskd.transfers()
         if attempts := self.record.get(group):
             attempt, state = attempts[-1], progress(attempts, transfers)
@@ -519,7 +540,7 @@ class Downloads:
                     raise
                 print(f"    {printable(copy.user)}: {printable(str(exc))}")
                 continue
-            attempt = {"title": title, "live": live, "better": better, "rank": copy_rank(copy), "batches": batches,
+            attempt = {"title": title, "artist": first.artist, "live": live, "better": better, "rank": copy_rank(copy), "batches": batches,
                        "songs": {copy.filename: list(track) for track, copy in choice.files.items()},
                        "repairs": attempts[-1]["repairs"] if attempts else 0, "repaired": 0}
             self.record[group] = [*attempts, attempt]

@@ -199,11 +199,13 @@ A desktop notification tells what was added, what needs a match and whether ther
 `tunedex ui` does what most of the other commands do, in the browser. It has four sections:
 
 - **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
-  (with their spectrum), the missing songs and the albums under 24-bit. Press a cover for the album's
-  songs and edition, to get a better copy or to remove it.
-- **Inbox**: the folders to import, the downloads and the queue, and the replaced files.
-- **Discover**: the albums of an artist, to download the ones you lack.
+  (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
+  cover for the album's songs and edition, to get a better copy, correct a wrong match or remove it.
+- **Inbox**: the folders to import, the downloads and the queue, and the replaced files. "Import options"
+  has the options of `tunedex import`; they count for the next import only.
+- **Discover**: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Settings**: changes `config.toml` (its comments stay), runs the tools, and holds the files they made.
+  "Find duplicate albums" lists them, and you choose which ones to remove.
 
 Two settings are for the page only:
 
@@ -216,7 +218,7 @@ old = "~/Music/flac"         # the library that the new one replaces
 "Choose a match" shows the MusicBrainz releases with their songs. It replaces `tunedex retry`, and also
 lists the albums that imports from other folders skipped. "It's fine" on a suspect song means that
 tunedex treats it as genuine. The page is reachable from this computer only, and never shows the saved keys.
-`UI-LEDGER.md` lists what the page cannot do yet.
+`UI-LEDGER.md` lists where the page differs from its mockups.
 
 The page has no build step. Its look comes from [Basecoat](https://github.com/hunvreus/basecoat), with
 [Lucide](https://lucide.dev) icons and the [Geist](https://github.com/vercel/geist-font) font; they are in
