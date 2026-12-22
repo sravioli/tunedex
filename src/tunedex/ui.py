@@ -19,6 +19,7 @@ from pathlib import Path
 
 from beets.library import Library
 from mutagen import File as MutagenFile
+from mutagen import MutagenError
 from PIL import Image
 
 from . import auto, dedupe, discography, soulseek, strays
@@ -39,11 +40,19 @@ from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_
 from .importer import pending_albums, skipped_albums
 from .playlist import search_words
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
-from .scan import albums_of, check_paths, still_downloading
+from .scan import AUDIO_EXTENSIONS, albums_of, check_paths, still_downloading
 from .spectrum import Verdicts
 from .text import VERSIONS
 
-PAGE = Path(__file__).with_name("ui.html")
+PAGE = Path(__file__).with_name("page")
+PAGE_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/page.css": ("page.css", "text/css; charset=utf-8"),
+    "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+    "/basecoat.css": ("vendor/basecoat.css", "text/css; charset=utf-8"),
+    "/geist.woff2": ("vendor/geist.woff2", "font/woff2"),
+    "/geist-mono.woff2": ("vendor/geist-mono.woff2", "font/woff2"),
+}
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
 LOG_LINES = 2000
 
@@ -115,6 +124,7 @@ class Job:
                     work = self.request = self.process = None
                     if self.waiting:
                         self.title, work, self.request = self.waiting.pop(0)
+                        self.stopping = False  # Only the one before was stopped.
                         self.done = self.total = 0
                         self.lines.append("")
                     else:
@@ -126,11 +136,16 @@ class Job:
         """The downloads that run or wait."""
         return [*([self.request] if self.request else []), *(request for _, _, request in self.waiting)]
 
-    def stop(self) -> None:
-        """Interrupt the task as Ctrl+C does: beets finishes the file it is writing. What waits is dropped."""
+    def stop(self, request: dict | None = None) -> None:
+        """Interrupt the task as Ctrl+C does: beets finishes the file it is writing. What waits is dropped.
+        With a `request`, only that download: the others go on."""
         with self.lock:
+            if request is not None and request != self.request:
+                self.waiting = [waiting for waiting in self.waiting if waiting[2] != request]
+                return
             self.stopping = True
-            self.waiting.clear()
+            if request is None:
+                self.waiting.clear()
             process = self.process
         if process and process.poll() is None:
             os.killpg(process.pid, signal.SIGINT)
@@ -193,7 +208,7 @@ class Site:
                               "notes": entry["notes"] if entry and not entry["ok"] else []})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
-                    suspects.append({"path": path, "id": soulseek.song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
+                    suspects.append({"path": path, "album_id": album.id, "id": soulseek.song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
                                      "quality": quality_text([item]), "notes": entry["notes"], "ok": entry["ok"],
                                      "search": qobuz_search_url(album.albumartist, item.title)})
             known = by_id.get(album.id)
@@ -205,9 +220,9 @@ class Site:
                 "holes": hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((item.bitdepth or 0 for item in items), default=0),
                 "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []),
-                "added": album.added or 0, "edition": [value for value in dict.fromkeys(
-                    (items[0].media if items else "", album.country, album.label, album.catalognum, album.albumdisambig))
-                    if value and value != "[none]"],
+                "added": album.added or 0, "edition": {name: value for name, value in (
+                    ("media", items[0].media if items else ""), ("country", album.country), ("label", album.label),
+                    ("number", album.catalognum), ("note", album.albumdisambig)) if value and value != "[none]"},
                 "search": qobuz_search_url(album.albumartist, album.album),
             })
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"], a["album"].casefold()))
@@ -556,13 +571,30 @@ class Site:
         source = art if art and Path(art).is_file() else os.fsdecode(item.path) if item else ""
         return thumbnail(source, Path(source).stat().st_mtime) if source and Path(source).is_file() else None
 
+    def folder_cover(self, name: str) -> bytes | None:
+        """The cover of a folder that waits to be imported."""
+        folder = Path(name).resolve()
+        inside = any(folder.is_relative_to(source.resolve()) for source in self.sources)
+        if not folder.is_dir() or not (inside or Path(name) in self.skipped()):
+            return None
+        paths = sorted(path for path in folder.iterdir() if path.is_file())
+        pictures = [path for path in paths if path.suffix.lower() in (".jpg", ".jpeg", ".png")]
+        named = [path for path in pictures if path.stem.lower() in ("cover", "folder", "front")]
+        for path in [*named, *pictures, *[path for path in paths if path.suffix.lower() in AUDIO_EXTENSIONS][:1]]:
+            try:
+                if data := thumbnail(str(path), path.stat().st_mtime):
+                    return data
+            except (OSError, MutagenError):  # A broken file: the next one may do.
+                continue
+        return None
+
     def spectrogram(self, path: str) -> bytes | None:
         # Only tracks tunedex has analyzed: the page cannot make ffmpeg read any other file.
         if path not in Verdicts(self.verdicts_record).entries:
             return None
         result = subprocess.run(
             ["ffmpeg", "-nostdin", "-v", "error", "-ss", "30", "-t", "60", "-i", path, "-lavfi",
-             "showspectrumpic=s=900x360:mode=combined:scale=log:legend=1", "-frames:v", "1", "-f", "image2pipe",
+             "showspectrumpic=s=1420x560:mode=combined:scale=log:legend=0", "-frames:v", "1", "-f", "image2pipe",
              "-c:v", "png", "-"], capture_output=True)
         return result.stdout if result.returncode == 0 and result.stdout else None
 
@@ -599,7 +631,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "private, max-age=300" if kind.startswith("image/") else "no-store")
+            self.send_header("Cache-Control", "private, max-age=300" if kind.startswith(("image/", "font/")) else "no-store")
             try:
                 self.end_headers()
                 self.wfile.write(body)
@@ -615,8 +647,9 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             url = urllib.parse.urlsplit(self.path)
             query = dict(urllib.parse.parse_qsl(url.query))
             try:
-                if url.path == "/":
-                    return self.answer(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                if url.path in PAGE_FILES:
+                    name, kind = PAGE_FILES[url.path]
+                    return self.answer(200, (PAGE / name).read_bytes(), kind)
                 if url.path == "/api/state":
                     return self.json(site.state())
                 if url.path == "/file" and query.get("name") in site.files():
@@ -633,6 +666,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 image = None
                 if url.path == "/cover" and query.get("id", "").isdecimal():
                     image, kind = site.cover(int(query["id"])), "image/jpeg"
+                elif url.path == "/cover" and query.get("folder"):
+                    image, kind = site.folder_cover(query["folder"]), "image/jpeg"
                 elif url.path == "/spectrum":
                     image, kind = site.spectrogram(query.get("path", "")), "image/png"
                 return self.answer(200, image, kind) if image else self.json({"error": "not found"}, 404)
@@ -652,7 +687,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/run":
                     site.start_tool(body)
                 elif self.path == "/api/stop":
-                    site.job.stop()
+                    site.job.stop(body.get("request"))
                 elif self.path == "/api/matches":
                     return self.json(site.matches(body))
                 elif self.path == "/api/artists":
@@ -698,7 +733,7 @@ def run(library: Path, sources: list[Path], old: Path | None, port: int, open_br
     port = server.server_address[1]
     server.RequestHandlerClass = handler(site, port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Library: {library}\nSource:  {', '.join(map(str, sources)) or '(none: set it on the Settings tab)'}\n"
+    print(f"Library: {library}\nSource:  {', '.join(map(str, sources)) or '(none: set it under Settings)'}\n"
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
     threading.Thread(target=site.watch_downloads, daemon=True).start()
     if open_browser:
