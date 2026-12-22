@@ -13,7 +13,7 @@ from pathlib import Path
 from beets.importer.state import ImportState
 from beets.library import Library
 
-from . import strays
+from . import discography, strays
 from .check import run_check
 from .config import BEET, added_since, make_config, organizer_library_db, run_beets, user_setting, write_config
 from .lyrics import lyrics_pass
@@ -70,7 +70,7 @@ def beet_import_command(config_path: Path, album_dirs: list[Path],
 
 
 def preview_albums(album_dirs: list[Path], final_destination: Path,
-    auto: bool = False, fingerprint: bool = False, partial: bool = False, incomplete: bool = False,
+    auto: bool = False, fingerprint: bool = False, partial: bool = False, incomplete: bool = False, release: str = "",
 ) -> int:
     """Match albums into a throwaway DB, in place, and print beets' planned paths.
 
@@ -82,14 +82,14 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
             make_config(final_destination, temp_root / "library.db", preview=True, auto=auto,
-                        fingerprint=fingerprint, partial=partial, incomplete=incomplete),
+                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release)),
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
-        result = run_beets(beet_import_command(config_path, album_dirs))
-        if result.returncode != 0:
-            print(f"Preview import failed (exit code {result.returncode}).", file=sys.stderr)
-            return result.returncode
+        result = run_beets(beet_import_command(config_path, album_dirs, release=release))
+        if result:
+            print(f"Preview import failed (exit code {result}).", file=sys.stderr)
+            return result
         print("\nProposed destination paths:", flush=True)
         # Exits non-zero with "No matching items found" when every album was skipped.
         return run_beets([*BEET, "-c", str(config_path), "move", "--pretend"])
@@ -234,28 +234,37 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         print("\n".join(f"  {album}" for album in more_songs))
     if len(pending) < len(albums):
         print(f"Already imported, passed over: {len(albums) - len(pending)}")
-    plan = strays.plan([strays.read_folder(album) for album in pending],
+    release, as_is = getattr(args, "release", None) or "", getattr(args, "as_is", False)  # `import` only.
+    folders_read = [strays.read_folder(album) for album in pending]
+    # Without --auto the user decides on each match.
+    known = discography.releases_of(folders_read, library_db) if args.auto and not release and not as_is else {}
+    for folder in folders_read:
+        folder.release = known.get(folder.path, folder.release)
+    if known:
+        print(f"\nDownloaded by tunedex, so the release is known ({len(known)}):")
+        print("\n".join(f"  {path}" for path in known))
+    plan = strays.plan(folders_read,
                        strays.library_albums(library_db, destination), args.force)
     if plan.strays:
         print(f"\nSongs for an album in another folder or in the library ({len(plan.strays)}), imported last:")
         for stray in plan.strays:
             print(f"  {stray.path.name}: {', '.join(track.title for track in stray.tracks)}")
-    batches = [([folder.path for folder in group], incomplete)
-               for group, incomplete in ((plan.normal, False), (plan.incomplete, True)) if group]
+    batches = [(rest, incomplete, "") for group, incomplete in ((plan.normal, False), (plan.incomplete, True))
+               if (rest := [folder.path for folder in group if folder.path not in known])]
+    batches += [([folder.path], False, known[folder.path]) for folder in (*plan.normal, *plan.incomplete) if folder.path in known]
     # Folders that may be songs of an album with holes, under the name of their single: only
     # MusicBrainz knows the titles of the holes, so they wait until the albums are imported.
     singles: list[strays.Album] = []
-    release, as_is = getattr(args, "release", None) or "", getattr(args, "as_is", False)  # `import` only.
     if release and pending:
         # The user chose: the largest folder is that release, and the other ones join it.
         folders = sorted((*plan.normal, *plan.incomplete, *plan.strays), key=lambda f: (-len(f.tracks), str(f.path)))
         plan = strays.Plan(normal=folders[:1], strays=folders[1:])
-        batches = [([folders[0].path], False)]
+        batches = [([folders[0].path], False, release)]
     elif not as_is and not args.dry_run and not args.force:
         albums_here = [*strays.library_albums(library_db, destination), *plan.normal, *plan.incomplete]
-        singles = [folder for folder in plan.normal if strays.maybe_songs_of(folder, albums_here)]
+        singles = [folder for folder in plan.normal if folder.path not in known and strays.maybe_songs_of(folder, albums_here)]
         later = {single.path for single in singles}
-        batches = [(rest, incomplete) for folders, incomplete in batches
+        batches = [(rest, incomplete, match) for folders, incomplete, match in batches
                    if (rest := [path for path in folders if path not in later])]
 
     if args.dry_run:
@@ -265,12 +274,12 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             "Lyrics, artwork and ReplayGain are skipped, and so are the songs imported last."
         )
         try:
-            result_code = max([preview_albums(folders, destination, args.auto, args.fingerprint, args.partial, incomplete)
-                               for folders, incomplete in batches], default=0)
+            result_code = max([preview_albums(folders, destination, args.auto, args.fingerprint, args.partial, incomplete, match)
+                               for folders, incomplete, match in batches], default=0)
         except KeyboardInterrupt:
             print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
             return 130
-        print(f"\nPreview finished. Albums checked: {sum(len(folders) for folders, _ in batches)}.")
+        print(f"\nPreview finished. Albums checked: {sum(len(folders) for folders, *_ in batches)}.")
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
@@ -318,8 +327,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
     unanswered: list[Path] = []
     try:
         strays.forget(statefile, more_songs)
-        for folders, incomplete in batches:
-            failures |= beets_import(folders, release, incomplete=incomplete, chosen=bool(release))
+        for folders, incomplete, match in batches:
+            failures |= beets_import(folders, match, incomplete=incomplete, chosen=bool(match))
         songs: list[tuple[strays.Album, int]] = []
         if singles:
             print(f"\nLooking up whether {len(singles)} folder(s) hold songs that albums lack...", flush=True)
@@ -343,7 +352,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             print(f"\n{stray.path.name}: for {album.artist} - {album.name}", flush=True)
             # Never with force: it would replace the whole album by these songs.
             strays.forget(statefile, [stray.path])
-            failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id)
+            failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id,
+                                     chosen=stray.path in known)
         level_album_gain(config_path, library_db, destination, import_started)
     except KeyboardInterrupt:
         interrupted, failures = True, 1

@@ -267,7 +267,11 @@ class Site:
         downloading = [folder for folder in folders if still_downloading(folder)]
         _, pending = pending_albums([f for f in folders if f not in downloading], self.library_db)
         skipped = set(self.skipped())
-        plan = strays.plan([strays.read_folder(folder) for folder in pending], have)
+        read = [strays.read_folder(folder) for folder in pending]
+        known = discography.releases_of(read, self.library_db)
+        for folder in read:
+            folder.release = known.get(folder.path, folder.release)
+        plan = strays.plan(read, have)
         rows = {folder.path: self.waiting_row(folder, folder.path in skipped)
                 for folder in (*plan.normal, *plan.incomplete)}
         folders_by_path = {folder.path: folder for folder in (*plan.normal, *plan.incomplete)}
@@ -283,6 +287,10 @@ class Site:
                 rows[stray.path] = self.waiting_row(stray, stray.path in skipped) | {
                     "joins": f"{target.artist} – {target.name}" if target else "",
                     "extra": [track.title for track in stray.tracks], "holes": []}
+        # The numbers in the files may be those of a longer edition: these albums are complete.
+        for path in known:
+            if path in rows:
+                rows[path] |= {"known": True, "holes": [], "skipped": False}
         rows |= {folder: {"name": folder.name, "downloading": True} for folder in downloading}
         return sorted(rows.values(), key=lambda row: row["name"].casefold())
 

@@ -26,7 +26,6 @@ from requests.exceptions import RequestException
 from beetsplug.quality_upgrade import quality
 
 from . import soulseek, strays
-from .albums import album_in
 from .config import organizer_data_dir, user_setting, verdicts_path
 from .playlist import Wanted, search_words, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
@@ -60,6 +59,7 @@ class Edition(NamedTuple):
     media: str
     releases: int
     tracks: tuple[Track, ...]
+    release: str = ""  # The MusicBrainz ID of one of them.
 
 
 @lru_cache(maxsize=1)
@@ -178,7 +178,7 @@ def editions(group: str) -> tuple[Edition, ...]:
             if not track["recording"].get("video"))
         if tracks:
             edition = Edition(release["title"], release["artist_credit"][0]["name"], (release.get("date") or "")[:4],
-                              " + ".join(dict.fromkeys(medium.get("format") or "?" for medium in media)), 1, tracks)
+                              " + ".join(dict.fromkeys(medium.get("format") or "?" for medium in media)), 1, tracks, release["id"])
             found.setdefault(tuple(norm_match(track.title) for track in tracks), []).append(edition)
     # A record has its songs on more discs than the CD: the one with the fewest gives the discs.
     same = [min(group, key=lambda edition: (edition.tracks[-1].disc, edition.year or "9999"))._replace(releases=len(group))
@@ -322,6 +322,29 @@ def item_rank(item, verdicts: dict[str, dict]) -> list[int]:
         return [0, 0, 0, 0, 0]
     entry = verdicts.get(str(item.filepath)) or {}
     return [1, not entry.get("notes") or bool(entry.get("ok")), not item.get("vinyl"), bits, rate]
+
+
+def releases_of(folders: list[strays.Album], library_db: Path) -> dict[Path, str]:
+    """The release of each source folder that is an album downloaded here, or songs of it. Only if all its
+    songs are there: a part of it, imported as that release, would count as the album."""
+    releases: dict[Path, str] = {}
+    record = read_record(library_db)
+    files = {folder.path: {norm_match(file.stem) for file in audio_files(folder.path)} for folder in folders} if record else {}
+    for group, attempts in record.items():
+        for attempt in attempts:
+            songs = {norm_match(PureWindowsPath(name.replace("/", "\\")).stem): tuple(track[:3])
+                     for name, track in attempt["songs"].items()}
+            mine = [folder for folder in folders if files[folder.path] and files[folder.path] <= songs.keys()]
+            tracks = {tuple(track[:3]) for track in attempt["songs"].values()}
+            if {songs[name] for folder in mine for name in files[folder.path]} != tracks:
+                continue
+            try:
+                edition = next((one for one in editions(group) if {track[:3] for track in one.tracks} == tracks), None)
+            except ValueError:  # MusicBrainz is busy: beets then looks for the match itself.
+                continue
+            if edition and all(folder.key[0] == norm_match(edition.artist) for folder in mine):
+                releases |= {folder.path: edition.release for folder in mine}
+    return releases
 
 
 class Downloads:
@@ -564,6 +587,7 @@ def download(groups: list[dict], library: Path, library_db: Path, sources: list[
 
 def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -> int:
     """Look for a better copy of an album of the library."""
+    from .albums import album_in  # Here: it needs the importer, which needs this module.
     album = album_in(Library(str(library_db), directory=str(library)), folder)
     if not album.mb_releasegroupid:
         raise ValueError("this album has no MusicBrainz release: choose its match first")

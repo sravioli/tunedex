@@ -133,6 +133,7 @@ const views = {
       list.sort((a, b) => (a.album || a.name).localeCompare(b.album || b.name)).map(w => { const key = w.folders[0]; return `<div class="row"><div><b>${e(w.album || w.name)}</b><br>
         <span class="small soft">${plural(w.tracks, 'track')} · ${e(state.sources.length > 1 ? w.folders[0] : w.name)}</span>
         ${w.joins ? `<br><span class="small">Adds ${e(w.extra.join(', '))} to ${e(w.joins)}, in your library</span>` : w.extra.length ? `<br><span class="small">Includes ${e(w.extra.join(', '))} from another folder</span>` : ''}
+        ${w.known ? '<br><span class="small">Complete, and the match is known from the download</span>' : ''}
         ${w.holes.length ? `<br><span class="small hot">Missing track ${e(w.holes.join(', '))}</span>` : ''}
         ${w.skipped ? '<br><span class="small hot">Skipped before: no sure match</span>' : ''}</div>
         <button class="act" data-pick="${e(key)}" aria-expanded="${picker?.key === key}">${picker?.key === key ? 'Close' : 'Choose match'}</button>

@@ -87,11 +87,12 @@ def library_albums(library_db: Path, library: Path) -> list[Album]:
 
 
 def album_for(folder: Album, albums: list[Album]) -> Album | None:
-    """The album `folder` belongs to: same artist and name, edition marks aside. Of several,
-    the one of the same release, then of exactly its name, then one whose holes its track
+    """The album `folder` belongs to: the same release, or the same artist and name, edition marks
+    aside. Of several, the one of the same release, then of exactly its name, then one whose holes its track
     numbers fit, then the largest."""
     numbers = {(track.disc, track.number) for track in folder.tracks}
-    same = [album for album in albums if album.key == folder.key and all(folder.key)]
+    same = [album for album in albums if folder.release and album.release == folder.release
+            or album.key == folder.key and all(folder.key)]
     return max(same, key=lambda album: (bool(folder.release) and album.release == folder.release,
                                         norm_match(album.name) == norm_match(folder.name),
                                         len(numbers & set(album.holes())), len(album.tracks)), default=None)
