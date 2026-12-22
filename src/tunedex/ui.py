@@ -17,12 +17,13 @@ from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from beets import config
 from beets.library import Library
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, dedupe, discography, soulseek, strays
+from . import auto, dedupe, discography, fingerprint, soulseek, strays
 from .backup import output_dir
 from .check import embedded_cover
 from .config import (
@@ -38,7 +39,7 @@ from .config import (
 )
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
-from .playlist import search_words
+from .playlist import search_words, title_key
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, albums_of, check_paths, still_downloading
 from .spectrum import Verdicts
@@ -61,7 +62,7 @@ IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics
 TOOLS = {
     "check": (("fast",), {}),
     "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
-    "dedupe": (("dry-run", "yes", "force", "no-fingerprint"), {"keep": VERSIONS, "prefer": dedupe.PREFERENCES}),
+    "dedupe": (("force", "no-fingerprint"), {"keep": VERSIONS, "prefer": dedupe.PREFERENCES}),
     "lyrics": (("force",), {}),
     "diff": ((), {}),
     "playlist": (("yes",), {}),
@@ -166,10 +167,12 @@ class Site:
     def __init__(self, library: Path, sources: list[Path], old: Path | None) -> None:
         self.verdicts_lock, self.matches_lock = threading.Lock(), threading.Lock()
         self.job = Job()
+        config.resolve()  # beets reads its settings on first use, which is not safe in two requests at once.
         self.use(library, sources, old)
 
     def use(self, library: Path, sources: list[Path], old: Path | None) -> None:
         self.library, self.sources, self.old = library, sources, old
+        self.duplicates: list[dict] | None = None  # What the last search for duplicate albums found.
         self.library_db = organizer_library_db(library)
         self.verdicts_record = verdicts_path(self.library_db)
         # The lists of missing tracks and the playlists' CSVs, to download from the page.
@@ -185,9 +188,10 @@ class Site:
             "library": str(self.library), "sources": [{"path": str(source), "found": source.is_dir()} for source in self.sources],
             "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
+            "files": sorted(({"name": name, "when": (self.outputs / name).stat().st_mtime} for name in self.files()), key=lambda file: -file["when"]),
             "waiting": self.waiting(have), "left": self.left(have), "job": self.job.state(),
             "replaced": self.replaced(), "wanted": self.wanted(),
-            "noHires": recorded_no_hires(), "files": self.files(), "settings": self.settings(),
+            "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": self.settings(),
         }
 
     def albums(self, by_id: dict[int, strays.Album]) -> tuple[list[dict], list[dict], int]:
@@ -214,7 +218,7 @@ class Site:
             known = by_id.get(album.id)
             albums.append({
                 "id": album.id, "folder": str(items[0].filepath.parent) if items else "",
-                "release": album.mb_albumid or "", "artist": album.albumartist, "album": album.album,
+                "release": album.mb_albumid or "", "artistId": album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_text(items),
                 "vinyl": any(item.get("vinyl") for item in items),
                 "holes": hole_names(known) if known else [], "fakes": fakes,
@@ -244,7 +248,7 @@ class Site:
                 "folder": str(path.parent.relative_to(folder)), "artist": item.albumartist or item.artist,
                 "album": item.album, "files": [], "size": 0, "when": 0})
             album["files"].append({"path": str(path.relative_to(folder)), "title": item.title,
-                                   "quality": quality_text([item]), "now": quality_text([now]) if now else ""})
+                                   "quality": quality_text([item]), "size": stat.st_size, "now": quality_text([now]) if now else ""})
             album["size"] += stat.st_size
             album["when"] = max(album["when"], stat.st_ctime)  # When it was moved here.
         return sorted(albums.values(), key=lambda album: -album["when"])
@@ -273,7 +277,66 @@ class Site:
         states = {soulseek.song_id(song): state | {"title": song.title} for song in songs
                   if (state := downloads.song_status(soulseek.progress(song, transfers)))}
         states |= {group: downloads.status(group, transfers) for group in downloads.record}
-        return {name: state for name, state in states.items() if state}
+        hidden = discography.read_hidden(self.library_db)
+        return {name: state for name, state in states.items()
+                if state and not (name in hidden and state["state"] in discography.FAILED)}
+
+    def hide_download(self, name: str) -> None:
+        """Take a failed download off the list, until the person asks for it again."""
+        if self.downloads().get(name, {}).get("state") not in discography.FAILED:
+            raise ValueError("not a failed download")
+        discography.set_hidden(self.library_db, {name}, True)
+
+    def duplicates_now(self, albums: list[dict]) -> list[dict] | None:
+        """The duplicates found, without those where either album has changed since."""
+        tracks = {album["folder"]: album["tracks"] for album in albums}
+        return self.duplicates and [row for row in self.duplicates if all(
+            tracks.get(album["folder"]) == album["tracks"] for album in (row, row["kept"]))]
+
+    def find_duplicates(self, body: dict) -> None:
+        def work(job: Job) -> int:
+            library = self.open_library()
+            albums = {album.id: (f"{album.albumartist} - {album.album}", album.albumartist, list(album.items()))
+                      for album in (library.albums() if library else [])}
+
+            def compare(first: Path, second: Path) -> float | None:
+                return None if job.stopping else fingerprint.similarity(first, second)
+            found = dedupe.redundant_albums(albums, body.get("keep") or user_setting("keep") or None,
+                                            body.get("prefer") or user_setting("prefer") or "deluxe",
+                                            None if body.get("no-fingerprint") is True else compare)
+            if job.stopping:
+                return 1
+
+            def shown(key: int) -> dict:
+                album, items = library.get_album(key), albums[key][2]
+                return {"id": key, "folder": str(items[0].filepath.parent), "artist": album.albumartist, "album": album.album,
+                        "year": album.original_year or album.year or 0, "tracks": len(items)}
+            rows, left_out = [], 0
+            for key, kept, reasons, lost in found:
+                if body.get("force") is not True and any(len(albums[k][2]) < dedupe.release_total(albums[k][2]) for k in (key, kept)):
+                    left_out += 1
+                    continue
+                there = {title_key(item.title): quality_text([item]) for item in albums[kept][2]}
+                songs = [{"title": item.title, "quality": quality_text([item]), "kept": there.get(title_key(item.title), "")}
+                         for item in sorted(albums[key][2], key=lambda item: (item.disc or 1, item.track or 0))]
+                rows.append(shown(key) | {"kept": shown(kept), "reasons": reasons, "lost": lost, "songs": songs})
+            self.duplicates = rows
+            job.lines.append(f"{len(rows)} duplicate album(s) found." + (f" {left_out} incomplete left out." if left_out else ""))
+            return 0
+        self.job.start("dedupe", work)
+
+    def remove_duplicates(self, folders: list[str]) -> None:
+        """Remove the chosen duplicates. For each of them, an album with its songs must stay."""
+        rows = {row["folder"]: row for row in self.duplicates_now(self.albums({})[0]) or []}
+        if not folders or not set(folders) <= set(rows):
+            raise ValueError("the library has changed: look for duplicate albums again")
+        for folder in folders:
+            seen = {folder}
+            while (folder := rows[folder]["kept"]["folder"]) in folders:
+                if folder in seen:
+                    raise ValueError("these albums hold the same songs: keep one of them")
+                seen.add(folder)
+        self.run_commands("remove", *(["remove", folder, str(self.library), "--yes"] for folder in folders))
 
     def discography(self, artist: dict, fresh: bool) -> dict:
         artist = {"id": str(artist["id"]), "name": str(artist["name"]), "details": [str(value) for value in artist["details"]]}
@@ -416,6 +479,8 @@ class Site:
                 if value not in values:
                     raise ValueError(f"{name}: {value}")
                 options.append(f"--{name}={value}")
+        if tool == "dedupe":
+            return self.remove_duplicates([str(folder) for folder in body["folders"]]) if "folders" in body else self.find_duplicates(body)
         library = str(self.library)
         if tool == "lyrics" and body.get("lyrics-jobs"):
             options.append(f"--lyrics-jobs={int(body['lyrics-jobs'])}")
@@ -442,6 +507,7 @@ class Site:
             suspects = {song["id"] for song in self.albums({})[1] if not song["ok"]}
             if not set(only) <= suspects | {song["id"] for song in self.wanted()}:
                 raise ValueError("neither a missing song nor a suspect track")
+            discography.set_hidden(self.library_db, set(only) or discography.read_hidden(self.library_db), False)
             from_suspects = bool(only) and set(only) <= suspects or body.get("suspects") is True
             return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library,
                                             *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)], request=body)
@@ -705,6 +771,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                         record_no_hires([str(body["name"])], set(recorded_no_hires()))
                     else:
                         forget_no_hires(str(body["name"]))
+                elif self.path == "/api/hide-download":
+                    site.hide_download(str(body["id"]))
                 elif self.path == "/api/ok":
                     site.set_ok(str(body["path"]), body["ok"] is True)
                 else:
