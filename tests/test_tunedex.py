@@ -1037,6 +1037,18 @@ def test_soulseek_takes_only_the_right_song():
     assert progress(song, [failed, done])["state"] == "done"
     assert progress(song, [failed, active]) == {"state": "active", "percent": 42}
 
+    # For a suspect track: the download that brought it does not count, and its format comes last.
+    from types import SimpleNamespace as T
+
+    from tunedex.soulseek import suspects_of
+    item = T(title="Hearts/Wires", artist="Deftones", albumartist="Deftones", comp=False, album="Gore", length=321.0,
+             added=1_800_000_000.0, bitdepth=24, samplerate=96000, filepath=Path("/m/a.flac"))
+    assert not suspects_of([item], {}) and not suspects_of([item], {"/m/a.flac": {"notes": ["fake"], "ok": True}})
+    [suspect] = suspects_of([item], {"/m/a.flac": {"notes": ["fake"], "ok": False}})
+    assert progress(suspect, [done | {"requestedAt": "2027-01-15T07:59:59.1234567"}]) is None  # `added` is 08:00 UTC.
+    assert progress(suspect, [done | {"requestedAt": "2027-01-15T08:00:01.1234567"}])["state"] == "done"
+    assert [c.user for c in choose(suspect, [vinyl, copy(user="same", bits=24, rate=96000), copy(user="cd")], set())] == ["cd", "same", "vinyl"]
+
 
 def test_soulseek_download(tmp_path, monkeypatch, capsys):
     import json

@@ -131,6 +131,10 @@ with the same title, version and length, and prefers a digital copy from the sam
 24-bit. Without such a file it takes none. The song lands in a folder of its own where slskd puts
 its downloads; make that folder, or the one where your checks release it, a `source`.
 
+`tunedex download --suspects`, or the Suspect audio tab, does the same for the tracks whose quality is
+suspect. It prefers a copy in another format than the suspect one, as the same fake is often shared by many.
+The import replaces the track only if the new copy is genuine.
+
 `tunedex discography ARTIST`, or the Artists tab, does the same for whole albums: it takes an album
 from one person, complete and lossless, in any of its editions. If the best copy lacks one or two
 songs, it looks for those one by one; if every copy lacks more, it takes none.

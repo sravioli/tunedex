@@ -19,12 +19,14 @@ from .config import (
     organizer_library_db,
     user_setting,
     user_sources,
+    verdicts_path,
     write_config,
 )
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
 from .notify import import_and_notify
 from .scan import albums_of, audio_files, check_paths
+from .spectrum import Verdicts
 from .text import VERSIONS
 
 
@@ -160,11 +162,14 @@ def build_parser() -> argparse.ArgumentParser:
                     "lossless copy with the same title, version and length. Needs `slskd_key`, an API key of slskd, "
                     f"in {CONFIG_PATH}. The songs arrive where slskd puts its downloads: import them from there.",
     )
-    command.add_argument("csv", type=Path, nargs="?", default=Path("missing.csv"), metavar="CSV",
-                         help="The list that `tunedex missing` made (default: %(default)s)")
+    command.add_argument("csv", type=Path, nargs="?", metavar="CSV",
+                         help="The list that `tunedex missing` made (default: missing.csv)")
     command.add_argument("library", type=Path, nargs="?", help=library_help)
     command.add_argument("--only", action="append", metavar="SONG",
                          help='Only this song, as "ARTIST / ALBUM / TITLE" (repeatable); another copy if it was downloaded before')
+    command.add_argument("--suspects", action="store_true",
+                         help="Instead of the songs of CSV, the tracks of LIBRARY that `tunedex check` found suspect: "
+                              "the import then replaces them")
 
     command = commands.add_parser(
         "discography", help="List the albums of an artist, or download them from Soulseek",
@@ -460,9 +465,13 @@ def run() -> int:
             parser.error(str(exc))
 
     if args.command == "download":
+        if args.suspects and args.library is None:
+            args.library = args.csv  # `tunedex download --suspects LIBRARY`: there is no CSV.
         library, library_db = imported_library(args.library)
         try:
-            songs = soulseek.songs_of(args.csv.expanduser(), Library(str(library_db), directory=str(library)).items())
+            items = Library(str(library_db), directory=str(library)).items()
+            songs = (soulseek.suspects_of(items, Verdicts(verdicts_path(library_db)).entries) if args.suspects
+                     else soulseek.songs_of((args.csv or Path("missing.csv")).expanduser(), items))
             if args.only:
                 songs = [song for song in songs if soulseek.song_id(song) in args.only]
             return soulseek.run(songs, again=bool(args.only))

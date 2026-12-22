@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
@@ -163,13 +164,23 @@ def choose(song: Wanted, found: list[Copy], tried: set[tuple[str, str]]) -> list
                if (copy.user, copy.filename) not in tried and names(song, copy.filename)
                and copy.seconds and song.duration and abs(copy.seconds - song.duration) <= LENGTH_GAP + 1]  # Whole seconds.
     return sorted(fitting, reverse=True, key=lambda copy: (
-        not is_vinyl(copy.filename), bool(album) and album in norm_match(copy.filename), copy.ready,
+        # The same fake is often shared by many: another format first.
+        not is_vinyl(copy.filename), (copy.bits, copy.rate) != song.suspect, bool(album) and album in norm_match(copy.filename), copy.ready,
         copy.bits, copy.rate, copy.speed))
+
+
+def when(file: dict, event: str) -> float:
+    """The time of "requestedAt" or "endedAt" of a transfer, by slskd's clock (UTC); 0 if unknown."""
+    try:
+        moment = datetime.fromisoformat(file[event])
+    except (KeyError, TypeError, ValueError):
+        return 0
+    return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
 
 
 def progress(song: Wanted, transfers: list[dict]) -> dict | None:
     """The newest download of `song`: {"state": "active" | "done" | "failed", "percent", "file": the one that is done}."""
-    mine = [file for file in transfers if names(song, file["filename"])]
+    mine = [file for file in transfers if names(song, file["filename"]) and when(file, "requestedAt") >= song.since]
     if not mine:
         return None
     states = [set(file["state"].split(", ")) for file in mine]
@@ -239,6 +250,18 @@ def songs_of(csv: Path, items) -> list[Wanted]:
     """The songs of a `tunedex missing` CSV that the library still lacks."""
     have = {(norm_match(item.album), title_key(item.title)) for item in items}
     return [song for song in read_exportify(csv) if (norm_match(song.album), title_key(song.title)) not in have]
+
+
+def suspect_song(item) -> Wanted:
+    """What to look for in place of a suspect library track."""
+    return Wanted(item.title, [item.artist if item.comp else item.albumartist or item.artist], item.album, item.length, "",
+                  since=item.added or 0, suspect=(item.bitdepth, item.samplerate))
+
+
+def suspects_of(items, verdicts: dict[str, dict]) -> list[Wanted]:
+    """The library tracks of suspect quality that the user has not marked as fine."""
+    return [suspect_song(item) for item in items
+            if (entry := verdicts.get(str(item.filepath))) and entry["notes"] and not entry["ok"]]
 
 
 def song_id(song: Wanted) -> str:

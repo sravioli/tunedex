@@ -168,7 +168,7 @@ class Site:
                 unchecked += entry is None
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
-                    suspects.append({"path": path, "title": item.title, "artist": album.albumartist, "album": album.album,
+                    suspects.append({"path": path, "id": soulseek.song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
                                      "quality": quality_text([item]), "notes": entry["notes"], "ok": entry["ok"],
                                      "search": qobuz_search_url(album.albumartist, item.title)})
             known = by_id.get(album.id)
@@ -216,10 +216,11 @@ class Site:
                 for song in soulseek.songs_of(path, library.items())]
 
     def downloads(self) -> dict[str, dict]:
-        """How far slskd is with the missing songs and the albums (by their MusicBrainz ID). Not part
+        """How far slskd is with the missing songs, the copies of suspect tracks and the albums (by their MusicBrainz ID). Not part
         of state(): slskd may be slow or off."""
         path, library = self.outputs / "missing.csv", self.open_library()
         songs = soulseek.songs_of(path, library.items()) if library and path.exists() else []
+        songs += soulseek.suspects_of(library.items(), Verdicts(self.verdicts_record).entries) if library else []
         albums = discography.read_record(self.library_db)
         if not songs and not albums or not user_setting("slskd_key"):
             return {}
@@ -394,9 +395,12 @@ class Site:
             return self.run_commands(tool, [tool, library, *([f"--restore={self.outputs / name}"] if name else [])])
         if tool == "download":
             only = [str(song) for song in body.get("songs") or []]
-            if not set(only) <= {song["id"] for song in self.wanted()}:
-                raise ValueError("not a missing song")
-            return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library, *(f"--only={song}" for song in only)])
+            suspects = {song["id"] for song in self.albums({})[1] if not song["ok"]}
+            if not set(only) <= suspects | {song["id"] for song in self.wanted()}:
+                raise ValueError("neither a missing song nor a suspect track")
+            from_suspects = bool(only) and set(only) <= suspects or body.get("suspects") is True
+            return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library,
+                                            *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)])
         if tool == "repair":
             albums = [discography.check_id(str(group)) for group in body["albums"]]
             if not albums:
