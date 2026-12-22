@@ -137,9 +137,9 @@ const views = {
     const marks = {have: 'In your library', incomplete: 'In your library, incomplete', waiting: 'Under “To import”'};
     const status = g => ({active: s => `Downloading, ${s.percent}%`, done: () => 'Downloaded, shows up under “To import” when its check is done', partial: s => `${plural(s.left, 'song')} did not arrive. Another copy is looked for within the hour, or press Download`, failed: () => 'The download failed. Download again to try another copy'})[downloads[g.id]?.state]?.(downloads[g.id]);
     const card = g => `<div><button class="cover" data-group="${e(g.id)}" aria-expanded="${d.opened === g.id}"><img loading="lazy" alt="" src="https://coverartarchive.org/release-group/${e(g.id)}/front-250"><b>${e(g.title)}</b></button>
-      <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}</span>` : ''}${status(g) && g.mark !== 'have' ? `<span class="small">${status(g)}</span>` : ''}
+      <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}${g.quality ? ` · ${e(g.quality)}` : ''}</span>` : ''}${status(g) && g.mark !== 'have' ? `<span class="small">${status(g)}</span>` : ''}
       ${key ? `<label class="check small"><input type="checkbox" id="get-${e(g.id)}"> Download</label>` : `<button class="act" data-copy="${e(`${d.artist.name} ${g.title}`)}">Copy</button>`}</div>${d.opened === g.id ? tracklist(d.editions[g.id]) : ''}`;
-    return html + Object.entries(Object.groupBy(d.groups, g => g.kind)).map(([kind, groups]) => { const wall = `<div class="wall">${groups.map(card).join('')}</div>`;
+    return html + Object.entries(Object.groupBy(d.groups, g => g.kind)).map(([kind, groups]) => { const wall = `${key ? `<div class="bar"><button class="act" data-all="${kind}"></button></div>` : ''}<div class="wall">${groups.map(card).join('')}</div>`;
       return kind === 'Albums' ? `<h2>Albums</h2>${wall}` : `<details id="kind-${kind}"><summary style="margin:24px 0 14px">${kind} ${groups.length}</summary>${wall}</details>`; }).join('') + (others && `<details id="others"><summary style="margin:24px 0 14px">Not this ${e(d.artist.name)}?</summary>${others}</details>`);
   }},
   missing: {name: 'Missing', count: () => state.albums.filter(a => a.holes.length).length, html() {
@@ -256,8 +256,10 @@ function tracklist(editions) {
     ${editions.length > 1 ? `<h2>Other editions</h2>${editions.slice(1).map((x, i) => `<details id="edition-${i}"><summary class="small">${e(x.album)}, ${about(x)}</summary>${songs(x)}</details>`).join('')}` : ''}</div></div>`;
 }
 const chosen = () => disco?.groups?.filter(g => form[`get-${g.id}`]) || [];
+const allChosen = kind => disco.groups.filter(g => g.kind === kind).every(g => form[`get-${g.id}`]);
 function countChosen() {
   const n = chosen().length;
+  document.querySelectorAll('[data-all]').forEach(b => { b.textContent = allChosen(b.dataset.all) ? 'Untick all' : 'Tick all'; });
   if ($('getmany')) { $('getmany').textContent = `Download ${plural(n, 'album')}`; $('getmany').disabled = !n || busy; }
 }
 async function loadRecent() { try { recent = await call('/api/recent'); if (tab === 'artists' && !disco) draw(); } catch {} } // Only a shortcut.
@@ -379,6 +381,7 @@ document.addEventListener('click', event => {
   else if (b.dataset.artist) loadDiscography([...(disco?.artists || []), ...recent].find(a => a.id === b.dataset.artist));
   else if ('fresh' in b.dataset) loadDiscography(disco.artist, true);
   else if (b.dataset.group) { const id = b.dataset.group; disco.opened = disco.opened === id ? null : id; if (disco.editions[id]?.error) delete disco.editions[id]; draw(); if (disco.opened && !disco.editions[id]) loadEditions(id); }
+  else if (b.dataset.all) { const on = !allChosen(b.dataset.all); disco.groups.filter(g => g.kind === b.dataset.all).forEach(g => { form[`get-${g.id}`] = $(`get-${g.id}`).checked = on; }); countChosen(); }
   else if ('getmany' in b.dataset) {
     const albums = chosen(), have = albums.filter(g => ['have', 'waiting'].includes(g.mark)).length;
     if (confirm(`Download ${plural(albums.length, 'album')} from Soulseek?${have ? ` You already have ${have} of them.` : ''}`)) { albums.forEach(g => form[`get-${g.id}`] = false); act('/api/run', {tool: 'discography', artist: disco.artist.id, albums: albums.map(g => g.id)}); }
