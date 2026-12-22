@@ -701,7 +701,7 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
         return response.status, response.read()
     own = {"X-Tunedex": "1"}
     started = []
-    monkeypatch.setattr(site.job, "start", lambda title, work: started.append(title))
+    monkeypatch.setattr(site.job, "start", lambda title, work, request=None: started.append(title))
     try:
         status, body = call("GET", "/api/state")  # A library that does not exist yet.
         state = json.loads(body)
@@ -986,6 +986,38 @@ def test_search_words():
     assert search_words("Björk", "Song (feat. X) (2011 Remaster)") == "Björk Song"
 
 
+def test_downloads_wait_for_their_turn():
+    import threading
+
+    from tunedex import ui
+    job, ran, gates = ui.Job(), [], [threading.Event() for _ in range(3)]
+    def work(i, fail=False):
+        def run(job):
+            ran.append(i)
+            assert gates[i].wait(5)
+            if fail:
+                raise OSError("no")
+        return run
+    job.start("Import", work(0))
+    with pytest.raises(ui.Busy):  # Only downloads wait.
+        job.start("Import", work(1))
+    job.start("Download", work(1, fail=True), {"songs": ["a"]})
+    job.start("Download", work(1), {"songs": ["a"]})  # Pressed twice.
+    job.start("Download", work(2), {"songs": ["b"]})
+    assert job.state()["waiting"] == [{"songs": ["a"]}, {"songs": ["b"]}] and job.state()["request"] is None
+    for gate in gates:
+        gate.set()
+    job.thread.join(5)
+    assert ran == [0, 1, 2] and not job.running and job.failed and job.asked() == []  # A failure does not end the queue.
+    gates[0].clear()
+    job.start("Download", work(0), {"songs": ["a"]})
+    job.start("Download", work(1), {"songs": ["b"]})
+    job.stop()
+    gates[0].set()
+    job.thread.join(5)
+    assert ran == [0, 1, 2, 0] and not job.running
+
+
 def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
     import json
 
@@ -1001,7 +1033,7 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
     assert [song["number"] for song in shown["songs"]] == [item.track for item in Library(str(site.library_db)).items()]
     assert json.dumps(shown) and shown["genres"] == [] and shown["edition"] == []
     ran = []
-    monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, request=None: ran.append(commands))
     folder = str(root / "Muse/Drones")
     site.start_tool({"tool": "remove", "folder": folder})
     assert ran.pop() == (["remove", folder, str(root), "--yes"],)

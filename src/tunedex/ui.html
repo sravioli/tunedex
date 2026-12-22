@@ -75,10 +75,20 @@ const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
 const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null, downloads = {}, disco = null, recent = [];
+let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null, downloads = {}, disco = null, recent = [], job = {waiting: []};
 const form = {}; // What the person typed, by input id: a redraw puts it back.
 
-const better = a => state.settings.values.slskd_key ? `<button class="act" data-better="${e(a.folder)}" ${busy ? 'disabled' : ''}>Better copy from Soulseek</button>` : '';
+// A button for a download: it waits for its turn if something else is running, and markAsked() says so.
+const ask = (body, label, more = '', off = false) => `<button class="act" data-ask="${e(JSON.stringify(body))}" ${more} ${off ? 'data-off disabled' : ''}>${label}</button>`;
+function markAsked() {
+  document.querySelectorAll('[data-ask]').forEach(b => {
+    const {request, waiting} = job, same = other => other && JSON.stringify(other) === b.dataset.ask;
+    b.dataset.label ??= b.textContent;
+    const now = same(request) ? 'Searching…' : waiting.some(same) ? 'Queued' : '';
+    b.textContent = now || b.dataset.label; b.disabled = !!now || 'off' in b.dataset;
+  });
+}
+const better = a => state.settings.values.slskd_key ? ask({tool: 'better', folder: a.folder}, 'Better copy from Soulseek') : '';
 const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
 const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowerCase());
 const finder = (by = 'Artist or album') => `<input id="find" type="search" placeholder="${by}" aria-label="Filter by ${by.toLowerCase()}" value="${e(find)}">`;
@@ -114,13 +124,13 @@ const progressText = d => ({
 const failed = d => ['held', 'partial', 'failed'].includes(d?.state);
 const progressHtml = d => `<span class="small ${failed(d) ? 'hot' : 'soft'}">${progressText(d)}</span>`;
 // An album has `songs`; a single song goes by its own ID to the tool of the Missing tab.
-const retryHtml = (id, d) => failed(d) ? `<button class="act" ${d.songs ? `data-retry="${e(JSON.stringify([id]))}"` : `data-download="${e(id)}"`} aria-label="Try another copy of ${e(d.title)}" ${busy ? 'disabled' : ''}>Try another copy</button>` : '';
+const retryHtml = (id, d) => failed(d) ? ask(d.songs ? {tool: 'repair', albums: [id]} : {tool: 'download', songs: [id]}, 'Try another copy', `title="${e(d.title)}"`) : '';
 // Another copy of a suspect track: how far it is, and the button to ask for one.
-const copyHtml = id => `${downloads[id] ? `${progressHtml(downloads[id])} ` : ''}<button class="act" data-download="${e(id)}" ${busy || downloads[id]?.state === 'active' ? 'disabled' : ''}>${downloads[id] ? 'Another copy' : 'Copy from Soulseek'}</button>`;
+const copyHtml = id => `${downloads[id] ? `${progressHtml(downloads[id])} ` : ''}${ask({tool: 'download', songs: [id]}, downloads[id] ? 'Another copy' : 'Copy from Soulseek', '', downloads[id]?.state === 'active')}`;
 const coming = () => {
   if (downloads.error) return `<p class="hot">${e(downloads.error)}</p>`;
   const list = Object.entries(downloads).filter(([, d]) => d.state !== 'done'), lost = list.filter(([, d]) => d.songs && failed(d)).map(([id]) => id);
-  return list.length ? `<div class="bar"><h2 style="margin:0;flex:1">On the way from Soulseek</h2>${lost.length > 1 ? `<button class="act" data-retry="${e(JSON.stringify(lost))}" ${busy ? 'disabled' : ''}>Try all ${lost.length} failed again</button>` : ''}</div>${list.map(([id, d]) => `<div class="row"><div><b>${e(d.title)}</b><br>${progressHtml(d)}${d.state === 'active' ? `<div class="meter" aria-hidden="true"><i style="width:${d.percent}%"></i></div>` : ''}</div>${retryHtml(id, d)}</div>`).join('')}` : '';
+  return list.length ? `<div class="bar"><h2 style="margin:0;flex:1">On the way from Soulseek</h2>${lost.length > 1 ? ask({tool: 'repair', albums: lost}, `Try all ${lost.length} failed again`) : ''}</div>${list.map(([id, d]) => `<div class="row"><div><b>${e(d.title)}</b><br>${progressHtml(d)}${d.state === 'active' ? `<div class="meter" aria-hidden="true"><i style="width:${d.percent}%"></i></div>` : ''}</div>${retryHtml(id, d)}</div>`).join('')}` : '';
 };
 
 const views = {
@@ -206,11 +216,11 @@ const views = {
     const soulseek = state.settings.values.slskd_key;
     const albums = Object.values(Object.groupBy(state.wanted, s => `${s.artist}\n${s.album}`));
     const songs = `<div class="bar"><p>${albums.length ? 'The songs to look for, as of the last search. “Copy” gives the words to paste into a Soulseek search.' : 'Look up the titles of the missing songs, to search for them on Soulseek.'}</p>
-      ${albums.length ? copy(state.wanted.map(s => s.search).join('\n'), 'Copy all') + (soulseek ? `<button class="act main" data-download="" ${busy ? 'disabled' : ''}>Download all</button>` : '') : ''}<button class="act ${albums.length ? '' : 'main'}" data-titles ${busy ? 'disabled' : ''}>${albums.length ? 'Look up again' : 'Look up the titles'}</button></div>` +
+      ${albums.length ? copy(state.wanted.map(s => s.search).join('\n'), 'Copy all') + (soulseek ? ask({tool: 'download', songs: []}, 'Download all', `data-confirm="Download ${plural(state.wanted.length, 'song')} from Soulseek?"`) : '') : ''}<button class="act ${albums.length ? '' : 'main'}" data-titles ${busy ? 'disabled' : ''}>${albums.length ? 'Look up again' : 'Look up the titles'}</button></div>` +
       (!albums.length ? '' : !soulseek ? '<p class="small soft">To download them from here, add an slskd API key on the <b>Settings</b> tab.</p>'
         : `<p class="small soft">“Download” takes the best lossless copy with the same title and length. Downloaded songs show up on the <b>To import</b> tab when their folder is one of the sources.</p>${state.sources.length ? '' : '<p class="hot">No source folder is set, so downloaded songs will not show up.</p>'}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`) +
       albums.map(list => `<div class="row"><div><b>${e(list[0].album)}</b> <span class="soft">${e(list[0].artist)}</span></div><div style="flex:1 0 100%">
-      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}${downloads[s.id] ? `<br>${progressHtml(downloads[s.id])}` : ''}</p>${soulseek ? `<button class="act" data-download="${e(s.id)}" ${busy || downloads[s.id]?.state === 'active' ? 'disabled' : ''}>${downloads[s.id] ? 'Another copy' : 'Download'}</button>` : ''}${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
+      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}${downloads[s.id] ? `<br>${progressHtml(downloads[s.id])}` : ''}</p>${soulseek ? ask({tool: 'download', songs: [s.id]}, downloads[s.id] ? 'Another copy' : 'Download', '', downloads[s.id]?.state === 'active') : ''}${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
     return songs + (rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
       <span class="small">Missing track ${e(a.holes.join(', '))}</span></div>${search(a)}</div>`).join('') +
       '' : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`);
@@ -223,7 +233,7 @@ const views = {
     const open = state.suspects.filter(s => !s.ok), fine = state.suspects.filter(s => s.ok);
     return `<div class="bar"><p>${state.unchecked ? `${plural(state.unchecked, 'track')} not analyzed yet.` : 'Every track is analyzed.'}</p>
       ${state.unchecked ? `<button class="act main" data-analyze ${busy ? 'disabled' : ''}>Analyze</button>` : ''}
-      ${open.length && state.settings.values.slskd_key ? `<button class="act" data-suspects ${busy ? 'disabled' : ''}>Get copies of all from Soulseek</button>` : ''}</div>
+      ${open.length && state.settings.values.slskd_key ? ask({tool: 'download', suspects: true}, 'Get copies of all from Soulseek', `data-confirm="Look on Soulseek for another copy of ${plural(open.length, 'suspect track')}?"`) : ''}</div>
       ${!open.length ? '' : !state.settings.values.slskd_key ? '<p class="small soft">To get other copies from here, add an slskd API key on the <b>Settings</b> tab.</p>'
         : `<p class="small soft">“Copy from Soulseek” takes the best lossless file with the same title and length. It shows up on the <b>To import</b> tab when its folder is one of the sources. The import replaces the suspect track only if the new one is genuine.</p>${state.sources.length ? '' : '<p class="hot">No source folder is set, so downloaded songs will not show up.</p>'}<p class="hot" id="copyerror">${e(downloads.error ?? '')}</p>`}
       ${open.length ? `<p class="small soft">A sharp horizontal edge with black above it means the sound was cut there. A gradual fade is natural.</p>` : '<h2>Nothing suspect</h2>'}
@@ -319,7 +329,7 @@ const allChosen = kind => disco.groups.filter(g => g.kind === kind).every(g => f
 function countChosen() {
   const n = chosen().length;
   document.querySelectorAll('[data-all]').forEach(b => { b.textContent = allChosen(b.dataset.all) ? 'Untick all' : 'Tick all'; });
-  if ($('getmany')) { $('getmany').textContent = `Download ${plural(n, 'album')}`; $('getmany').disabled = !n || busy; }
+  if ($('getmany')) { $('getmany').textContent = `Download ${plural(n, 'album')}`; $('getmany').disabled = !n; }
 }
 async function loadRecent() { try { recent = await call('/api/recent'); if (tab === 'artists' && !disco) draw(); } catch {} } // Only a shortcut.
 async function loadDiscography(artist, fresh) {
@@ -377,6 +387,7 @@ function draw() {
     const input = $(id);
     if (input?.type === 'checkbox') input.checked = value; else if (input && input.type !== 'file') input.value = value;
   }
+  markAsked();
 }
 // Terminal colors as spans: the codes of "\x1b[1;32m" become the classes a1 and a32. A reset has no style.
 function colored(text) {
@@ -389,11 +400,13 @@ function colored(text) {
   }, []);
 }
 let shownLog = '';
-function drawJob(job) {
-  busy = job.running;
+function drawJob(now) {
+  job = now; busy = job.running;
   $('job').hidden = !job.title;
   $('stop').hidden = !job.running; $('stop').disabled = job.stopping;
-  $('jobtitle').textContent = `${job.title}: ` + (job.running && job.stopping ? 'stopping' : job.running ? (job.total ? `${job.done} of ${job.total}` : 'running') : job.failed ? 'finished with problems, open for details' : 'finished');
+  $('stop').textContent = job.waiting.length ? 'Stop all' : 'Stop';
+  $('jobtitle').textContent = `${job.title}: ` + (job.running && job.stopping ? 'stopping' : job.running ? (job.total ? `${job.done} of ${job.total}` : 'running') : job.failed ? 'finished with problems, open for details' : 'finished') + (job.waiting.length ? `, ${job.waiting.length} queued` : '');
+  markAsked();
   const log = job.lines.join('\n');
   if (shownLog !== log) $('joblog').replaceChildren(...colored(shownLog = log));
 }
@@ -409,6 +422,7 @@ async function loadDownloads() {
   else if (tab === 'suspect') { document.querySelectorAll('[data-copy-of]').forEach(el => el.innerHTML = copyHtml(el.dataset.copyOf)); if ($('copyerror')) $('copyerror').textContent = now.error ?? ''; }
   // Only the list of downloads: a redraw would disturb who is choosing a match or typing.
   else if (tab === 'import') { $('coming').innerHTML = coming(); if (changed && !busy && !picker && !find) load(); }
+  markAsked();
 }
 setInterval(loadDownloads, 5000);
 function fail(message) { $('job').hidden = false; $('jobtitle').textContent = message; }
@@ -440,8 +454,12 @@ async function refresh() {
 }
 async function poll() {
   try {
+    const before = JSON.stringify([job.request, job.waiting]);
     drawJob(await call('/api/job'));
-    if (busy) setTimeout(poll, 1000); else load();
+    if (!busy) return load();
+    setTimeout(poll, 1000);
+    // The next one of the queue started: show what the last one did, unless a redraw would disturb.
+    if (JSON.stringify([job.request, job.waiting]) !== before && !picker && !document.activeElement?.matches('input, select, textarea')) load();
   } catch (error) { fail(`tunedex does not answer: ${error.message}`); setTimeout(poll, 5000); }
 }
 async function act(path, body) {
@@ -465,13 +483,11 @@ document.addEventListener('click', event => {
     Object.assign(form, {'match-artist': a.artist, 'match-album': a.album, 'match-release': ''});
     picker = {key: a.folder, library: true}; loadMatches([a.folder]);
   }
-  else if (b.dataset.better) act('/api/run', {tool: 'better', folder: b.dataset.better});
+  else if (b.dataset.ask) { if (!b.dataset.confirm || confirm(b.dataset.confirm)) act('/api/run', JSON.parse(b.dataset.ask)); }
   else if (b.dataset.remove) { if (confirm('Remove this album from the library? Its files go to the Replaced tab.')) { opened = picker = null; act('/api/run', {tool: 'remove', folder: b.dataset.remove}); } }
   else if (b.dataset.restore) act('/api/run', {tool: 'replaced', action: 'restore', paths: JSON.parse(b.dataset.restore)});
   else if (b.dataset.delete) { if (confirm(`Delete ${b.dataset.what} for good? This cannot be undone.`)) act('/api/run', {tool: 'replaced', action: 'delete', paths: JSON.parse(b.dataset.delete)}); }
   else if (b.dataset.unzip) { if (confirm(`Put the data of ${b.dataset.unzip} back? The present data is saved first. Your music files do not change.`)) act('/api/run', {tool: 'backup', restore: b.dataset.unzip}); }
-  else if (b.dataset.retry) act('/api/run', {tool: 'repair', albums: JSON.parse(b.dataset.retry)});
-  else if ('download' in b.dataset) { const one = b.dataset.download; if (one || confirm(`Download ${plural(state.wanted.length, 'song')} from Soulseek?`)) act('/api/run', {tool: 'download', songs: one ? [one] : []}); }
   else if (b.dataset.artist) loadDiscography([...(disco?.artists || []), ...recent].find(a => a.id === b.dataset.artist));
   else if ('fresh' in b.dataset) loadDiscography(disco.artist, true);
   else if (b.dataset.group) { const id = b.dataset.group; disco.opened = disco.opened === id ? null : id; if (disco.editions[id]?.error) delete disco.editions[id]; draw(); if (disco.opened && !disco.editions[id]) loadEditions(id); }
@@ -480,7 +496,6 @@ document.addEventListener('click', event => {
     const albums = chosen(), have = albums.filter(g => ['have', 'waiting'].includes(g.mark)).length;
     if (confirm(`Download ${plural(albums.length, 'album')} from Soulseek?${have ? ` You already have ${have} of them.` : ''}`)) { albums.forEach(g => form[`get-${g.id}`] = false); act('/api/run', {tool: 'discography', artist: disco.artist.id, albums: albums.map(g => g.id)}); }
   }
-  else if ('suspects' in b.dataset) { if (confirm(`Look on Soulseek for another copy of ${plural(state.suspects.filter(s => !s.ok).length, 'suspect track')}?`)) act('/api/run', {tool: 'download', suspects: true}); }
   else if ('titles' in b.dataset) act('/api/run', {tool: 'missing'});
   else if (b.dataset.copy) navigator.clipboard.writeText(b.dataset.copy).then(() => { const label = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = label, 1500); }, () => fail('The browser did not allow copying'));
   else if (b.dataset.release && picker.library) { const folder = picker.key; opened = picker = null; act('/api/run', {tool: 'rematch', folder, release: b.dataset.release}); }
