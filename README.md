@@ -137,7 +137,8 @@ songs, it looks for those one by one; if every copy lacks more, it takes none.
 
 If a song of the album then fails, or a check between slskd and the source folder holds it back,
 tunedex downloads another copy of that song only. `tunedex auto` and the open page do this by
-themselves, at most 3 times per album and once an hour; `tunedex repair` does it now.
+themselves, at most 3 times per album and once an hour; `tunedex repair` does it now, and
+`--album ID` (“Try another copy” on the page) without these limits.
 
 `tunedex better FOLDER`, or the button on an album, looks for a complete copy in a better quality.
 

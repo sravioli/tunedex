@@ -63,6 +63,7 @@ TOOLS = {
     "download": ((), {}),
     "discography": ((), {}),
     "better": ((), {}),
+    "repair": ((), {}),
 }
 
 
@@ -388,6 +389,11 @@ class Site:
             if not set(only) <= {song["id"] for song in self.wanted()}:
                 raise ValueError("not a missing song")
             return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library, *(f"--only={song}" for song in only)])
+        if tool == "repair":
+            albums = [discography.check_id(str(group)) for group in body["albums"]]
+            if not albums:
+                raise ValueError("choose an album first")
+            return self.run_commands("Download", [tool, library, *(f"--album={group}" for group in albums)])
         if tool == "discography":
             chosen = [discography.check_id(str(group)) for group in body["albums"]]
             if not chosen:

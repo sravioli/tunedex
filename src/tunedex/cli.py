@@ -190,6 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
                     "`tunedex auto` and the page do this by themselves.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--album", action="append", default=[], metavar="ID",
+                         help="Try this one at once, however often that was done (its MusicBrainz release group; repeatable)")
 
     command = commands.add_parser(
         "dedupe", help="Remove the albums whose tracks are all in a larger album",
@@ -444,6 +446,8 @@ def run() -> int:
     if args.command == "repair":
         library = library_arg(args.library, new=True)
         try:
+            if args.album:
+                return discography.retry(args.album, library, organizer_library_db(library), user_sources())
             return discography.repair(library, organizer_library_db(library), user_sources())
         except ValueError as exc:
             parser.error(str(exc))
