@@ -366,6 +366,31 @@ def releases_of(folders: list[strays.Album], library_db: Path) -> dict[Path, str
     return releases
 
 
+def downloads_of(folders: list[strays.Album], library_db: Path) -> dict[Path, str]:
+    """The download (its release group) that each source folder came from, also while it is only a part of it."""
+    downloads: dict[Path, str] = {}
+    record = read_record(library_db)
+    for folder in folders if record else ():
+        files = {norm_match(file.stem) for file in audio_files(folder.path)}
+        for group, attempts in record.items():
+            artist = attempts[-1].get("artist")
+            if files and (not artist or norm_match(artist) == folder.key[0]) and files <= {
+                    norm_match(PureWindowsPath(name.replace("/", "\\")).stem) for name in attempts[-1]["songs"]}:
+                downloads[folder.path] = group
+    return downloads
+
+
+def arriving(folders: list[strays.Album], library: Path, library_db: Path, sources: list[Path]) -> set[Path]:
+    """The source folders of albums that slskd still downloads, or that are still in the virus check."""
+    if not (found := downloads_of(folders, library_db)):
+        return set()
+    downloads = Downloads(library, library_db, sources)
+    transfers = downloads.slskd.transfers()
+    coming = {group for group in set(found.values())
+              if (state := downloads.status(group, transfers)) and state["state"] in ("active", "checking")}
+    return {path for path, group in found.items() if group in coming}
+
+
 class Downloads:
     """The albums asked for from Soulseek, and what became of them."""
 

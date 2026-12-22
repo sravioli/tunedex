@@ -7,11 +7,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
-from . import strays
-from .config import organizer_library_db
+from . import discography, strays
+from .config import organizer_library_db, user_setting
 from .importer import pending_albums
 from .notify import import_and_notify
 from .scan import albums_of, audio_files, still_downloading
@@ -99,7 +100,14 @@ def log(run_id: str) -> str:
 def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_dir: Path) -> int:
     """Import what is due, with the options of `tunedex import` in `args`."""
     library_db = organizer_library_db(destination)
-    folders = due(pending_albums(albums_of(sources), library_db)[1], library_db, time.time())
+    pending = pending_albums(albums_of(sources), library_db)[1]
+    if pending and user_setting("slskd_key"):
+        try:  # A slow download may add nothing for longer than QUIET.
+            coming = discography.arriving([strays.read_folder(folder) for folder in pending], destination, library_db, sources)
+            pending = [folder for folder in pending if folder not in coming]
+        except ValueError as exc:  # slskd may be off: nothing arrives then.
+            print(f"Cannot ask slskd what is still downloading: {exc}", file=sys.stderr)
+    folders = due(pending, library_db, time.time())
     if not folders:
         return 0  # Silent: the timer asks every few minutes.
     tried = strays.read_contents(record_path(library_db))

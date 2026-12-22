@@ -385,6 +385,7 @@ class Site:
         for folder in read:
             folder.release = known.get(folder.path, folder.release)
         plan = strays.plan(read, have)
+        downloads = discography.downloads_of(read, self.library_db)
         rows = {folder.path: self.waiting_row(folder, folder.path in skipped)
                 for folder in (*plan.normal, *plan.incomplete)}
         folders_by_path = {folder.path: folder for folder in (*plan.normal, *plan.incomplete)}
@@ -404,6 +405,8 @@ class Site:
         for path in known:
             if path in rows:
                 rows[path] |= {"known": True, "holes": [], "skipped": False}
+        for row in rows.values():  # The page hides them while these downloads go on.
+            row["downloads"] = sorted({downloads[path] for folder in row["folders"] if (path := Path(folder)) in downloads})
         for row in rows.values() if automatic else ():
             paths = [Path(folder) for folder in row["folders"]]
             if all(any(path.is_relative_to(source) for source in self.sources) for path in paths):
