@@ -1282,6 +1282,14 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     an_hour_later()
     discography.repair(library, library_db, [source])
     assert len(asked) == 5
+    people["fourth"] = (16, 44100)
+    assert discography.retry(["g"], library, library_db, [source]) == 0  # Unless the person asks for it.
+    assert asked.pop()[0] == "fourth" and last()["repairs"] == 1
+    end(bad)
+    assert discography.retry(["g"], library, library_db, [source]) == 1  # Nobody is left.
+    with pytest.raises(ValueError, match="not downloaded before"):
+        discography.retry(["x"], library, library_db, [source])
+    del people["fourth"]
     (source / "01 Lucky You.flac").write_bytes(b"")
 
     # All of it fails: the whole album from the next person, in a folder of its own.

@@ -575,6 +575,27 @@ def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -
     return 0
 
 
+def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path]) -> int:
+    """Look for another copy of what did not arrive of these albums, because the person asks for it."""
+    failed = False
+    with locked(library_db):
+        downloads = Downloads(library, library_db, sources)
+        if unknown := set(groups) - set(downloads.record):
+            raise ValueError(f"not downloaded before: {', '.join(sorted(unknown))}")
+        for group in groups:
+            attempt = downloads.record[group][-1]
+            attempt["repairs"] = 0  # The tries of its own start again too.
+            print(attempt["title"], flush=True)
+            try:
+                failed |= not downloads.album(group, attempt["title"], attempt["live"], attempt["better"])
+            except SlskdError as exc:
+                if exc.status in soulseek.HOPELESS:
+                    raise
+                print(f"    {printable(str(exc))}")
+                failed = True
+    return int(failed)
+
+
 def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
     """Look for another copy of the songs that did not arrive, a few times. Silent if there are none."""
     if all(attempts[-1].get("settled") for attempts in read_record(library_db).values()):

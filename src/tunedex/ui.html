@@ -82,7 +82,7 @@ const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowe
 const finder = () => `<input id="find" type="search" placeholder="Artist or album" aria-label="Filter by artist or album" value="${e(find)}">`;
 
 // How far a download from Soulseek is. An album counts its songs, a single song has no `songs`.
-const again = d => d.songs && d.again ? ' Another copy is looked for within the hour.' : ' Download again to try another copy.';
+const again = d => d.songs && d.again ? ' tunedex looks for another copy within the hour.' : '';
 const progressText = d => ({
   active: () => `Downloading, ${d.percent}%${d.songs ? `, ${d.songs - d.left} of ${plural(d.songs, 'song')}` : ''}${d.checking ? ` · ${d.checking} in the virus check` : ''}`,
   checking: () => `Downloaded, in the virus check${d.songs ? ` · ${d.songs - d.checking} of ${plural(d.songs, 'song')} through` : ''}`,
@@ -90,11 +90,14 @@ const progressText = d => ({
   partial: () => `${plural(d.left, 'song')} did not arrive.${again(d)}`,
   failed: () => `The download failed.${again(d)}`,
   done: () => 'Downloaded, look under “To import”'})[d.state]();
-const progressHtml = d => `<span class="small ${['held', 'partial', 'failed'].includes(d.state) ? 'hot' : 'soft'}">${progressText(d)}</span>`;
+const failed = d => ['held', 'partial', 'failed'].includes(d?.state);
+const progressHtml = d => `<span class="small ${failed(d) ? 'hot' : 'soft'}">${progressText(d)}</span>`;
+// An album has `songs`; a single song goes by its own ID to the tool of the Missing tab.
+const retryHtml = (id, d) => failed(d) ? `<button class="act" ${d.songs ? `data-retry="${e(JSON.stringify([id]))}"` : `data-download="${e(id)}"`} aria-label="Try another copy of ${e(d.title)}" ${busy ? 'disabled' : ''}>Try another copy</button>` : '';
 const coming = () => {
   if (downloads.error) return `<p class="hot">${e(downloads.error)}</p>`;
-  const list = Object.values(downloads).filter(d => d.state !== 'done');
-  return list.length ? `<h2>On the way from Soulseek</h2>${list.map(d => `<div class="row"><div><b>${e(d.title)}</b><br>${progressHtml(d)}${d.state === 'active' ? `<div class="meter" aria-hidden="true"><i style="width:${d.percent}%"></i></div>` : ''}</div></div>`).join('')}` : '';
+  const list = Object.entries(downloads).filter(([, d]) => d.state !== 'done'), lost = list.filter(([, d]) => d.songs && failed(d)).map(([id]) => id);
+  return list.length ? `<div class="bar"><h2 style="margin:0;flex:1">On the way from Soulseek</h2>${lost.length > 1 ? `<button class="act" data-retry="${e(JSON.stringify(lost))}" ${busy ? 'disabled' : ''}>Try all ${lost.length} failed again</button>` : ''}</div>${list.map(([id, d]) => `<div class="row"><div><b>${e(d.title)}</b><br>${progressHtml(d)}${d.state === 'active' ? `<div class="meter" aria-hidden="true"><i style="width:${d.percent}%"></i></div>` : ''}</div>${retryHtml(id, d)}</div>`).join('')}` : '';
 };
 
 const views = {
@@ -163,7 +166,7 @@ const views = {
       ${key ? `<button class="act main" id="getmany" data-getmany></button>` : ''}</div>${key && !state.sources.length ? '<p class="hot">No source folder is set, so downloaded albums will not show up.</p>' : ''}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`;
     const marks = {have: 'In your library', incomplete: 'In your library, incomplete', waiting: 'Under “To import”'};
     const card = g => `<div><button class="cover" data-group="${e(g.id)}" aria-expanded="${d.opened === g.id}"><img loading="lazy" alt="" src="https://coverartarchive.org/release-group/${e(g.id)}/front-250"><b>${e(g.title)}</b></button>
-      <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}${g.quality ? ` · ${e(g.quality)}` : ''}</span>` : ''}${downloads[g.id] && g.mark !== 'have' ? progressHtml(downloads[g.id]) : ''}
+      <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}${g.quality ? ` · ${e(g.quality)}` : ''}</span>` : ''}${downloads[g.id] && g.mark !== 'have' ? progressHtml(downloads[g.id]) + retryHtml(g.id, downloads[g.id]) : ''}
       ${key ? `<label class="check small"><input type="checkbox" id="get-${e(g.id)}"> Download</label>` : `<button class="act" data-copy="${e(`${d.artist.name} ${g.title}`)}">Copy</button>`}</div>${d.opened === g.id ? tracklist(d.editions[g.id]) : ''}`;
     return html + Object.entries(Object.groupBy(d.groups, g => g.kind)).map(([kind, groups]) => { const wall = `${key ? `<div class="bar"><button class="act" data-all="${kind}"></button></div>` : ''}<div class="wall">${groups.map(card).join('')}</div>`;
       return kind === 'Albums' ? `<h2>Albums</h2>${wall}` : `<details id="kind-${kind}"><summary style="margin:24px 0 14px">${kind} ${groups.length}</summary>${wall}</details>`; }).join('') + (others && `<details id="others"><summary style="margin:24px 0 14px">Not this ${e(d.artist.name)}?</summary>${others}</details>`);
@@ -433,6 +436,7 @@ document.addEventListener('click', event => {
   else if (b.dataset.restore) act('/api/run', {tool: 'replaced', action: 'restore', paths: JSON.parse(b.dataset.restore)});
   else if (b.dataset.delete) { if (confirm(`Delete ${b.dataset.what} for good? This cannot be undone.`)) act('/api/run', {tool: 'replaced', action: 'delete', paths: JSON.parse(b.dataset.delete)}); }
   else if (b.dataset.unzip) { if (confirm(`Put the data of ${b.dataset.unzip} back? The present data is saved first. Your music files do not change.`)) act('/api/run', {tool: 'backup', restore: b.dataset.unzip}); }
+  else if (b.dataset.retry) act('/api/run', {tool: 'repair', albums: JSON.parse(b.dataset.retry)});
   else if ('download' in b.dataset) { const one = b.dataset.download; if (one || confirm(`Download ${plural(state.wanted.length, 'song')} from Soulseek?`)) act('/api/run', {tool: 'download', songs: one ? [one] : []}); }
   else if (b.dataset.artist) loadDiscography([...(disco?.artists || []), ...recent].find(a => a.id === b.dataset.artist));
   else if ('fresh' in b.dataset) loadDiscography(disco.artist, true);
