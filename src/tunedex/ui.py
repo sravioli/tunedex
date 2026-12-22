@@ -79,7 +79,7 @@ class Busy(Exception):
 
 
 class Job:
-    """The one long task the page can run at a time: an import or an audio analysis."""
+    """The one long task the page can run at a time: an import or an audio analysis. Downloads wait for their turn."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -89,34 +89,56 @@ class Job:
         self.stopping = False
         self.process: subprocess.Popen | None = None
         self.thread: threading.Thread | None = None
+        self.request: dict | None = None  # What the page asked for, if it is a download.
+        self.waiting: list[tuple[str, object, dict]] = []
 
-    def start(self, title: str, work) -> None:
+    def start(self, title: str, work, request: dict | None = None) -> None:
+        """Run `work`. If another task is running: Busy, or with a `request`, run it after that one."""
         with self.lock:
             if self.running:
-                raise Busy
+                if request is None or self.stopping:
+                    raise Busy
+                if request not in self.asked():
+                    self.waiting.append((title, work, request))
+                return
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
-            self.stopping, self.process = False, None
+            self.stopping, self.process, self.request = False, None, request
 
-        def run() -> None:
-            try:
-                self.failed = bool(work(self))
-            except Exception as exc:  # Shown on the page; the server goes on.
-                self.lines.append(f"{type(exc).__name__}: {exc}")
-                self.failed = True
-            finally:
-                self.running = False
-        self.thread = threading.Thread(target=run)
+        def run(work) -> None:
+            while work:
+                try:
+                    self.failed |= bool(work(self))
+                except Exception as exc:  # Shown on the page; the server goes on.
+                    self.lines.append(f"{type(exc).__name__}: {exc}")
+                    self.failed = True
+                with self.lock:
+                    work = self.request = self.process = None
+                    if self.waiting:
+                        self.title, work, self.request = self.waiting.pop(0)
+                        self.done = self.total = 0
+                        self.lines.append("")
+                    else:
+                        self.running = False
+        self.thread = threading.Thread(target=run, args=(work,))
         self.thread.start()
 
+    def asked(self) -> list[dict]:
+        """The downloads that run or wait."""
+        return [*([self.request] if self.request else []), *(request for _, _, request in self.waiting)]
+
     def stop(self) -> None:
-        """Interrupt the task as Ctrl+C does: beets finishes the file it is writing."""
-        self.stopping = True
-        if self.process and self.process.poll() is None:
-            os.killpg(self.process.pid, signal.SIGINT)
+        """Interrupt the task as Ctrl+C does: beets finishes the file it is writing. What waits is dropped."""
+        with self.lock:
+            self.stopping = True
+            self.waiting.clear()
+            process = self.process
+        if process and process.poll() is None:
+            os.killpg(process.pid, signal.SIGINT)
 
     def state(self) -> dict:
         return {"title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
-                "lines": self.lines[-LOG_LINES:], "done": self.done, "total": self.total}
+                "lines": self.lines[-LOG_LINES:], "done": self.done, "total": self.total,
+                "request": self.request, "waiting": [request for _, _, request in self.waiting]}
 
 
 def quality_text(items: list) -> str:
@@ -318,8 +340,8 @@ class Site:
                         "search": qobuz_search_url(a.artist, a.name)} for a in old),
                       key=lambda a: (a["artist"].casefold(), a["album"].casefold()))
 
-    def run_commands(self, title: str, *commands: list[str]) -> None:
-        """Run tunedex commands one after the other as the job of the page."""
+    def run_commands(self, title: str, *commands: list[str], request: dict | None = None) -> None:
+        """Run tunedex commands one after the other as the job of the page. `request`: see Job.start."""
         def work(job: Job) -> int:
             code = 0
             for command in commands:
@@ -333,7 +355,7 @@ class Site:
                     job.lines.append(line.rstrip())
                 code = max(code, abs(job.process.wait()))
             return code
-        self.job.start(title, work)
+        self.job.start(title, work, request)
 
     def source_folders(self) -> list[Path]:
         """The album folders of the sources, then those that imports from elsewhere skipped."""
@@ -388,7 +410,7 @@ class Site:
         if tool in ("remove", "rematch", "better"):
             command = [tool, self.library_folder(str(body["folder"])), library]
             command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"] if tool == "remove" else []
-            return self.run_commands(tool, command)
+            return self.run_commands(tool, command, request=body if tool == "better" else None)
         if tool == "replaced":
             folder, action = replaced_dir(self.library_db), body["action"]
             paths = [str(path) for path in body["paths"]]
@@ -407,18 +429,18 @@ class Site:
                 raise ValueError("neither a missing song nor a suspect track")
             from_suspects = bool(only) and set(only) <= suspects or body.get("suspects") is True
             return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library,
-                                            *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)])
+                                            *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)], request=body)
         if tool == "repair":
             albums = [discography.check_id(str(group)) for group in body["albums"]]
             if not albums:
                 raise ValueError("choose an album first")
-            return self.run_commands("Download", [tool, library, *(f"--album={group}" for group in albums)])
+            return self.run_commands("Download", [tool, library, *(f"--album={group}" for group in albums)], request=body)
         if tool == "discography":
             chosen = [discography.check_id(str(group)) for group in body["albums"]]
             if not chosen:
                 raise ValueError("choose an album first")
             return self.run_commands("Download", [tool, discography.check_id(str(body["artist"])), library,
-                                                  *(f"--download={group}" for group in chosen)])
+                                                  *(f"--download={group}" for group in chosen)], request=body)
         if tool == "diff":
             other = Path(str(body.get("other") or "")).expanduser()
             if not other.is_absolute() or not other.is_dir():
