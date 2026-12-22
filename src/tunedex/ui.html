@@ -67,7 +67,7 @@ const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
 const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null, downloads = {}, disco = null;
+let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null, downloads = {}, disco = null, recent = [];
 const form = {}; // What the person typed, by input id: a redraw puts it back.
 
 const better = a => state.settings.values.slskd_key ? `<button class="act" data-better="${e(a.folder)}" ${busy ? 'disabled' : ''}>Better copy from Soulseek</button>` : '';
@@ -126,12 +126,12 @@ const views = {
   artists: {name: 'Artists', count: () => '', html() {
     const d = disco || {}, key = state.settings.values.slskd_key;
     const chooser = `<form id="artist" class="bar" style="margin:0;flex-wrap:nowrap"><input id="artist-name" type="search" placeholder="Artist" aria-label="Artist"> <button class="act main" style="flex:none" ${d.loading ? 'disabled' : ''}>Show albums</button></form>`;
-    let html = `<div class="bar">${d.picture ? `<img class="face" alt="" src="${e(d.picture)}">` : ''}<p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
+    let html = `<div class="bar">${d.picture ? `<img class="face" alt="" src="${e(d.picture)}">` : ''}<p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>${d.time ? `<br><span class="small soft">List of ${new Date(d.time * 1000).toLocaleDateString()}</span> <button class="act small" data-fresh>Refresh</button>` : ''}` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
     if (d.loading) return html + '<p class="soft">Asking MusicBrainz…</p>';
     if (d.error) return html + `<p class="hot">${e(d.error)}</p>`;
     const others = (d.artists || []).filter(a => a.id !== d.artist?.id).map(a => `<div class="row"><div><b>${e(a.name)}</b> <span class="soft">${e(a.details.join(', '))}</span></div><button class="act" data-artist="${e(a.id)}">Show albums</button></div>`).join('');
     if (d.artists && !d.artists.length) return html + '<p>MusicBrainz knows no such artist.</p>';
-    if (!d.groups) return html + (others && '<h2>Which one?</h2>') + others;
+    if (!d.groups) return html + (others ? '<h2>Which one?</h2>' + others : recent.length ? `<h2>Looked at before</h2><div class="bar">${recent.map(a => `<button class="act" data-artist="${e(a.id)}" title="${e(a.details.join(', '))}">${e(a.name)}</button>`).join('')}</div>` : '');
     html += `<div class="bar"><p class="small soft">${key ? 'Each album comes whole and lossless from one person. Downloaded albums show up on the <b>To import</b> tab when their folder is one of the sources.' : 'To download them from here, add an slskd API key on the <b>Settings</b> tab.'}</p>
       ${key ? `<button class="act main" id="getmany" data-getmany></button>` : ''}</div>${key && !state.sources.length ? '<p class="hot">No source folder is set, so downloaded albums will not show up.</p>' : ''}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`;
     const marks = {have: 'In your library', incomplete: 'In your library, incomplete', waiting: 'Under “To import”'};
@@ -260,17 +260,18 @@ function countChosen() {
   const n = chosen().length;
   if ($('getmany')) { $('getmany').textContent = `Download ${plural(n, 'album')}`; $('getmany').disabled = !n || busy; }
 }
-async function loadDiscography(artist) {
+async function loadRecent() { try { recent = await call('/api/recent'); if (tab === 'artists' && !disco) draw(); } catch {} } // Only a shortcut.
+async function loadDiscography(artist, fresh) {
   const mine = disco = {artists: disco?.artists, loading: true, editions: {}};
   draw();
   try {
     if (!artist) { mine.artists = await call('/api/artists', {name: form['artist-name'] || ''}); const exact = mine.artists.filter(a => a.exact); if (exact.length === 1) artist = exact[0]; }
     if (artist) {
-      const groups = await call('/api/discography', {artist: artist.id, name: artist.name});
+      const {groups, time} = await call('/api/discography', {artist, fresh: !!fresh});
       Object.keys(form).filter(k => k.startsWith('get-')).forEach(k => delete form[k]);
       const today = new Date().toISOString();
       for (const g of groups) form[`get-${g.id}`] = g.kind === 'Albums' && !g.mark && !!g.date && g.date <= today;
-      Object.assign(mine, {artist, groups});
+      Object.assign(mine, {artist, groups, time});
     }
   } catch (error) { mine.error = error.message; }
   mine.loading = false;
@@ -354,7 +355,7 @@ async function act(path, body) {
 document.addEventListener('click', event => {
   const b = event.target.closest('button');
   if (!b) return;
-  if (b.dataset.tab) { tab = b.dataset.tab; find = ''; picker = opened = null; history.replaceState(null, '', '#' + tab); draw(); loadDownloads(); $('tabs').querySelector('[aria-selected=true]').focus(); }
+  if (b.dataset.tab) { if (b.dataset.tab === 'artists') { if (tab === 'artists' && !disco?.loading) disco = null; loadRecent(); } tab = b.dataset.tab; find = ''; picker = opened = null; history.replaceState(null, '', '#' + tab); draw(); loadDownloads(); $('tabs').querySelector('[aria-selected=true]').focus(); }
   else if (b.dataset.import) startImport(JSON.parse(b.dataset.import));
   else if (b.dataset.pick) {
     if (picker?.key === b.dataset.pick) { picker = null; draw(); return; }
@@ -375,7 +376,8 @@ document.addEventListener('click', event => {
   else if (b.dataset.delete) { if (confirm(`Delete ${b.dataset.what} for good? This cannot be undone.`)) act('/api/run', {tool: 'replaced', action: 'delete', paths: JSON.parse(b.dataset.delete)}); }
   else if (b.dataset.unzip) { if (confirm(`Put the data of ${b.dataset.unzip} back? The present data is saved first. Your music files do not change.`)) act('/api/run', {tool: 'backup', restore: b.dataset.unzip}); }
   else if ('download' in b.dataset) { const one = b.dataset.download; if (one || confirm(`Download ${plural(state.wanted.length, 'song')} from Soulseek?`)) act('/api/run', {tool: 'download', songs: one ? [one] : []}); }
-  else if (b.dataset.artist) loadDiscography(disco.artists.find(a => a.id === b.dataset.artist));
+  else if (b.dataset.artist) loadDiscography([...(disco?.artists || []), ...recent].find(a => a.id === b.dataset.artist));
+  else if ('fresh' in b.dataset) loadDiscography(disco.artist, true);
   else if (b.dataset.group) { const id = b.dataset.group; disco.opened = disco.opened === id ? null : id; if (disco.editions[id]?.error) delete disco.editions[id]; draw(); if (disco.opened && !disco.editions[id]) loadEditions(id); }
   else if ('getmany' in b.dataset) {
     const albums = chosen(), have = albums.filter(g => ['have', 'waiting'].includes(g.mark)).length;
@@ -427,6 +429,7 @@ document.addEventListener('input', event => {
 });
 addEventListener('focus', () => { if (state && !busy && !picker && !$('find')?.value && !['tools', 'settings', 'artists'].includes(tab)) load(); });
 load();
+loadRecent();
 }
 </script>
 </html>

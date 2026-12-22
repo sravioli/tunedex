@@ -144,6 +144,9 @@ themselves, at most 3 times per album and once an hour; `tunedex repair` does it
 Soulseek gives nothing at all for the names of some artists. tunedex then searches with
 wildcards (`*eftones`).
 
+What MusicBrainz answers is kept for 30 days in `~/.local/share/tunedex/musicbrainz.db`; “Refresh” on the
+Artists tab asks again.
+
 Both commands need an API key of slskd (`SLSKD_API_KEY=role=ReadWrite;KEY`, 16 to 255 characters):
 
 ```toml
