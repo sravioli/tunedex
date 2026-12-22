@@ -83,6 +83,17 @@ def paths_overlap(source: Path, destination: Path) -> bool:
     )
 
 
+def check_paths(library: Path, source: Path | None, old: Path | None) -> tuple[Path, Path | None, Path | None]:
+    """The configured folders, resolved. The library may not exist yet: the first import creates it."""
+    library, source, old = (path and path.expanduser().resolve() for path in (library, source, old))
+    for name, folder in (("source", source), ("old", old)):
+        if folder and not folder.is_dir():
+            raise ValueError(f"{name}: no such directory: {folder}")
+    if source and paths_overlap(source, library):
+        raise ValueError("The source and the library must be separate, non-overlapping directories.")
+    return library, source, None if old == library else old
+
+
 def audio_files(directory: Path) -> set[Path]:
     return {
         path.resolve() for path in directory.rglob("*")

@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import dedupe, diff, hires, importer, missing, playlist, ui
+from . import auto, dedupe, diff, hires, importer, missing, playlist, ui
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -19,7 +19,7 @@ from .config import (
 )
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
-from .scan import album_directories, audio_files, paths_overlap
+from .scan import album_directories, audio_files, check_paths, paths_overlap
 from .text import VERSIONS
 
 
@@ -31,7 +31,7 @@ def main() -> int:
         return 130
 
 
-def run() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tunedex",
         description="Import music folders into a clean beets library, and look after it.",
@@ -214,6 +214,15 @@ def run() -> int:
     command.add_argument("second", type=Path, nargs="?", metavar="OTHER")
 
     command = commands.add_parser(
+        "auto", help="Import by itself what arrives in the source folder",
+        description="Import, like `import --auto`, the folders of `source` that got no new file for half an hour "
+                    f"into `library` (both from {CONFIG_PATH}). With --on, a systemd user timer does so every 5 minutes.",
+    )
+    auto_switch = command.add_mutually_exclusive_group()
+    auto_switch.add_argument("--on", action="store_true", help="Turn the timer on")
+    auto_switch.add_argument("--off", action="store_true", help="Turn the timer off")
+
+    command = commands.add_parser(
         "ui", help="Follow and run the building of a library in the browser",
         description="Open a local web page with the albums of LIBRARY, what they miss, the folders "
                     "of a source to import, the tracks of suspect quality and the albums of an old "
@@ -225,6 +234,11 @@ def run() -> int:
     command.add_argument("--port", type=int, default=8765, help="Port of the page (default: %(default)s; 0: any free one)")
     command.add_argument("--no-browser", action="store_true", help="Do not open the browser")
 
+    return parser
+
+
+def run() -> int:
+    parser = build_parser()
     args = parser.parse_args()
     if getattr(args, "lyrics_jobs", 1) < 1:
         parser.error("--lyrics-jobs must be at least 1.")
@@ -247,6 +261,15 @@ def run() -> int:
         if not library.is_dir():
             parser.error(f"Library directory does not exist: {library}")
         return library
+
+    def imported_library(value: Path | None) -> tuple[Path, Path]:
+        """The same, with its database, which must exist."""
+        library = library_arg(value)
+        library_db = organizer_library_db(library)
+        if not library_db.exists():
+            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        return library, library_db
+
     # Isolate from the user's own beets config (e.g. `autotag: no` would disable matching).
     data_dir = organizer_data_dir()
     os.environ["BEETSDIR"] = str(data_dir)
@@ -256,6 +279,24 @@ def run() -> int:
         a, b = library_arg(a), library_arg(b)
         return diff.run(a, b)
 
+    if args.command == "auto":
+        try:
+            if args.off:
+                auto.switch(False)
+                print("Automatic import is off.")
+                return 0
+            if not default_library or not user_setting("source"):
+                raise ValueError(f"set `library` and `source` in {CONFIG_PATH}")
+            destination, source, _ = check_paths(default_library, Path(user_setting("source")), None)
+            if args.on:
+                auto.switch(True)
+                print(f"Automatic import is on: {source} to {destination}.")
+                return 0
+        except ValueError as exc:
+            parser.error(str(exc))
+        import_args = parser.parse_args(["import", str(source), str(destination), "--auto"])
+        return auto.run(source, destination, import_args, data_dir)
+
     if args.command == "ui":
         library = args.library or default_library
         if library is None:
@@ -263,25 +304,19 @@ def run() -> int:
         source, old = (getattr(args, name) or (Path(value) if (value := user_setting(name)) else None)
                        for name in ("source", "old"))
         try:
-            folders = ui.check_paths(library, source, old)
+            folders = check_paths(library, source, old)
         except ValueError as exc:
             parser.error(str(exc))
         return ui.run(*folders, args.port, not args.no_browser)
 
     if args.command == "hi-res":
-        library = library_arg(args.library)
-        library_db = organizer_library_db(library)
-        if not library_db.exists():
-            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        library, library_db = imported_library(args.library)
         return hires.run(library, library_db, args.open, args.all)
 
     if args.command == "playlist":
         if args.csv and args.csv.expanduser().is_dir() and args.library is None:
             args.csv, args.library = None, args.csv  # `tunedex playlist LIBRARY`: no CSV yet.
-        library = library_arg(args.library)
-        library_db = organizer_library_db(library)
-        if not library_db.exists():
-            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        library, library_db = imported_library(args.library)
         output = args.output.expanduser().resolve() if args.output else None
         return playlist.run(args.csv and args.csv.expanduser(), library, library_db, output, args.name, args.yes)
 
@@ -289,20 +324,14 @@ def run() -> int:
         return run_check(data_dir, library_arg(args.library), decode=not args.fast)
 
     if args.command == "missing":
-        library = library_arg(args.library)
-        library_db = organizer_library_db(library)
-        if not library_db.exists():
-            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        library, library_db = imported_library(args.library)
         return missing.print_missing_tracks(write_config(library, library_db), library, library_db,
                                             output=args.output.expanduser(), live=args.live,
                                             fingerprint=not args.no_fingerprint,
                                             keep=args.keep or user_setting("keep") or None)
 
     if args.command == "dedupe":
-        library = library_arg(args.library)
-        library_db = organizer_library_db(library)
-        if not library_db.exists():
-            parser.error(f"No tunedex database for {library}: import it with `tunedex import` first.")
+        library, library_db = imported_library(args.library)
         return dedupe.run(library, library_db, data_dir, dry_run=args.dry_run, force=args.force, yes=args.yes,
                           keep=args.keep or user_setting("keep") or None,
                           prefer=args.prefer or user_setting("prefer") or "deluxe",

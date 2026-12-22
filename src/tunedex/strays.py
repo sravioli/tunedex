@@ -14,7 +14,7 @@ from mediafile import MediaFile, UnreadableFileError
 
 from .playlist import title_key
 from .scan import audio_files
-from .text import norm_match, strip_edition
+from .text import is_live, norm_match, strip_edition, version_kind
 
 
 class Track(NamedTuple):
@@ -22,6 +22,7 @@ class Track(NamedTuple):
     number: int  # 0: no track number.
     total: int  # Tracks on the disc by the tags; 0 if they do not say.
     title: str
+    seconds: float = 0
 
 
 @dataclass
@@ -31,7 +32,7 @@ class Album:
     name: str
     tracks: list[Track]
     path: Path | None = None  # Source folders only.
-    release: str = ""  # MusicBrainz release ID.
+    release: str = ""  # MusicBrainz release ID, for a folder by its tags.
     id: int = 0  # Library albums only.
 
     @property
@@ -58,7 +59,7 @@ class Album:
 
 def read_folder(path: Path) -> Album:
     """An album folder by its tags. The most common artist and album name count."""
-    artists, names, tracks = [], [], []
+    artists, names, releases, tracks = [], [], [], []
     for file in sorted(audio_files(path)):
         try:
             tags = MediaFile(file)
@@ -66,10 +67,12 @@ def read_folder(path: Path) -> Album:
             continue  # beets reports it when it reads the folder.
         artists.append(tags.albumartist or tags.artist or "")
         names.append(tags.album or "")
-        tracks.append(Track(tags.disc or 1, tags.track or 0, tags.tracktotal or 0, tags.title or file.stem))
+        tracks.append(Track(tags.disc or 1, tags.track or 0, tags.tracktotal or 0, tags.title or file.stem,
+                            tags.length or 0))
+        releases.append(tags.mb_albumid or "")
     def common(values: list[str]) -> str:
         return max(values, key=values.count, default="")
-    return Album(common(artists), common(names), tracks, path)
+    return Album(common(artists), common(names), tracks, path, common(releases))
 
 
 def library_albums(library_db: Path, library: Path) -> list[Album]:
@@ -77,7 +80,7 @@ def library_albums(library_db: Path, library: Path) -> list[Album]:
         return []
     return [
         Album(album.albumartist, album.album,
-              [Track(item.disc or 1, item.track, item.tracktotal, item.title) for item in album.items()],
+              [Track(item.disc or 1, item.track, item.tracktotal, item.title, item.length) for item in album.items()],
               release=album.mb_albumid or "", id=album.id)
         for album in Library(str(library_db), directory=str(library)).albums()
     ]
@@ -85,14 +88,27 @@ def library_albums(library_db: Path, library: Path) -> list[Album]:
 
 def album_for(folder: Album, albums: list[Album]) -> Album | None:
     """The album `folder` belongs to: same artist and name, edition marks aside. Of several,
-    the one with exactly its name, then one with holes, then the largest."""
+    the one of the same release, then of exactly its name, then one whose holes its track
+    numbers fit, then the largest."""
+    numbers = {(track.disc, track.number) for track in folder.tracks}
     same = [album for album in albums if album.key == folder.key and all(folder.key)]
-    return max(same, key=lambda album: (norm_match(album.name) == norm_match(folder.name),
-                                        bool(album.holes()), len(album.tracks)), default=None)
+    return max(same, key=lambda album: (bool(folder.release) and album.release == folder.release,
+                                        norm_match(album.name) == norm_match(folder.name),
+                                        len(numbers & set(album.holes())), len(album.tracks)), default=None)
+
+
+def other_songs(tracks, album_tracks) -> bool:
+    """Whether these are the tracks of another album that happens to have the same name:
+    other songs at the same track numbers. One song says too little."""
+    return (len(tracks) > 1
+            and not {title_key(t.title) for t in tracks} & {title_key(t.title) for t in album_tracks}
+            and bool({(t.disc, t.number) for t in tracks} & {(t.disc, t.number) for t in album_tracks}))
 
 
 def fills(folder: Album, album: Album) -> bool:
     """Whether `folder` holds songs for `album`, rather than being another copy or edition of it."""
+    if other_songs(folder.tracks, album.tracks):
+        return False
     if folder.holes():
         return True
     if album.holes() and len(folder.tracks) <= album.expected():
@@ -133,6 +149,27 @@ def plan(folders: list[Album], library: list[Album], force: bool = False) -> Pla
     for group in (result.normal, result.incomplete, result.strays):
         group.sort(key=lambda f: str(f.path))
     return result
+
+
+LENGTH_GAP = 2.0  # Seconds: the same track on two releases differs by about 1 s at most.
+
+
+def maybe_songs_of(folder: Album, albums: list[Album]) -> list[Album]:
+    """The albums of the same artist with enough holes for all of `folder`: songs downloaded one
+    by one often carry the name of their single instead of the album."""
+    return [album for album in albums if album is not folder and album.key[0] == folder.key[0] and folder.key[0]
+            and 0 < len(folder.tracks) <= len(album.holes()) and len(folder.tracks) < len(album.tracks)]
+
+
+def album_missing(folder: Album, missing: dict[int, list[Track]]) -> int:
+    """The ID of the album that lacks every song of `folder` (same title, version and length), or 0.
+    A single with a B-side is a release of its own."""
+    def same(song: Track, hole: Track) -> bool:
+        return (title_key(song.title) == title_key(hole.title) and version_kind(song.title) == version_kind(hole.title)
+                and is_live(song.title) == is_live(hole.title)
+                and 0 < min(song.seconds, hole.seconds) and abs(song.seconds - hole.seconds) <= LENGTH_GAP)
+    return next((album for album, holes in missing.items()
+                 if folder.tracks and all(any(same(song, hole) for hole in holes) for song in folder.tracks)), 0)
 
 
 # beets remembers which folders it imported, not their files: a folder that gets more songs

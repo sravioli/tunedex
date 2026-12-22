@@ -12,13 +12,13 @@ from beets.library import Library
 from . import fingerprint as fingerprints
 from .config import BEET, added_since
 from .playlist import Wanted, title_key, write_missing
+from .strays import LENGTH_GAP, Track
 from .text import is_live, version_kind
 
 # `beet missing` fields: "album name\ttrack\ttitle\tartist\talbum\tm:ss\trecording ID\talbum artist\t
 # disambiguation\trelease types". group_missing reads the first three, missing_songs seven.
 FORMAT = ("$albumartist - $album\t$track\t$title\t$artist\t$album\t$length\t$mb_trackid\t$albumartist\t"
           "$trackdisambig\t$albumtypes")
-LENGTH_GAP = 2.0  # Seconds: the same track on two releases differs by about 1 s at most.
 
 
 def group_missing(beet_missing_output: str) -> list[str]:
@@ -108,6 +108,24 @@ def leave_out(beet_missing_output: str, items, *, live: bool = False, fingerprin
         else:
             kept.append(row)
     return "\n".join(kept), dropped
+
+
+def missing_by_album(config_path: Path, album_ids: list[int]) -> dict[int, list[Track]]:
+    """The tracks that library albums lack, from MusicBrainz. An album it could not look up is left out."""
+    query = [word for album_id in album_ids for word in (",", f"id:{album_id}")][1:]
+    result = subprocess.run(
+        [*BEET, "-c", str(config_path), "-p", "musicbrainz,missing", "missing", "-f",
+         "$album_id\t$track\t$length\t$title", *query], capture_output=True, text=True)
+    albums: dict[int, list[Track]] = {}
+    for row in result.stdout.splitlines():
+        album_id, number, length, title = (row.split("\t", 3) + [""] * 4)[:4]
+        if album_id.isdigit() and title:
+            albums.setdefault(int(album_id), []).append(
+                Track(1, int(number) if number.isdigit() else 0, 0, title, seconds(length)))
+    if result.returncode == 0 and "Error" not in result.stderr:
+        for album_id in album_ids:  # Looked up, and MusicBrainz lists nothing more.
+            albums.setdefault(album_id, [])
+    return albums
 
 
 def print_missing_tracks(config_path: Path, library: Path, library_db: Path, since: float | None = None,

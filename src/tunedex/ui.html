@@ -76,7 +76,7 @@ const views = {
     if (!state.albums.length) return `<h2>No albums yet</h2><p>Import the first ones from <b>To import</b>. The library folder will be ${e(state.library)}.</p>`;
     return `<div class="bar"><p>${plural(state.albums.length, 'album')}, ${plural(state.albums.reduce((n, a) => n + a.tracks, 0), 'track')}</p>${finder()}</div>
       <div class="wall">${state.albums.filter(matches).map(a => `<div><img loading="lazy" alt="" src="/cover?id=${a.id}">
-      <b>${e(a.album)}</b><span class="small">${e(a.artist)}</span><span class="small soft">${a.year || ''} · ${e(a.quality)}</span>
+      <b>${e(a.album)}</b><span class="small">${e(a.artist)}</span><span class="small soft">${a.year || ''} · ${e(a.quality)}${a.vinyl ? ' · vinyl rip' : ''}</span>
       ${a.holes.length ? `<span class="small hot">Missing track ${e(a.holes.join(', '))}</span>` : ''}
       ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>`).join('')}</div>`;
   }},
@@ -153,6 +153,8 @@ const views = {
     return `<form id="settings" class="row tool"><div>
       ${text('set-library', 'Library folder', 'Also where the torrent hook imports. A new folder is created by the first import. tunedex ties its records to this path, so do not rename the folder later.', 'required')}
       ${text('set-source', 'Source folder', 'Where the album folders to import arrive.')}
+      <label class="check"><input type="checkbox" id="set-auto"> Import new folders by themselves</label>
+      <span class="small soft">Every 5 minutes, also when this page is closed: folders of the source with no new file for half an hour, sure matches only, into the library above.</span>
       ${text('set-old', 'Old library', 'The library that this one replaces, for “Left to rebuild”.')}
       ${pick1('set-keep', 'Version of a song to keep', [['', 'No preference'], ...VERSION.slice(1)], 'For missing tracks and duplicate albums.')}
       ${pick1('set-prefer', 'Edition to keep', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.')}
@@ -214,6 +216,7 @@ function draw() {
   const open = [...document.querySelectorAll('main details[open]')].map(d => d.id);
   $('view').innerHTML = views[tab].html();
   open.forEach(id => { if ($(id)) $(id).open = true; });
+  if (tab === 'settings') form['set-auto'] ??= state.settings.auto;
   if (tab === 'settings') for (const [k, v] of Object.entries(state.settings.values)) if (k !== 'genius_token') form[`set-${k}`] ??= v;
   for (const [id, value] of Object.entries(form)) {
     const input = $(id);
