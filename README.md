@@ -79,12 +79,13 @@ was, so torrents keep seeding.
 | `--move` | Move the files instead of copying them. |
 | `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
 | `--only FOLDER` | Import only this album folder of SOURCE (`import` only). Repeat it for more folders. |
+| `--also DIR` | Another source folder, imported together with SOURCE: a song in one can complete an album in the other (`import` only, repeatable). |
 | `--release ID` | Import the folder as this MusicBrainz release, without asking (`import` only). Use `--only` when SOURCE has more albums. |
 | `--as-is` | Keep the tags of the files, without a MusicBrainz match (`import` only). |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
 
-`retry` takes the same options, except `--auto`, `--only`, `--release` and `--as-is`. `tunedex retry --list` only lists the
+`retry` takes the same options, except `--auto`, `--also`, `--only`, `--release` and `--as-is`. `tunedex retry --list` only lists the
 skipped albums. Albums imported since they were skipped are left out.
 
 tunedex skips album folders that are still downloading (`.!qB`, `.part`,
@@ -133,7 +134,7 @@ genuine lossless digital copy, and never replaces one. tunedex knows a rip by th
 `tunedex auto --on` (or the box on the Settings tab) starts a systemd user timer. Every 5
 minutes it imports, like `import --auto`, the folders of `source` that got no new file for
 half an hour into `library`. A folder without a sure match is tried again when a new file
-arrives, or after a day. The log: `journalctl --user -u tunedex-auto`.
+arrives, or after a day. A source that is not there (an unplugged drive) is left out. The log: `journalctl --user -u tunedex-auto`.
 
 ## The page
 
@@ -144,7 +145,7 @@ other commands, and the Settings tab changes `config.toml` (its comments stay). 
 are for the page only:
 
 ```toml
-source = "~/slsk/verified"   # where the album folders to import arrive
+source = ["~/slsk/verified", "/mnt/usb/music"]   # where the album folders to import are; one or more
 old = "~/Music/flac"         # the library that the new one replaces
 ```
 

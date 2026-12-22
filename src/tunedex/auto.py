@@ -1,4 +1,4 @@
-"""`tunedex auto`: import what arrives in the source folder, from a systemd user timer."""
+"""`tunedex auto`: import what arrives in the source folders, from a systemd user timer."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from . import strays
 from .config import organizer_library_db
 from .importer import pending_albums
 from .importer import run as run_import
-from .scan import album_directories, audio_files, still_downloading
+from .scan import albums_of, audio_files, still_downloading
 
 RETRY = 24 * 60 * 60  # Seconds until skipped folders get another try: MusicBrainz may have been down.
 QUIET = 30 * 60  # Seconds without a new file, so an album is not imported halfway through its download.
@@ -45,13 +45,13 @@ def remember(folders: list[Path], library_db: Path) -> None:
     strays.write_contents(record_path(library_db), {str(folder): strays.folder_files(folder) for folder in folders})
 
 
-def run(source: Path, destination: Path, args: argparse.Namespace, data_dir: Path) -> int:
+def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_dir: Path) -> int:
     """Import what is due, with the options of `tunedex import` in `args`."""
     library_db = organizer_library_db(destination)
-    folders = due(pending_albums(album_directories(source), library_db)[1], library_db, time.time())
+    folders = due(pending_albums(albums_of(sources), library_db)[1], library_db, time.time())
     if not folders:
         return 0  # Silent: the timer asks every few minutes.
-    code = run_import(source, destination, folders, args, data_dir)
+    code = run_import(sources, destination, folders, args, data_dir)
     remember(folders, library_db)
     return code
 

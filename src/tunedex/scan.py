@@ -83,15 +83,23 @@ def paths_overlap(source: Path, destination: Path) -> bool:
     )
 
 
-def check_paths(library: Path, source: Path | None, old: Path | None) -> tuple[Path, Path | None, Path | None]:
+def albums_of(sources: list[Path]) -> list[Path]:
+    """The album folders of all sources. A source that is not there (an unplugged drive) has none."""
+    return [album for source in sources if source.is_dir() for album in album_directories(source)]
+
+
+def check_paths(library: Path, sources: list[Path], old: Path | None) -> tuple[Path, list[Path], Path | None]:
     """The configured folders, resolved. The library may not exist yet: the first import creates it."""
-    library, source, old = (path and path.expanduser().resolve() for path in (library, source, old))
-    for name, folder in (("source", source), ("old", old)):
-        if folder and not folder.is_dir():
-            raise ValueError(f"{name}: no such directory: {folder}")
-    if source and paths_overlap(source, library):
-        raise ValueError("The source and the library must be separate, non-overlapping directories.")
-    return library, source, None if old == library else old
+    library, old = library.expanduser().resolve(), old and old.expanduser().resolve()
+    sources = list(dict.fromkeys(source.expanduser().resolve() for source in sources))
+    if old and not old.is_dir():
+        raise ValueError(f"old: no such directory: {old}")
+    for i, source in enumerate(sources):
+        if paths_overlap(source, library):
+            raise ValueError(f"The source and the library must be separate, non-overlapping directories: {source}")
+        if other := next((other for other in sources[:i] if paths_overlap(source, other)), None):
+            raise ValueError(f"One source folder is inside the other: {source}, {other}")
+    return library, sources, None if old == library else old
 
 
 def audio_files(directory: Path) -> set[Path]:
