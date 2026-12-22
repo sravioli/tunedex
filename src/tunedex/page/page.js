@@ -12,7 +12,7 @@ const size = n => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.ceil(n / 1e6)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const key = (artist, album) => `${artist}\n${album}`.toLowerCase();
 
-let state = null, job = {waiting: [], lines: []}, downloads = {}, recent = [], disco = null, match = null, group = null;
+let state = null, job = {waiting: [], lines: []}, downloads = {}, asked = false, recent = [], disco = null, match = null, group = null;
 const form = {};           // What the person typed, by input id: a redraw puts it back.
 const later = new Set();   // Folders skipped until the page is reloaded.
 const lost = new Set();    // Pictures that do not exist.
@@ -99,7 +99,10 @@ function shownDownload(id, d) {
 }
 const broken = () => downloads.error ? [] : Object.entries(downloads).filter(([, d]) => failed(d));
 const retryOf = ([id, d]) => { const {title, art} = shownDownload(id, d); return {...(d.songs ? {tool: 'repair', albums: [id]} : {tool: 'download', songs: [id]}), title, art}; };
-const ready = () => state.waiting.filter(w => !w.downloading && !w.skipped && !later.has(w.folders[0]));
+// The folders to import: not those whose album is still on its way. Until slskd has answered, that is not known.
+const arrived = () => state.waiting.filter(w => !w.downloading && !w.downloads.some(id => asked ? ['active', 'checking'].includes(downloads[id]?.state) : hasKey()));
+const toImport = () => arrived().filter(w => !later.has(w.folders[0]));
+const ready = () => toImport().filter(w => !w.skipped);
 const searchFor = url => url ? link('Search on Qobuz', url) : '';
 
 // ---- The pages
@@ -113,7 +116,7 @@ const libraryTabs = now => tabs('Which albums', [
 
 const pages = {
   library(tab = '') {
-    const waiting = state.waiting.filter(w => !w.downloading).length;
+    const waiting = arrived().length;
     if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
     const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library');
     if (tab === 'attention') return top('') + libraryTabs(tab) + attention();
@@ -152,7 +155,7 @@ const pages = {
   },
 
   inbox(tab = '') {
-    const all = state.waiting.filter(w => !w.downloading && !later.has(w.folders[0])), coming = onTheWay(), bad = broken();
+    const all = toImport(), coming = onTheWay(), bad = broken();
     const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
     if (tab === 'automatic') return top + imports();
     if (tab === 'replaced') return top + replaced();
@@ -391,7 +394,7 @@ function draw() {
   }
   if (!state) return;
   const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== location.hash;
-  const inbox = state.waiting.filter(w => !w.downloading && !later.has(w.folders[0])).length + onTheWay().length + broken().length;
+  const inbox = toImport().length + onTheWay().length + broken().length;
   const nav = [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
   if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
@@ -542,7 +545,9 @@ async function loadDownloads() {
   if (!state?.settings.values.slskd_key || document.hidden || route()[0] === 'settings') return;
   let now;
   try { now = await call('/api/downloads'); } catch (error) { now = {error: error.message}; }
-  if (same(now, downloads)) return;
+  const first = !asked;
+  asked = true;
+  if (same(now, downloads)) { if (first) draw(); return; }
   const arrivals = all => Object.values(all).map(d => [d.state, d.checking]), changed = !same(arrivals(now), arrivals(downloads));
   downloads = now;
   draw();

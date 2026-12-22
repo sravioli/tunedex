@@ -884,6 +884,43 @@ def test_auto_waits_and_does_not_repeat(tmp_path, monkeypatch):
     assert "disable --now tunedex-auto.timer" in (tmp_path / "calls").read_text()
 
 
+def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):
+    import argparse
+
+    from tunedex import auto, discography, strays
+    from tunedex.config import organizer_library_db
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    source, library = tmp_path / "src", tmp_path / "library"
+    folders = []
+    for artist, name in (("Tyler, The Creator", "Wolf"), ("Muse", "Showbiz")):
+        (source / name).mkdir(parents=True)
+        (source / name / "01 - Intro.flac").touch()
+        folders.append(strays.Album(artist, name, [strays.Track(1, 1, 2, "Intro")], source / name))
+    db = organizer_library_db(library)
+    discography.record_path(db).write_text(json.dumps({"wolf": [{
+        "title": "Wolf", "artist": "Tyler, the Creator", "batches": ["b"], "repairs": 0, "better": None,
+        "songs": {"x\\Wolf\\01 - Intro.flac": [1, 1, "Intro", 9.0], "x\\Wolf\\02 - Jamba.flac": [1, 2, "Jamba", 9.0]}}]}))
+    assert discography.downloads_of(folders, db) == {source / "Wolf": "wolf"}  # The same song name, another artist.
+
+    def transfer(name, state):
+        return {"filename": f"x\\Wolf\\{name}.flac", "batchId": "b", "state": state, "endedAt": "2020-01-01T00:00:00Z"}
+
+    class Slskd:
+        transfers = staticmethod(lambda: [transfer("01 - Intro", "Completed, Succeeded"), transfer("02 - Jamba", second)])
+    monkeypatch.setattr(discography.soulseek, "connect", Slskd)
+    second = "Queued, Remotely"
+    assert discography.arriving(folders, library, db, [source]) == {source / "Wolf"}
+    tried = []
+    monkeypatch.setattr(auto, "QUIET", -5)
+    monkeypatch.setattr(auto, "user_setting", lambda name: "key")
+    monkeypatch.setattr(auto.strays, "read_folder", lambda path: next(folder for folder in folders if folder.path == path))
+    monkeypatch.setattr(auto, "import_and_notify", lambda sources, destination, due, *rest: tried.extend(due) or 0)
+    auto.run([source], library, argparse.Namespace(), tmp_path)
+    assert tried == [source / "Showbiz"]
+    second = "Completed, Errored"  # It will not come: the rest can be imported.
+    assert discography.arriving(folders, library, db, [source]) == set()
+
+
 def test_auto_records_what_it_did(tmp_path, monkeypatch):
     import argparse
 
