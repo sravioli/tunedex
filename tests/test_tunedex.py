@@ -712,6 +712,14 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
         assert call("POST", "/api/import", {"folders": ["/etc"]}, **own)[0] == 400
         assert call("POST", "/api/ok", {"path": "/etc/passwd", "ok": True}, **own)[0] == 400
         assert call("GET", "/spectrum?path=/etc/passwd")[0] == 404
+        for name in ("/", "/page.css", "/page.js", "/basecoat.css", "/geist.woff2", "/geist-mono.woff2"):
+            assert call("GET", name)[0] == 200, name
+        assert call("GET", "/../ui.py")[0] == call("GET", "/vendor/LICENSES.txt")[0] == 404
+        for folder in (tmp_path / "src/Album", tmp_path / "other"):  # Only folders of the sources give a cover.
+            folder.mkdir(exist_ok=True)
+            Image.new("RGB", (9, 9)).save(folder / "cover.jpg")
+        assert call("GET", f"/cover?folder={tmp_path}/src/Album")[0] == 200
+        assert call("GET", f"/cover?folder={tmp_path}/src/../other")[0] == 404
         assert started == []
         assert call("POST", "/api/import", {"folders": [str(tmp_path / "src/Album")]}, **own)[0] == 200
         assert started == ["Import"]
@@ -1016,6 +1024,20 @@ def test_downloads_wait_for_their_turn():
     gates[0].set()
     job.thread.join(5)
     assert ran == [0, 1, 2, 0] and not job.running
+    ran.clear()
+    for gate in gates:
+        gate.clear()
+    for i, name in enumerate("abc"):
+        job.start("Download", work(i), {"songs": [name]})
+    job.stop({"songs": ["b"]})  # One that waits leaves the queue; the running one goes on.
+    assert not job.stopping and job.state()["waiting"] == [{"songs": ["c"]}]
+    job.stop({"songs": ["a"]})  # Only the running one stops.
+    assert job.stopping and job.state()["waiting"] == [{"songs": ["c"]}]
+    job.stop({"songs": ["gone"]})
+    gates[0].set()
+    gates[2].set()
+    job.thread.join(5)
+    assert ran == [0, 2] and not job.running and not job.stopping
 
 
 def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
@@ -1031,7 +1053,7 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
     Library(str(site.library_db), directory=str(root)).add_album([library_item(root, "Muse/Drones/a", album="Drones")])
     [shown] = site.state()["albums"]
     assert [song["number"] for song in shown["songs"]] == [item.track for item in Library(str(site.library_db)).items()]
-    assert json.dumps(shown) and shown["genres"] == [] and shown["edition"] == []
+    assert json.dumps(shown) and shown["genres"] == [] and shown["edition"] == {}
     ran = []
     monkeypatch.setattr(site, "run_commands", lambda title, *commands, request=None: ran.append(commands))
     folder = str(root / "Muse/Drones")

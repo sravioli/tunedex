@@ -125,17 +125,17 @@ Folders imported by a tunedex older than this feature are recorded as they are n
 
 ### Missing songs from Soulseek
 
-`tunedex download`, or the Missing tab of the page, asks a running
+`tunedex download`, or Library, Needs attention on the page, asks a running
 [slskd](https://github.com/slskd/slskd) for each missing song. It takes only a lossless file
 with the same title, version and length, and prefers a digital copy from the same album, then
 24-bit. Without such a file it takes none. The song lands in a folder of its own where slskd puts
 its downloads; make that folder, or the one where your checks release it, a `source`.
 
-`tunedex download --suspects`, or the Suspect audio tab, does the same for the tracks whose quality is
+`tunedex download --suspects`, or “Get another copy” on the page, does the same for the tracks whose quality is
 suspect. It prefers a copy in another format than the suspect one, as the same fake is often shared by many.
 The import replaces the track only if the new copy is genuine.
 
-`tunedex discography ARTIST`, or the Artists tab, does the same for whole albums: it takes an album
+`tunedex discography ARTIST`, or Discover on the page, does the same for whole albums: it takes an album
 from one person, complete and lossless, in any of its editions. If the best copy lacks one or two
 songs, it looks for those one by one; if every copy lacks more, it takes none.
 
@@ -152,8 +152,7 @@ source folders: it needs no sure match (`--auto` and the page).
 Soulseek gives nothing at all for the names of some artists. tunedex then searches with
 wildcards (`*eftones`).
 
-What MusicBrainz answers is kept for 30 days in `~/.local/share/tunedex/musicbrainz.db`; “Check MusicBrainz
-again” on the Artists tab renews it.
+What MusicBrainz answers is kept for 30 days in `~/.local/share/tunedex/musicbrainz.db`.
 
 Both commands need an API key of slskd (`SLSKD_API_KEY=role=ReadWrite;KEY`, 16 to 255 characters):
 
@@ -189,7 +188,7 @@ not imported again from its source folder.
 
 ### Import by itself
 
-`tunedex auto --on` (or the box on the Settings tab) starts a systemd user timer. Every 5
+`tunedex auto --on` (or the switch in Settings) starts a systemd user timer. Every 5
 minutes it imports, like `import --auto`, the folders of `source` that got no new file for
 half an hour into `library`. A folder without a sure match is tried again when a new file
 arrives, or after a day. A source that is not there (an unplugged drive) is left out. The log: `journalctl --user -u tunedex-auto`.
@@ -197,11 +196,16 @@ A desktop notification tells what was added, what needs a match and whether ther
 
 ## The page
 
-`tunedex ui` does what the other commands do, in the browser: it shows the albums, the
-folders to import and what is on its way from Soulseek, the albums with holes, the suspect tracks with their spectrograms, the
-albums under 24-bit and what is left to rebuild from an old library. The Tools tab runs the
-other commands, and the Settings tab changes `config.toml` (its comments stay). Two settings
-are for the page only:
+`tunedex ui` does what most of the other commands do, in the browser. It has four sections:
+
+- **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
+  (with their spectrum), the missing songs and the albums under 24-bit. Press a cover for the album's
+  songs and edition, to get a better copy or to remove it.
+- **Inbox**: the folders to import, the downloads and the queue, and the replaced files.
+- **Discover**: the albums of an artist, to download the ones you lack.
+- **Settings**: changes `config.toml` (its comments stay), runs the tools, and holds the files they made.
+
+Two settings are for the page only:
 
 ```toml
 source = ["~/slsk/verified", "/mnt/usb/music"]   # where the album folders to import are; one or more
@@ -209,15 +213,14 @@ old = "~/Music/flac"         # the library that the new one replaces
 ```
 
 "Import" works like `tunedex import --auto`: it takes sure matches only. For the others,
-"Choose match" shows the MusicBrainz releases with their covers and tracks. It replaces
-`tunedex retry`, and also lists the albums that imports from other folders skipped. "It's
-fine" on a suspect track means that tunedex treats it as genuine. The lists of missing tracks
-are kept next to the database, with links on the Tools tab. The Albums tab filters the albums
-(missing or suspect tracks, 24-bit, vinyl; or by artist, album, song or genre) and groups them by artist, decade, main genre or quality.
-Press a cover for the album's details and songs, to correct a wrong match or to remove the album. The Replaced tab holds the old files.
-The Missing tab looks up the titles of missing songs and copies the words to search for them on
-Soulseek. The page is reachable from this
-computer only, and never shows the saved Genius token.
+"Choose a match" shows the MusicBrainz releases with their songs. It replaces `tunedex retry`, and also
+lists the albums that imports from other folders skipped. "It's fine" on a suspect song means that
+tunedex treats it as genuine. The page is reachable from this computer only, and never shows the saved keys.
+`UI-LEDGER.md` lists what the page cannot do yet.
+
+The page has no build step. Its look comes from [Basecoat](https://github.com/hunvreus/basecoat), with
+[Lucide](https://lucide.dev) icons and the [Geist](https://github.com/vercel/geist-font) font; they are in
+`src/tunedex/page/vendor`, with their licenses.
 
 ## Hi-res editions
 
@@ -299,7 +302,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/soulseek.py` | The `download` command: finds a copy on Soulseek with slskd. |
 | `src/tunedex/discography.py` | The `discography` command: an artist's albums, and their download. |
 | `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
-| `src/tunedex/ui.py`, `ui.html` | The `ui` command: a local server and its page. |
+| `src/tunedex/ui.py`, `page/` | The `ui` command: a local server and its page. |
 | `src/tunedex/auto.py` | The `auto` command and its systemd timer. |
 | `src/tunedex/matches.py` | Finds the releases for the match picker of the page. |
 | `src/tunedex/albums.py`, `replaced.py` | The `remove`, `rematch` and `replaced` commands, and the files taken out of a library. |
