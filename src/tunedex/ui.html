@@ -8,8 +8,8 @@
 :root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#141313);--card:light-dark(#fff,#201e1e);--ink:light-dark(#1b1818,#f3efea);
 --soft:light-dark(#665f5b,#aaa29c);--line:light-dark(#dcd6ce,#383434);--hot:light-dark(#b3261e,#ff8a75);--go:light-dark(#1b1818,#f3efea)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
-header,main{max-width:1240px;margin:auto;padding:0 max(16px,3vw)}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,main{width:100%;max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
 header{padding-top:28px;display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline}
 h1{margin:0;font-size:34px;line-height:1.1;letter-spacing:-.02em}
 h2{font-size:18px;margin:32px 0 12px}
@@ -20,7 +20,7 @@ nav div{max-width:1240px;margin:auto;padding:0 max(16px,3vw);display:flex;gap:22
 nav button{all:unset;cursor:pointer;white-space:nowrap;padding:11px 0 9px;border-bottom:3px solid transparent;color:var(--soft)}
 nav button[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-main{padding-block:24px 90px}
+main{flex:1 0 auto;padding-block:24px 40px}
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:20px}
 .bar p{margin:0;flex:1 1 300px}
 input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:min(300px,100%)}
@@ -39,7 +39,7 @@ input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px 
 .row img{width:100%;border-radius:6px;background:#000;min-height:120px}
 .done{opacity:.55}
 .meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0 18px}.meter i{display:block;height:100%;background:var(--ink)}
-#job{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:10px max(16px,3vw);max-height:60vh;overflow:auto}
+#job{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px max(16px,3vw);max-height:40vh;overflow:auto}
 #job pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:8px 0 0}
 summary{cursor:pointer;font-weight:600}
 h2:first-child{margin-top:0}
