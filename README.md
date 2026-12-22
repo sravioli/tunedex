@@ -140,6 +140,9 @@ tunedex downloads another copy of that song only. `tunedex auto` and the open pa
 themselves, at most 3 times per album and once an hour; `tunedex repair` does it now, and
 `--album ID` (“Try another copy” on the page) without these limits.
 
+A downloaded album is imported as the release it was chosen by, once all its songs are in the
+source folders: it needs no sure match (`--auto` and the page).
+
 `tunedex better FOLDER`, or the button on an album, looks for a complete copy in a better quality.
 
 Soulseek gives nothing at all for the names of some artists. tunedex then searches with

@@ -1166,7 +1166,7 @@ def test_discography_editions(monkeypatch):
 
     def release(country, formats, titles):
         titles = iter(titles)
-        return {"title": "Gore", "date": "2016-04-08", "country": country, "artist_credit": [{"name": "Deftones"}], "media": [
+        return {"id": country, "title": "Gore", "date": "2016-04-08", "country": country, "artist_credit": [{"name": "Deftones"}], "media": [
             {"format": form, "tracks": [{"position": i + 1, "title": next(titles), "length": 1000, "recording": {"video": False}}
                                         for i in range(n)]} for form, n in formats]}
     releases = [release("XE", [('12" Vinyl', 1), ('12" Vinyl', 1)], "AB"), release("US", [("CD", 2)], "AB"),
@@ -1175,7 +1175,7 @@ def test_discography_editions(monkeypatch):
     monkeypatch.setattr(discography, "_get", lambda path, offset, **k: {"release_count": 3, "releases": releases[offset:offset + 2]})
     group = "7527f6c2-d762-4b88-b5e2-9244f1e34c46"
     usual, japan = discography.editions(group)
-    assert usual.releases == 2 and [t.disc for t in usual.tracks] == [1, 1] and len(japan.tracks) == 3
+    assert usual.releases == 2 and [t.disc for t in usual.tracks] == [1, 1] and len(japan.tracks) == 3 and usual.release == "US"
     monkeypatch.setattr(discography, "user_setting", lambda name: "deluxe")
     assert len(discography.editions(group)[0].tracks) == 3
     with pytest.raises(ValueError, match="not a MusicBrainz ID"):
@@ -1370,3 +1370,34 @@ def test_musicbrainz_answers_are_saved(tmp_path, monkeypatch):
     for name in ("Muse", "Deftones", "Muse"):
         discography.remember_artist({"id": muse if name == "Muse" else muse.replace("9c", "8c"), "name": name, "details": []})
     assert [artist["name"] for artist in discography.recent_artists()] == ["Muse", "Deftones"]
+
+
+def test_downloaded_album_knows_its_release(tmp_path, monkeypatch):
+    from tunedex import discography, strays
+    from tunedex.discography import Edition, Track
+    titles = ("Sunburn", "Escape", "Overdue")
+    normal = Edition("Showbiz", "Muse", "1999", "CD", 1, tuple(Track(1, i, t, 200.0) for i, t in enumerate(titles, 1)), "normal")
+    longer = normal._replace(tracks=(*normal.tracks, Track(1, 4, "Spiral Static", 200.0)), release="longer")
+    monkeypatch.setattr(discography, "editions", lambda group: (longer, normal))
+    library_db = tmp_path / "x.db"
+
+    def folder(name, *files, artist="Muse"):
+        for file in files:
+            (tmp_path / name).mkdir(exist_ok=True)
+            (tmp_path / name / f"{file}.flac").write_bytes(b"")
+        return strays.Album(artist, "Showbiz", [strays.Track(1, 1, 13, file) for file in files], tmp_path / name)
+    # Numbered by a longer edition, and one song came later from someone else.
+    album, song = folder("album", "1. Sunburn", "11. Escape"), folder("song", "Muse - Overdue")
+    other = folder("other", "1. Sunburn", "2. New Born")
+    assert discography.releases_of([album, song], library_db) == {}  # Nothing downloaded.
+    discography.record_path(library_db).write_text(json.dumps({"g": [{"songs": {
+        "m\\Showbiz\\1. Sunburn.flac": normal.tracks[0], "m\\Showbiz\\11. Escape.flac": normal.tracks[1],
+        "x/Muse - Overdue.flac": normal.tracks[2]}}]}))
+    assert discography.releases_of([song, other, album], library_db) == {album.path: "normal", song.path: "normal"}
+    assert discography.releases_of([album, other], library_db) == {}  # A song is still to come.
+    # Another album name in the tags does not matter then: the song joins its release.
+    song.name, album.release, song.release = "Overdue", "normal", "normal"
+    plan = strays.plan([song, album], [])
+    assert (plan.strays, plan.incomplete) == ([song], [album])
+    album.artist = "Someone Else"
+    assert discography.releases_of([album, song], library_db) == {}
