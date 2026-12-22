@@ -884,6 +884,46 @@ def test_auto_waits_and_does_not_repeat(tmp_path, monkeypatch):
     assert "disable --now tunedex-auto.timer" in (tmp_path / "calls").read_text()
 
 
+def test_auto_records_what_it_did(tmp_path, monkeypatch):
+    import argparse
+
+    from beets.library import Library
+
+    from tunedex import auto, notify
+    from tunedex.config import organizer_library_db
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    destination, album = tmp_path / "library", tmp_path / "src" / "A"
+    album.mkdir(parents=True)
+    (album / "1.flac").touch()
+    db = organizer_library_db(destination)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    before = auto.next_try([album], db)
+    assert not before["tried"] and before["at"] == auto.last_change(album) + auto.QUIET
+    monkeypatch.setattr(auto, "QUIET", -5)
+    monkeypatch.setattr(notify, "send", lambda text: None)
+    monkeypatch.setattr(notify, "not_imported", lambda folders, state: folders)
+    monkeypatch.setattr(notify, "run_import", lambda *a: 0)
+    options = ([tmp_path / "src"], destination, argparse.Namespace(), tmp_path)
+    assert auto.run(*options) == 0
+    [run] = auto.read_runs(db)
+    assert run["waiting"] == [str(album)] and run["added"] == [] and not run["failed"] and run["log"] == ""
+    assert auto.next_try([album], db)["tried"]
+    auto.run(*options)  # Nothing new.
+    auto.record_run(db, [], [], False)  # Tried again, with the same result.
+    assert len(auto.read_runs(db)) == 1
+    (album / "2.flac").touch()
+
+    def crash_halfway(*_):
+        library = Library(str(db), directory=str(destination))
+        library.add_album([library_item(destination, "Deftones/Gore/1", album="Gore", albumartist="Deftones")])
+        raise OSError("disk full")
+    monkeypatch.setattr(notify, "run_import", crash_halfway)
+    with pytest.raises(OSError, match="disk full"):
+        auto.run(*options)
+    run = auto.read_runs(db)[0]
+    assert run["added"] == ["Gore by Deftones"] and run["failed"] and len(auto.read_runs(db)) == 2
+
+
 def test_singles_wait_only_when_musicbrainz_gives_no_answer(monkeypatch):
     from tunedex import importer, strays
     holed = strays.Album("Deftones", "SNW", [strays.Track(1, n, 4, f"t{n}") for n in (1, 3)], release="r", id=7)

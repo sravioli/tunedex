@@ -83,6 +83,14 @@ const titles = row => row.songs.length ? row.songs.map(s => s.title + (downloads
   : `Track ${row.holes.join(', ')}. “Find missing songs” in Settings, Tools, looks up the titles.`;
 const noKey = () => hasKey() ? '' : note('Downloads are off', 'Add an slskd API key to get songs from Soulseek. Everything else works without it.', link('Open Settings', '#settings'));
 const songBy = id => state.suspects.find(s => s.id === id) || state.wanted.find(s => s.id === id);
+// The automatic import: when it takes a folder, as the lists say it.
+const hour = seconds => new Date(seconds * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
+const moment = seconds => { const days = Math.round((new Date(seconds * 1000).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return `${{'-1': 'Yesterday', 0: 'Today', 1: 'Tomorrow'}[days] || day(seconds)}, ${hour(seconds)}`; };
+function turn(w) {
+  if (!w.auto) return '';
+  const minutes = Math.ceil((w.auto.at - Date.now() / 1000) / 60), soon = minutes <= 0 ? 'at the next look' : w.auto.tried ? moment(w.auto.at).toLowerCase().replace(',', ' at') : `in about ${plural(minutes, 'minute')}, if nothing new arrives`;
+  return w.auto.tried ? `tried by itself, again ${soon}` : `${w.skipped ? 'tries again by itself ' : ''}${soon}`;
+}
 const front = id => `https://coverartarchive.org/release-group/${encodeURIComponent(id)}/front-250`;
 // A download as the lists show it: an album has the ID of its release group.
 function shownDownload(id, d) {
@@ -145,11 +153,13 @@ const pages = {
 
   inbox(tab = '') {
     const all = state.waiting.filter(w => !w.downloading && !later.has(w.folders[0])), coming = onTheWay(), bad = broken();
-    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length]], tab));
+    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
+    if (tab === 'automatic') return top + imports();
     if (tab === 'replaced') return top + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
     const problem = (gone.length ? note(gone.length === 1 ? 'A source folder is not there' : `${gone.length} source folders are not there`, `${e(gone.join(', '))}. Connect the disk, or change the folder in Settings.`, link('Open Settings', '#settings')) : '')
-      + (downloads.error ? note('slskd does not answer', e(downloads.error), link('Open Settings', '#settings')) : '');
+      + (downloads.error ? note('slskd does not answer', e(downloads.error), link('Open Settings', '#settings')) : '')
+      + (state.automatic ? `<p class="muted">Automatic import is on. ${state.automatic.last ? `Last look ${ago(state.automatic.last)}. ` : ''}<a class="inline" href="#settings">Change in Settings</a></p>` : '');
     const refresh = variant => button('Look for new folders', variant, 'data-refresh');
     if (!all.length && !coming.length && !bad.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover'))
       : empty('inbox', 'No source folder', 'Set the folders where your music arrives, and they show up here.', link('Open Settings', '#settings')));
@@ -159,7 +169,7 @@ const pages = {
       const [artist, album] = [w.joins.split(' – ')[0], w.joins.split(' – ').slice(1).join(' – ')];
       const fake = w.joins && suspects().some(s => s.artist === artist && s.album === album && w.extra.some(t => t.toLowerCase() === s.title.toLowerCase()));
       return [fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped ? '' : 'New album', plural(w.tracks, 'song')].filter(Boolean).join(' · '),
-        !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : ''].filter(Boolean).join(' · ');
+        !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', turn(w)].filter(Boolean).join(' · ');
     };
     const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, by(w.joins && w.extra.length === 1 ? w.extra[0] : w.album || w.name, w.artist), e(status(w)), actions);
     const pick = (w, variant) => link('Choose a match', `#match/${encodeURIComponent(w.folders[0])}`, variant);
@@ -171,8 +181,8 @@ const pages = {
         menu(dots, [`<button type="button" data-copy="${e(words)}" data-said="Search words copied">Copy the search words</button>`, `<button type="button" data-hide="${e(id)}" data-tone="danger">Remove from the list</button>`], 'end-side') + ask(retryOf([id, d]), 'Try another copy', 'outline'), 'warn')),
         broke.length > 1 ? button(`Try ${many(broke.length)} again`, 'outline', 'data-retryall') : '')
       + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, button('Skip', 'outline', `data-later="${e(w.folders[0])}"`) + pick(w, 'primary'))))
-      + section('Ready to import', 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)} by ${e(artist)}`, 'ghost') : ''}</div>` : '') + some.map(w => row(w, pick(w, 'outline') + take([w], 'Import', 'primary'))).join('')),
-        sure.length > 1 ? take(sure, `Import ${many(sure.length)}`, 'outline') : '')
+      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)} by ${e(artist)}`, 'ghost') : ''}</div>` : '') + some.map(w => row(w, pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
+        sure.length > 1 ? take(sure, `Import ${many(sure.length)}${sure.every(w => w.auto) ? ' now' : ''}`, 'outline') : '')
       + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming));
     const set = Object.values(options('import')).filter(Boolean).length;
     return top + `<div class="bar">${finder('inbox', 'Search the Inbox')}<div class="actions">${refresh('ghost')}${button(set ? `Import options (${set})` : 'Import options', 'outline', 'data-options')}</div></div>` + problem + (shown || nothing(form.inbox.trim(), 'inbox'));
@@ -290,6 +300,16 @@ function replaced() {
     || empty('inbox', 'No replaced files', 'When a better copy replaces a song, or you remove an album, the old files show up here.');
 }
 
+const ago = seconds => { const minutes = Math.max(0, Math.round(Date.now() / 60000 - seconds / 60)); return minutes < 60 ? `${plural(minutes, 'minute')} ago` : moment(seconds).toLowerCase().replace(',', ' at'); };
+function imports() {
+  return section('Automatic imports', 'Newest first. Looks that found nothing new are not listed.', state.imports.map(r => {
+    const open = r.waiting.map(folder => state.waiting.find(w => w.folders?.includes(folder))).filter(Boolean), n = r.waiting.length;
+    const about = [r.failed ? 'Finished with problems' : '', r.added.length ? `${plural(r.added.length, 'album')} added: ${list(r.added)}` : 'Nothing added', n ? `${n} ${open.length ? n === 1 ? 'needs' : 'need' : 'needed'} your choice` : ''].filter(Boolean).join(' · ');
+    return item(null, moment(r.when), e(about), (r.log ? button('Show log', r.failed ? 'outline' : 'ghost', `data-autolog="${e(r.log)}"`) : '')
+      + (open.length ? link('Choose a match', open.length === 1 ? `#match/${encodeURIComponent(open[0].folders[0])}` : '#inbox') : ''), r.failed ? 'warn' : 'muted');
+  }));
+}
+
 const ticked = row => ticks.get(row.folder) ?? !row.reasons.length;
 function duplicates() {
   const rows = state.duplicates, chosen = (rows || []).filter(ticked), looking = job.running && job.title === 'dedupe';
@@ -403,7 +423,7 @@ function keepFocus(change) {
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', playlist: 'Making a playlist',
   diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
-let shownLog = null;
+let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 function drawJob(now) {
   job = now;
   if (job.running) closed = false;
@@ -416,8 +436,9 @@ function drawJob(now) {
   box.hidden = !html; box.toggleAttribute('data-running', job.running);
   if (box.dataset.now !== html) keepFocus(() => { box.innerHTML = box.dataset.now = html; });
   const stop = $('log').querySelector('[data-stop]');
-  stop.hidden = !job.running; stop.disabled = job.stopping; stop.textContent = queue ? 'Stop all' : 'Stop';
-  const log = job.lines.join('\n'), lines = $('lines');
+  stop.hidden = !job.running || oldLog != null; stop.disabled = job.stopping; stop.textContent = queue ? 'Stop all' : 'Stop';
+  const log = oldLog ?? job.lines.join('\n'), lines = $('lines');
+  $('log-about').textContent = oldLog == null ? 'What tunedex is doing, line by line' : 'What this automatic import did';
   if (shownLog === log) return;
   const end = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 40;
   lines.replaceChildren(...colored(shownLog = log));
@@ -609,6 +630,7 @@ document.addEventListener('click', async event => {
   if ('close' in d) return b.closest('dialog').close();
   if ('yes' in d) b.closest('dialog').close('yes'); // "Import all" in the options goes on below.
   if ('log' in d) openLog();
+  else if (d.autolog) { try { oldLog = await call(`/api/auto-log?id=${d.autolog}`) || 'systemd no longer keeps this log.'; drawJob(job); openLog(); } catch (error) { fail(error.message); } }
   else if ('done' in d) { closed = true; drawJob(job); }
   else if ('undo' in d) { $('notice').hidden = true; undoing?.(); }
   else if ('refresh' in d) { await load(); if (!away) say('The list is up to date'); }
@@ -696,7 +718,9 @@ document.addEventListener('input', event => {
 document.addEventListener('error', event => { if (event.target.tagName === 'IMG' && event.target.closest('.art')) { lost.add(event.target.getAttribute('src')); event.target.remove(); } }, true);
 addEventListener('hashchange', () => { draw(); loadDownloads(); });
 addEventListener('focus', () => { if (state && !job.running) load(); });
+$('log').addEventListener('close', () => { oldLog = null; drawJob(job); });
 setInterval(() => away ? load() : loadDownloads(), 5000);
+setInterval(() => { if (state?.automatic && !document.hidden && !job.running) load(); }, 60000); // The timer imports without this page.
 $('view').innerHTML = LOADING;
 load();
 loadRecent();

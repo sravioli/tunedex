@@ -1,16 +1,7 @@
 # Where the page and the mockups differ
 
 Mockups 1 to 14 are in the Figma file "tunedex redesign", 15 to 41 in `mockups/index.html` (open it
-in a browser). 1 to 39 are built.
-
-## Drawn, not built
-
-| Feature | Mockup | Until then |
-|---|---|---|
-| The Inbox says that the automatic import is on, and when each folder is imported | 40 | The switch in Settings |
-| What the automatic import did, with its log | 41 | The desktop notification; `journalctl --user -u tunedex-auto` |
-
-Both need the server: the time of the last look, when each folder is due, and a record of each import.
+in a browser). All are built. Add new ones here.
 
 ## Differences
 
@@ -23,3 +14,5 @@ Both need the server: the time of the last look, when each folder is due, and a 
 | 15 Album: titles of the missing songs | Only if there is one known title for each gap | The list of missing songs has no track numbers |
 | 29 Duplicates: which albums are ticked | Not the ones that differ in quality or version, or have songs of their own | They need a decision |
 | 29 Duplicates: the list | Gone when tunedex stops | It is found again in Tools |
+| 40 Inbox: when a folder that found no match was tried | Only when it is tried again | tunedex records one time for all folders |
+| 41 Automatic imports | Only those since this version | Older ones were not recorded |

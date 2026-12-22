@@ -154,7 +154,7 @@ dialog::backdrop{background:rgb(0 0 0/.65)}
   #nav a[aria-current]{color:var(--foreground)}#nav small{display:none}
   #activity{width:100%;display:flex;gap:12px;align-items:center;padding:8px 16px;border:0;border-radius:0;background:var(--card)}
   #activity>div:first-child{flex:1;min-width:0}#activity .what,#activity .who{display:inline;font-size:14px;line-height:20px;font-weight:500;color:var(--foreground)}
-  #activity .who::before{content:"for "}
+  #activity .who::before{content:"· "}
   #activity .queue{font-size:12px;line-height:16px}#activity div:last-child{padding:0}
   #notice{left:16px;right:16px;bottom:150px;max-width:none}#notice span{flex:1}
   .title{flex-wrap:wrap}.title h2{flex:1}.title .muted{order:3;flex-basis:100%}
