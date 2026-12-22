@@ -38,6 +38,8 @@ input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px 
 .wall .row{grid-column:1/-1;margin:0}.wall .row b{margin:0}.wall .row b,.wall .row span{display:inline}
 .row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 .row>div:first-child{flex:1 1 320px;overflow-wrap:anywhere}
+.row .meter{margin:8px 0 0}
+#coming:not(:empty){margin-bottom:32px}
 .row img{width:100%;border-radius:6px;background:#000;min-height:120px}
 .done{opacity:.55}
 .meter{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:6px 0 18px}.meter i{display:block;height:100%;background:var(--ink)}
@@ -77,6 +79,22 @@ const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a
 const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowerCase());
 const finder = () => `<input id="find" type="search" placeholder="Artist or album" aria-label="Filter by artist or album" value="${e(find)}">`;
 
+// How far a download from Soulseek is. An album counts its songs, a single song has no `songs`.
+const again = d => d.songs && d.again ? ' Another copy is looked for within the hour.' : ' Download again to try another copy.';
+const progressText = d => ({
+  active: () => `Downloading, ${d.percent}%${d.songs ? `, ${d.songs - d.left} of ${plural(d.songs, 'song')}` : ''}${d.checking ? ` · ${d.checking} in the virus check` : ''}`,
+  checking: () => `Downloaded, in the virus check${d.songs ? ` · ${d.songs - d.checking} of ${plural(d.songs, 'song')} through` : ''}`,
+  held: () => (d.songs ? `${plural(d.left, 'song')} did not come out of the virus check.` : 'Did not come out of the virus check.') + again(d),
+  partial: () => `${plural(d.left, 'song')} did not arrive.${again(d)}`,
+  failed: () => `The download failed.${again(d)}`,
+  done: () => 'Downloaded, look under “To import”'})[d.state]();
+const progressHtml = d => `<span class="small ${['held', 'partial', 'failed'].includes(d.state) ? 'hot' : 'soft'}">${progressText(d)}</span>`;
+const coming = () => {
+  if (downloads.error) return `<p class="hot">${e(downloads.error)}</p>`;
+  const list = Object.values(downloads).filter(d => d.state !== 'done');
+  return list.length ? `<h2>On the way from Soulseek</h2>${list.map(d => `<div class="row"><div><b>${e(d.title)}</b><br>${progressHtml(d)}${d.state === 'active' ? `<div class="meter" aria-hidden="true"><i style="width:${d.percent}%"></i></div>` : ''}</div></div>`).join('')}` : '';
+};
+
 const views = {
   albums: {name: 'Albums', count: () => state.albums.length, html() {
     if (!state.albums.length) return `<h2>No albums yet</h2><p>Import the first ones from <b>To import</b>. The library folder will be ${e(state.library)}.</p>`;
@@ -95,8 +113,9 @@ const views = {
     const lost = gone.length ? `<p class="hot">Not found, so left out: ${e(gone.join(', '))}</p>` : '';
     const none = state.sources.length ? `<h2>Everything is imported</h2><p>New folders in ${e(from)} show up here.</p>${lost}`
       : `<h2>No source folder</h2><p>Set the folders where your music arrives on the <b>Settings</b> tab.</p>`;
-    if (!state.waiting.length) return none;
-    return `<div class="bar"><p>${from ? `From ${e(from)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>${lost}${finder()}
+    const arriving = `<div id="coming" aria-live="off">${coming()}</div>`;
+    if (!state.waiting.length) return arriving + none;
+    return `${arriving}<div class="bar"><p>${from ? `From ${e(from)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>${lost}${finder()}
       <button class="act main" data-import="${folders(ready)}" ${busy || !ready.length ? 'disabled' : ''}>Import ${find ? `the ${ready.length} shown` : 'all'}</button></div>
       <details class="row opts" id="import-options"><summary>Import options</summary>${checks('import', [
         ['dry-run', 'Preview only: change nothing'], ['fingerprint', 'Also match by the sound (slower)'],
@@ -141,9 +160,8 @@ const views = {
     html += `<div class="bar"><p class="small soft">${key ? 'Each album comes whole and lossless from one person. Downloaded albums show up on the <b>To import</b> tab when their folder is one of the sources.' : 'To download them from here, add an slskd API key on the <b>Settings</b> tab.'}</p>
       ${key ? `<button class="act main" id="getmany" data-getmany></button>` : ''}</div>${key && !state.sources.length ? '<p class="hot">No source folder is set, so downloaded albums will not show up.</p>' : ''}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`;
     const marks = {have: 'In your library', incomplete: 'In your library, incomplete', waiting: 'Under “To import”'};
-    const status = g => ({active: s => `Downloading, ${s.percent}%`, done: () => 'Downloaded, shows up under “To import” when its check is done', partial: s => `${plural(s.left, 'song')} did not arrive. Another copy is looked for within the hour, or press Download`, failed: () => 'The download failed. Download again to try another copy'})[downloads[g.id]?.state]?.(downloads[g.id]);
     const card = g => `<div><button class="cover" data-group="${e(g.id)}" aria-expanded="${d.opened === g.id}"><img loading="lazy" alt="" src="https://coverartarchive.org/release-group/${e(g.id)}/front-250"><b>${e(g.title)}</b></button>
-      <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}${g.quality ? ` · ${e(g.quality)}` : ''}</span>` : ''}${status(g) && g.mark !== 'have' ? `<span class="small">${status(g)}</span>` : ''}
+      <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}${g.quality ? ` · ${e(g.quality)}` : ''}</span>` : ''}${downloads[g.id] && g.mark !== 'have' ? progressHtml(downloads[g.id]) : ''}
       ${key ? `<label class="check small"><input type="checkbox" id="get-${e(g.id)}"> Download</label>` : `<button class="act" data-copy="${e(`${d.artist.name} ${g.title}`)}">Copy</button>`}</div>${d.opened === g.id ? tracklist(d.editions[g.id]) : ''}`;
     return html + Object.entries(Object.groupBy(d.groups, g => g.kind)).map(([kind, groups]) => { const wall = `${key ? `<div class="bar"><button class="act" data-all="${kind}"></button></div>` : ''}<div class="wall">${groups.map(card).join('')}</div>`;
       return kind === 'Albums' ? `<h2>Albums</h2>${wall}` : `<details id="kind-${kind}"><summary style="margin:24px 0 14px">${kind} ${groups.length}</summary>${wall}</details>`; }).join('') + (others && `<details id="others"><summary style="margin:24px 0 14px">Not this ${e(d.artist.name)}?</summary>${others}</details>`);
@@ -152,15 +170,13 @@ const views = {
     const rows = state.albums.filter(a => a.holes.length);
     const copy = (text, label) => `<button class="act" data-copy="${e(text)}">${label}</button>`;
     const soulseek = state.settings.values.slskd_key;
-    const status = s => ({active: d => `<br><span class="small soft">Downloading, ${d.percent}%</span>`, done: () => '<br><span class="small">Downloaded. It shows up under “To import” when its check is done.</span>',
-      failed: () => '<br><span class="small hot">The download failed</span>'})[downloads[s.id]?.state]?.(downloads[s.id]) || '';
     const albums = Object.values(Object.groupBy(state.wanted, s => `${s.artist}\n${s.album}`));
     const songs = `<div class="bar"><p>${albums.length ? 'The songs to look for, as of the last search. “Copy” gives the words to paste into a Soulseek search.' : 'Look up the titles of the missing songs, to search for them on Soulseek.'}</p>
       ${albums.length ? copy(state.wanted.map(s => s.search).join('\n'), 'Copy all') + (soulseek ? `<button class="act main" data-download="" ${busy ? 'disabled' : ''}>Download all</button>` : '') : ''}<button class="act ${albums.length ? '' : 'main'}" data-titles ${busy ? 'disabled' : ''}>${albums.length ? 'Look up again' : 'Look up the titles'}</button></div>` +
       (!albums.length ? '' : !soulseek ? '<p class="small soft">To download them from here, add an slskd API key on the <b>Settings</b> tab.</p>'
         : `<p class="small soft">“Download” takes the best lossless copy with the same title and length. Downloaded songs show up on the <b>To import</b> tab when their folder is one of the sources.</p>${state.sources.length ? '' : '<p class="hot">No source folder is set, so downloaded songs will not show up.</p>'}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`) +
       albums.map(list => `<div class="row"><div><b>${e(list[0].album)}</b> <span class="soft">${e(list[0].artist)}</span></div><div style="flex:1 0 100%">
-      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}${status(s)}</p>${soulseek ? `<button class="act" data-download="${e(s.id)}" ${busy || downloads[s.id]?.state === 'active' ? 'disabled' : ''}>${downloads[s.id] ? 'Another copy' : 'Download'}</button>` : ''}${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
+      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}${downloads[s.id] ? `<br>${progressHtml(downloads[s.id])}` : ''}</p>${soulseek ? `<button class="act" data-download="${e(s.id)}" ${busy || downloads[s.id]?.state === 'active' ? 'disabled' : ''}>${downloads[s.id] ? 'Another copy' : 'Download'}</button>` : ''}${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
     return songs + (rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
       <span class="small">Missing track ${e(a.holes.join(', '))}</span></div>${search(a)}</div>`).join('') +
       '' : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`);
@@ -334,10 +350,15 @@ function drawJob(job) {
   if ($('joblog').textContent !== log) $('joblog').textContent = log;
 }
 async function loadDownloads() {
-  if (!(tab === 'missing' && state?.wanted.length || tab === 'artists' && disco?.groups) || !state.settings.values.slskd_key || document.hidden) return;
+  if (!(tab === 'import' && state || tab === 'missing' && state?.wanted.length || tab === 'artists' && disco?.groups) || !state.settings.values.slskd_key || document.hidden) return;
   let now;
   try { now = await call('/api/downloads'); } catch (error) { now = {error: error.message}; }
-  if (JSON.stringify(now) !== JSON.stringify(downloads)) { downloads = now; if (['missing', 'artists'].includes(tab)) draw(); }
+  if (JSON.stringify(now) === JSON.stringify(downloads)) return;
+  const arrivals = list => JSON.stringify(Object.values(list).map(d => [d.state, d.checking])), changed = arrivals(now) !== arrivals(downloads);
+  downloads = now;
+  if (['missing', 'artists'].includes(tab)) draw();
+  // Only the list of downloads: a redraw would disturb who is choosing a match or typing.
+  else if (tab === 'import') { $('coming').innerHTML = coming(); if (changed && !busy && !picker && !find) load(); }
 }
 setInterval(loadDownloads, 5000);
 function fail(message) { $('job').hidden = false; $('jobtitle').textContent = message; }

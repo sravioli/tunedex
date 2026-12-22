@@ -1252,11 +1252,22 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     an_hour_later()
     discography.repair(library, library_db, [source])
     assert len(asked) == 3  # It may still be in the check.
+
+    def status(*sources):
+        return discography.Downloads(library, library_db, [source, *sources]).status("g", transfers)
+    assert (status()["state"], status()["checking"], status()["songs"]) == ("checking", 1, 3)
     end(ok, "", 90)
     for file in transfers:
         file["endedAt"] = (datetime.now(UTC) - timedelta(minutes=90)).isoformat()
     discography.repair(library, library_db, [source, tmp_path / "unplugged"])
     assert len(asked) == 3  # Without all sources nobody knows.
+    assert status(tmp_path / "unplugged")["state"] == "done"
+    assert (status()["state"], status()["left"], status()["checking"]) == ("held", 1, 0)
+    (source / "01 Lucky You.flac").write_bytes(b"")
+    assert status()["state"] == "done"
+    (source / "01 Lucky You.flac").unlink()
+    lucky = next(file for file in transfers if "Lucky" in file["filename"])
+    assert discography.Downloads(library, library_db, [source]).song_status({"state": "done", "percent": 0, "file": lucky}) == {"state": "held", "percent": 0}
     discography.repair(library, library_db, [source])
     assert asked[3:] == [("next", "Deftones Deftones Lucky You", ["01 Lucky You.flac"])]
 

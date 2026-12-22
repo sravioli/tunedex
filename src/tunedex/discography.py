@@ -354,6 +354,40 @@ class Downloads:
                 for album in Library(str(self.library_db), directory=str(self.library)).albums()
                 if album.mb_releasegroupid == group for item in album.items()}
 
+    def held(self, file: dict) -> bool:
+        """Whether a file is downloaded, but has not come to the sources: a virus check may stand between."""
+        return ("Succeeded" in file["state"] and self.arrived is not None
+                and norm_match(PureWindowsPath(file["filename"].replace("/", "\\")).stem) not in self.arrived)
+
+    def status(self, group: str, transfers: list[dict]) -> dict | None:
+        """`progress`, but "done" only if the songs came to the sources. Before that "checking", and "held" if
+        that takes too long. "checking" also counts the songs that are at it."""
+        attempt = self.record[group][-1]
+        state = progress(self.record[group], transfers)
+        if not state:
+            return None
+        state |= {"title": attempt["title"], "songs": len(attempt["songs"]), "checking": 0, "again": attempt["repairs"] < MAX_REPAIRS}
+        if attempt.get("settled") or self.arrived is None:
+            return state
+        have = self.in_library(group)
+        state["checking"] = sum(self.held(file) and age(file) <= CHECK_TIME and title_key(attempt["songs"][name][2]) not in have
+                                for name, file in files_of(attempt, transfers).items())
+        if state["state"] != "active":
+            lost = self.lost(group, attempt, transfers)
+            state["left"] = len(lost)
+            if not lost:
+                state["state"] = "checking" if state["checking"] else "done"
+            elif state["state"] == "done":
+                state["state"] = "held"
+        return state
+
+    def song_status(self, state: dict | None) -> dict | None:
+        """The same for the `soulseek.progress` of a single song."""
+        file = state.pop("file", None) if state else None
+        if file and self.held(file):
+            state["state"] = "checking" if age(file) <= CHECK_TIME else "held"
+        return state
+
     def lost(self, group: str, attempt: dict, transfers: list[dict]) -> list[str]:
         """The files that will not come: failed, not taken by slskd, or downloaded but held back by a check."""
         files, have = files_of(attempt, transfers), self.in_library(group)
@@ -367,8 +401,7 @@ class Downloads:
             file = files.get(name)
             if file is None or "Completed" in file["state"] and "Succeeded" not in file["state"]:
                 lost.append(name)
-            elif ("Succeeded" in file["state"] and self.arrived is not None and age(file) > CHECK_TIME
-                  and norm_match(PureWindowsPath(name.replace("/", "\\")).stem) not in self.arrived):
+            elif self.held(file) and age(file) > CHECK_TIME:
                 lost.append(name)
         return lost
 
