@@ -25,6 +25,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{o
 main{flex:1 0 auto;padding-block:24px 40px}
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:20px}
 .bar p{margin:0;flex:1 1 300px}
+.bar select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;max-width:100%}
 input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;width:min(300px,100%)}
 .act,a.act{font:inherit;font-size:15px;font-weight:600;cursor:pointer;border:1px solid var(--ink);border-radius:8px;padding:8px 14px;min-height:42px;background:none;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center}
 .act.main{background:var(--go);color:var(--bg)}
@@ -59,6 +60,7 @@ h2:first-child{margin-top:0}
 .row .match img{width:90px;height:90px;min-height:0;object-fit:cover}
 .side{display:grid;gap:6px;justify-items:center;align-content:start}
 table{border-collapse:collapse;font-size:14px;margin-top:6px}td{padding:3px 12px 3px 0;vertical-align:top;overflow-wrap:anywhere}
+.songs{flex:1 0 100%}.songs td{white-space:nowrap}.songs td:nth-child(2){width:100%;white-space:normal}
 main a{color:inherit}#stop{margin-top:8px}
 @media(max-width:640px){.match{grid-template-columns:60px 1fr}.row .match img{width:60px;height:60px}.side{grid-column:1/-1;justify-items:start}}
 [hidden]{display:none!important}
@@ -79,7 +81,26 @@ const form = {}; // What the person typed, by input id: a redraw puts it back.
 const better = a => state.settings.values.slskd_key ? `<button class="act" data-better="${e(a.folder)}" ${busy ? 'disabled' : ''}>Better copy from Soulseek</button>` : '';
 const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
 const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowerCase());
-const finder = () => `<input id="find" type="search" placeholder="Artist or album" aria-label="Filter by artist or album" value="${e(find)}">`;
+const finder = (by = 'Artist or album') => `<input id="find" type="search" placeholder="${by}" aria-label="Filter by ${by.toLowerCase()}" value="${e(find)}">`;
+
+// The Albums tab: which albums to show, and what to group them by.
+const found = a => [a.artist, a.album, ...a.genres, ...a.songs.flatMap(s => [s.title, s.artist])].some(value => value.toLowerCase().includes(find.trim().toLowerCase())) || matches(a);
+const SHOW = {
+  all: ['All albums', () => true], holes: ['Missing tracks', a => a.holes.length], fakes: ['Suspect tracks', a => a.fakes],
+  hires: ['24-bit', a => a.bits >= 24], low: ['Under 24-bit', a => a.bits < 24], vinyl: ['Vinyl rips', a => a.vinyl]};
+const GROUP = {
+  '': ['Not grouped'], artist: ['By artist', a => a.artist || 'Unknown artist'], decade: ['By decade', a => a.year ? `${Math.floor(a.year / 10)}0s` : 'Unknown year'],
+  genre: ['By main genre', a => a.genres[0] || 'No genre'], quality: ['By quality', a => a.quality]};
+const overview = a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
+    <span class="small">${e([a.year || '', plural(a.tracks, 'song'), clock(a.songs.reduce((n, s) => n + s.seconds, 0)), a.quality].filter(Boolean).join(' · '))}</span><br>
+    ${a.genres.length ? `<span class="small">${e(a.genres.slice(0, 5).join(', '))}</span><br>` : ''}
+    <span class="small soft">${e([...a.edition, a.added ? `added ${new Date(a.added * 1000).toLocaleDateString()}` : ''].filter(Boolean).join(' · '))}</span><br>
+    <span class="small soft">${e(a.folder)}</span></div>
+  ${a.release ? `<a class="act" target="_blank" rel="noreferrer" href="https://musicbrainz.org/release/${encodeURIComponent(a.release)}">MusicBrainz</a>` : ''}
+  <button class="act" data-rematch="${e(a.folder)}" aria-expanded="${picker?.key === a.folder}">${picker?.key === a.folder ? 'Close' : 'Wrong match'}</button>
+  ${better(a)}<button class="act" data-remove="${e(a.folder)}" ${busy ? 'disabled' : ''}>Remove</button>${picker?.key === a.folder ? pickerHtml(a) : ''}
+  <table class="songs">${a.songs.map(s => `<tr><td class="soft">${a.songs.at(-1).disc > 1 ? `${s.disc}-` : ''}${s.number || ''}</td><td>${e(s.title)}${s.artist ? ` <span class="soft">${e(s.artist)}</span>` : ''}${s.notes.length ? `<br><span class="hot">${e(s.notes.join('; '))}</span>` : ''}</td><td class="soft">${e(s.quality)}</td><td class="soft">${clock(s.seconds)}</td></tr>`).join('')}</table>
+  ${a.holes.length ? `<span class="small hot">Missing track ${e(a.holes.join(', '))}</span>` : ''}</div>`;
 
 // How far a download from Soulseek is. An album counts its songs, a single song has no `songs`.
 const again = d => d.songs && d.again ? ' tunedex looks for another copy within the hour.' : '';
@@ -105,13 +126,18 @@ const coming = () => {
 const views = {
   albums: {name: 'Albums', count: () => state.albums.length, html() {
     if (!state.albums.length) return `<h2>No albums yet</h2><p>Import the first ones from <b>To import</b>. The library folder will be ${e(state.library)}.</p>`;
-    return `<div class="bar"><p>${plural(state.albums.length, 'album')}, ${plural(state.albums.reduce((n, a) => n + a.tracks, 0), 'track')}</p>${finder()}</div>
-      <div class="wall">${state.albums.filter(matches).map(a => `<div><button class="cover" data-album="${e(a.folder)}" aria-expanded="${opened === a.folder}"><img loading="lazy" alt="" src="/cover?id=${a.id}">
+    const shown = state.albums.filter(a => found(a) && SHOW[form['albums-show'] || 'all'][1](a)), by = GROUP[form['albums-by'] || ''][1];
+    const card = a => `<div><button class="cover" data-album="${e(a.folder)}" aria-expanded="${opened === a.folder}"><img loading="lazy" alt="" src="/cover?id=${a.id}">
       <b>${e(a.album)}</b></button><span class="small">${e(a.artist)}</span><span class="small soft">${a.year || ''} · ${e(a.quality)}${a.vinyl ? ' · vinyl rip' : ''}</span>
       ${a.holes.length ? `<span class="small hot">Missing track ${e(a.holes.join(', '))}</span>` : ''}
-      ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>${opened === a.folder ? `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br><span class="small soft">${e(a.folder)}</span></div>
-        <button class="act" data-rematch="${e(a.folder)}" aria-expanded="${picker?.key === a.folder}">${picker?.key === a.folder ? 'Close' : 'Wrong match'}</button>
-        ${better(a)}<button class="act" data-remove="${e(a.folder)}" ${busy ? 'disabled' : ''}>Remove</button>${picker?.key === a.folder ? pickerHtml(a) : ''}</div>` : ''}`).join('')}</div>`;
+      ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>${opened === a.folder ? overview(a) : ''}`;
+    const wall = list => `<div class="wall">${list.map(card).join('')}</div>`;
+    const pick = (id, label, options) => `<select id="${id}" aria-label="${label}">${options.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
+    return `<div class="bar"><p>${shown.length < state.albums.length ? `${shown.length} of ` : ''}${plural(state.albums.length, 'album')}, ${plural(shown.reduce((n, a) => n + a.tracks, 0), 'track')}</p>
+      ${pick('albums-show', 'Show', Object.entries(SHOW).map(([v, [t, fits]]) => [v, `${t} (${state.albums.filter(fits).length})`]))}
+      ${pick('albums-by', 'Group by', Object.entries(GROUP).map(([v, [t]]) => [v, t]))}${finder('Artist, album, song or genre')}</div>` +
+      (!shown.length ? '<p>Nothing fits this filter.</p>' : !by ? wall(shown) : Object.entries(Object.groupBy(shown, by)).sort(([a], [b]) => a.localeCompare(b, undefined, {numeric: true}))
+        .map(([name, list]) => `<h2>${e(name)} <span class="soft small">${plural(list.length, 'album')}</span></h2>${wall(list)}`).join(''));
   }},
   import: {name: 'To import', count: () => state.waiting.length, html() {
     const shown = state.waiting.filter(w => `${w.artist || ''} ${w.album || ''} ${w.name}`.toLowerCase().includes(find.toLowerCase()));
@@ -497,6 +523,7 @@ document.addEventListener('input', event => {
   const input = event.target;
   if (input.id && input.id !== 'find' && input.type !== 'file') form[input.id] = input.type === 'checkbox' ? input.checked : input.value;
   if (input.id.startsWith('get-')) countChosen();
+  if (['albums-show', 'albums-by'].includes(input.id)) { draw(); $(input.id).focus(); }
   if (event.target.id !== 'find') return;
   find = event.target.value; draw(); const box = $('find'); box.focus(); box.setSelectionRange(find.length, find.length);
 });

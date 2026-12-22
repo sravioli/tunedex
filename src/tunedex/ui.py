@@ -161,11 +161,14 @@ class Site:
         albums, suspects, unchecked = [], [], 0
         for album in library.albums():
             items = list(album.items())
-            fakes = 0
+            fakes, songs = 0, []
             for item in items:
                 path = os.fsdecode(item.path)
                 entry = entries.get(path)
                 unchecked += entry is None
+                songs.append({"disc": item.disc or 1, "number": item.track or 0, "title": item.title, "seconds": item.length or 0,
+                              "artist": item.artist if item.artist != album.albumartist else "", "quality": quality_text([item]),
+                              "notes": entry["notes"] if entry and not entry["ok"] else []})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
                     suspects.append({"path": path, "id": soulseek.song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
@@ -179,6 +182,10 @@ class Site:
                 "vinyl": any(item.get("vinyl") for item in items),
                 "holes": hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((item.bitdepth or 0 for item in items), default=0),
+                "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []),
+                "added": album.added or 0, "edition": [value for value in dict.fromkeys(
+                    (items[0].media if items else "", album.country, album.label, album.catalognum, album.albumdisambig))
+                    if value and value != "[none]"],
                 "search": qobuz_search_url(album.albumartist, album.album),
             })
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"], a["album"].casefold()))

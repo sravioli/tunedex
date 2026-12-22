@@ -212,7 +212,9 @@ old = "~/Music/flac"         # the library that the new one replaces
 "Choose match" shows the MusicBrainz releases with their covers and tracks. It replaces
 `tunedex retry`, and also lists the albums that imports from other folders skipped. "It's
 fine" on a suspect track means that tunedex treats it as genuine. The lists of missing tracks
-are kept next to the database, with links on the Tools tab. Press a cover to correct a wrong match or remove the album. The Replaced tab holds the old files.
+are kept next to the database, with links on the Tools tab. The Albums tab filters the albums
+(missing or suspect tracks, 24-bit, vinyl; or by artist, album, song or genre) and groups them by artist, decade, main genre or quality.
+Press a cover for the album's details and songs, to correct a wrong match or to remove the album. The Replaced tab holds the old files.
 The Missing tab looks up the titles of missing songs and copies the words to search for them on
 Soulseek. The page is reachable from this
 computer only, and never shows the saved Genius token.
