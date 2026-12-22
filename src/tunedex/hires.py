@@ -46,6 +46,16 @@ def record_no_hires(names: list[str], recorded: set[str]) -> None:
         recorded.update(new)
 
 
+def recorded_no_hires() -> list[str]:
+    return NO_HIRES_PATH.read_text(encoding="utf-8").splitlines() if NO_HIRES_PATH.exists() else []
+
+
+def forget_no_hires(name: str) -> None:
+    """List an album again: take its line out of NO_HIRES_PATH."""
+    kept = [line for line in recorded_no_hires() if line != name]
+    NO_HIRES_PATH.write_text("".join(f"{line}\n" for line in kept), encoding="utf-8")
+
+
 ANSWERS = {"y": "yes", "yes": "yes", "n": "no", "no": "no", "s": "skip", "skip": "skip", "": "skip",
            "q": "quit", "quit": "quit"}
 
@@ -88,7 +98,7 @@ def run(library: Path, library_db: Path, open_links: bool, include_recorded: boo
     if result.returncode:
         print(f"Could not list the beets database: {result.stderr.strip()}", file=sys.stderr)
         return 1
-    recorded = set(NO_HIRES_PATH.read_text(encoding="utf-8").splitlines()) if NO_HIRES_PATH.exists() else set()
+    recorded = set(recorded_no_hires())
     albums = [(artist, album, depth) for artist, album, depth in hires_candidates(result.stdout.splitlines())
               if include_recorded or f"{artist} - {album}" not in recorded]
     hidden = (f" {len(recorded)} more are recorded as 16-bit only in {NO_HIRES_PATH} (--all lists them)."

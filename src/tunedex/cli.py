@@ -96,6 +96,15 @@ def run() -> int:
         "--only", type=Path, action="append", metavar="FOLDER",
         help="Import only this album folder of SOURCE (repeat it for more folders)",
     )
+    match_choice = command.add_mutually_exclusive_group()
+    match_choice.add_argument(
+        "--release", metavar="ID",
+        help="Import the folder as this MusicBrainz release (ID or URL) without asking. Other folders "
+             "given with it must hold songs of the same album",
+    )
+    match_choice.add_argument(
+        "--as-is", action="store_true", help="Import with the tags of the files, without a MusicBrainz match",
+    )
 
     command = commands.add_parser(
         "retry", parents=[import_options], help="Choose matches for the albums that imports skipped",
@@ -251,18 +260,13 @@ def run() -> int:
         library = args.library or default_library
         if library is None:
             parser.error(f"ui needs a LIBRARY, or set `library` in {CONFIG_PATH}.")
-        library = library.expanduser().resolve()  # It may not exist yet: the first import creates it.
-        folders = {}
-        for name in ("source", "old"):
-            folder = getattr(args, name) or (Path(value) if (value := user_setting(name)) else None)
-            folders[name] = folder and folder.expanduser().resolve()
-            if folder and not folders[name].is_dir():
-                parser.error(f"--{name}: no such directory: {folders[name]}")
-        if folders["source"] and paths_overlap(folders["source"], library):
-            parser.error("The source and the library must be separate, non-overlapping directories.")
-        if folders["old"] == library:
-            folders["old"] = None
-        return ui.run(library, folders["source"], folders["old"], args.port, not args.no_browser)
+        source, old = (getattr(args, name) or (Path(value) if (value := user_setting(name)) else None)
+                       for name in ("source", "old"))
+        try:
+            folders = ui.check_paths(library, source, old)
+        except ValueError as exc:
+            parser.error(str(exc))
+        return ui.run(*folders, args.port, not args.no_browser)
 
     if args.command == "hi-res":
         library = library_arg(args.library)
@@ -355,5 +359,9 @@ def run() -> int:
             if unknown := only - set(albums):
                 parser.error(f"--only: not an album folder of {source}: {', '.join(map(str, sorted(unknown)))}")
             albums = [album for album in albums if album in only]
+        if args.release and args.dry_run:
+            parser.error("--release and --dry-run cannot be used together.")
+        if args.release and len(albums) > 1 and not args.only:
+            parser.error("--release needs one album: choose its folder with --only.")
 
     return importer.run(source, destination, albums, args, data_dir)

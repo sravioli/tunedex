@@ -712,3 +712,67 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_settings_are_saved_in_place(tmp_path, monkeypatch):
+    import tomllib
+    path = tmp_path / "config.toml"
+    monkeypatch.setattr(config, "CONFIG_PATH", path)
+    config.save_user_settings({"library": "~/Mu\"sic"})  # A new file.
+    assert tomllib.loads(path.read_text()) == {"library": "~/Mu\"sic"}
+    path.write_text('# mine\nlibrary = "/a"  # note\nkeep = "clean"\n[other]\nsource = "x"\n')
+    config.save_user_settings({"library": "/b", "keep": "", "source": "/s", "genius_token": "t"})
+    assert path.read_text().startswith("# mine\n") and path.stat().st_mode & 0o777 == 0o600
+    assert tomllib.loads(path.read_text()) == {"library": "/b", "source": "/s", "genius_token": "t", "other": {"source": "x"}}
+    odd = 'library = """\n/a"""\n'
+    path.write_text(odd)
+    with pytest.raises(ValueError):
+        config.save_user_settings({"library": "/b"})
+    with pytest.raises(ValueError):
+        config.save_user_settings({"other": "x"})
+    assert path.read_text() == odd
+
+
+def test_ui_commands(tmp_path, monkeypatch):
+    import json
+
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    config.save_user_settings({"genius_token": "secret"})
+    for name in ("src/A", "src/B", "elsewhere/C"):
+        (tmp_path / name).mkdir(parents=True)
+        (tmp_path / name / "1.flac").touch()
+    a, b, c = (str(tmp_path / name) for name in ("src/A", "src/B", "elsewhere/C"))
+    site = ui.Site(tmp_path / "lib", tmp_path / "src", None)
+    site.library_db.with_suffix(".import.log").write_text(f"skip {c}\n")  # Skipped by the torrent hook.
+    assert "secret" not in json.dumps(site.state())
+    ran = []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
+    source, library = str(tmp_path / "src"), str(tmp_path / "lib")
+    site.start_import({"folders": [a, b], "partial": True, "force": False, "auto": "x"})
+    assert ran.pop() == (["import", source, library, "--partial", "--auto", f"--only={a}", f"--only={b}"],)
+    site.start_import({"folders": [c, a], "release": "ID"})  # The release is for the album; A joins it.
+    assert ran.pop() == (["import", c, library, "--auto", "--release=ID"],
+                         ["import", source, library, "--auto", f"--only={a}"])
+    site.start_tool({"tool": "dedupe", "dry-run": True, "prefer": "standard", "output": "/x"})
+    assert ran.pop() == (["dedupe", library, "--dry-run", "--prefer=standard"],)
+    for bad in ({"tool": "dedupe", "prefer": "--yes"}, {"tool": "diff", "other": "--help"},
+                {"tool": "playlist", "filename": "../x.sh", "content": ""}):
+        with pytest.raises(ValueError):
+            site.start_tool(bad)
+    site.start_tool({"tool": "playlist", "filename": "../../x.csv", "content": "1"})
+    assert site.files() == ["x.csv"] and not ran.pop()[0][1].count("..")
+
+
+def test_chosen_release_config():
+    chosen = config.make_config(Path("/d"), Path("/x.db"), chosen=True, auto=True)
+    assert "strong_rec_thresh: 1.0" in chosen and "unmatched_tracks: strong" in chosen
+    assert "autotag: no" in config.make_config(Path("/d"), Path("/x.db"), as_is=True)
+
+
+def test_no_hires_can_be_undone(tmp_path, monkeypatch):
+    monkeypatch.setattr(hires, "NO_HIRES_PATH", tmp_path / "no-hires.txt")
+    hires.record_no_hires(["A - a", "B - b"], set())
+    hires.forget_no_hires("A - a")
+    assert hires.recorded_no_hires() == ["B - b"]

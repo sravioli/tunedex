@@ -39,19 +39,33 @@ input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px 
 #job{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:10px max(16px,3vw);max-height:60vh;overflow:auto}
 #job pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:8px 0 0}
 summary{cursor:pointer;font-weight:600}
+h2:first-child{margin-top:0}
+.opts{display:block}.check{display:flex;gap:10px;align-items:center;padding:6px 0}.check input{width:20px;height:20px;flex:none;accent-color:var(--ink)}
+.field{display:grid;gap:4px;margin:12px 0;max-width:560px}.field label{font-weight:600;font-size:15px}
+.field input,.field select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px;width:100%}
+.tool{align-items:flex-start}.tool p{margin:4px 0 8px;max-width:70ch}
+.picker{flex:1 0 100%;border-top:1px solid var(--line);padding-top:6px}
+#research{display:flex;flex-wrap:wrap;gap:0 14px;align-items:flex-end}#research .field{flex:1 1 200px}#research .act{margin-bottom:12px}
+.match{display:grid;grid-template-columns:90px 1fr auto;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row .match img{width:90px;height:90px;min-height:0;object-fit:cover}
+.side{display:grid;gap:6px;justify-items:center;align-content:start}
+table{border-collapse:collapse;font-size:14px;margin-top:6px}td{padding:3px 12px 3px 0;vertical-align:top;overflow-wrap:anywhere}
+main a{color:inherit}#stop{margin-top:8px}
+@media(max-width:640px){.match{grid-template-columns:60px 1fr}.row .match img{width:60px;height:60px}.side{grid-column:1/-1;justify-items:start}}
 [hidden]{display:none!important}
 </style>
 <header><h1>tunedex</h1><span id="where" class="soft small"></span></header>
 <nav><div role="tablist" id="tabs"></div></nav>
 <main id="view" aria-live="polite"><p class="soft">Reading the library…</p></main>
-<details id="job" hidden><summary id="jobtitle"></summary><pre id="joblog"></pre></details>
+<details id="job" hidden><summary id="jobtitle"></summary><button class="act" id="stop" hidden>Stop</button><pre id="joblog"></pre></details>
 <script>
 {
 const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
 const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false;
+let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null;
+const form = {}; // What the person typed, by input id: a redraw puts it back.
 
 const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
 const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowerCase());
@@ -67,24 +81,32 @@ const views = {
       ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>`).join('')}</div>`;
   }},
   import: {name: 'To import', count: () => state.waiting.length, html() {
-    if (!state.source) return `<h2>No source folder</h2><p>Start with <code>tunedex ui --source DIR</code>, or set <code>source</code> in the config file.</p>`;
-    if (!state.waiting.length) return `<h2>Everything is imported</h2><p>New folders in ${e(state.source)} show up here.</p>`;
     const ready = state.waiting.filter(w => !w.downloading);
-    return `<div class="bar"><p>From ${e(state.source)}. Only sure matches are imported; the others wait for your choice in the terminal.</p>
-      <button class="act main" data-import="${e(JSON.stringify(ready.flatMap(w => w.folders)))}" ${busy || !ready.length ? 'disabled' : ''}>Import all</button></div>` +
-      state.waiting.map(w => w.downloading ? `<div class="row done"><div><b>${e(w.name)}</b><br><span class="small">Still downloading</span></div></div>` :
+    const none = state.source ? `<h2>Everything is imported</h2><p>New folders in ${e(state.source)} show up here.</p>`
+      : `<h2>No source folder</h2><p>Set the folder where your downloads arrive on the <b>Settings</b> tab.</p>`;
+    if (!state.waiting.length) return none;
+    return `<div class="bar"><p>${state.source ? `From ${e(state.source)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>
+      <button class="act main" data-import="${e(JSON.stringify(ready.flatMap(w => w.folders)))}" ${busy || !ready.length ? 'disabled' : ''}>Import all</button></div>
+      <details class="row opts" id="import-options"><summary>Import options</summary>${checks('import', [
+        ['dry-run', 'Preview only: change nothing'], ['fingerprint', 'Also match by the sound (slower)'],
+        ['partial', 'The folders hold only some songs of each album'], ['no-lyrics', 'Do not fetch lyrics'],
+        ['no-check', 'Do not check the new tracks'], ['move', 'Move the files out of the source instead of copying'],
+        ['force', 'Replace albums already in the library']])}${jobsField('import')}</details>` +
+      state.waiting.map(w => { const key = w.folders?.[0]; return w.downloading ? `<div class="row done"><div><b>${e(w.name)}</b><br><span class="small">Still downloading</span></div></div>` :
       `<div class="row"><div><b>${e(w.album || w.name)}</b> <span class="soft">${e(w.artist)}</span><br>
         <span class="small soft">${plural(w.tracks, 'track')} · ${e(w.name)}</span>
         ${w.joins ? `<br><span class="small">Adds ${e(w.extra.join(', '))} to ${e(w.joins)}, in your library</span>` : w.extra.length ? `<br><span class="small">Includes ${e(w.extra.join(', '))} from another folder</span>` : ''}
-        ${w.holes.length ? `<br><span class="small hot">Missing track ${e(w.holes.join(', '))}. An album with holes is not a sure match</span>` : ''}
-        ${w.skipped ? `<br><span class="small hot">Skipped before. Choose its match with: tunedex retry ${e(quote(state.library))}</span>` : ''}</div>
-        <button class="act" data-import="${e(JSON.stringify(w.folders))}" ${busy ? 'disabled' : ''}>Import</button></div>`).join('');
+        ${w.holes.length ? `<br><span class="small hot">Missing track ${e(w.holes.join(', '))}</span>` : ''}
+        ${w.skipped ? '<br><span class="small hot">Skipped before: no sure match</span>' : ''}</div>
+        <button class="act" data-pick="${e(key)}" aria-expanded="${picker?.key === key}">${picker?.key === key ? 'Close' : 'Choose match'}</button>
+        <button class="act" data-import="${e(JSON.stringify(w.folders))}" ${busy ? 'disabled' : ''}>Import</button>
+        ${picker?.key === key ? pickerHtml(w) : ''}</div>`; }).join('');
   }},
   missing: {name: 'Missing', count: () => state.albums.filter(a => a.holes.length).length, html() {
     const rows = state.albums.filter(a => a.holes.length);
     return rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
       <span class="small">Missing track ${e(a.holes.join(', '))}</span></div>${search(a)}</div>`).join('') +
-      `<p class="soft small">For the titles, run <code>tunedex missing ${e(quote(state.library))}</code>. It asks MusicBrainz.</p>`
+      `<p class="soft small">For the titles, use “Missing tracks” on the <b>Tools</b> tab. It asks MusicBrainz.</p>`
       : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`;
   }},
   suspect: {name: 'Suspect audio', count: () => state.suspects.filter(s => !s.ok).length, html() {
@@ -98,27 +120,111 @@ const views = {
       ${open.length ? `<p class="small soft">A sharp horizontal edge with black above it means the sound was cut there. A gradual fade is natural.</p>` : '<h2>Nothing suspect</h2>'}
       ${open.map(row).join('')}${fine.length ? `<h2>Marked as fine</h2>${fine.map(row).join('')}` : ''}`;
   }},
+  hires: {name: 'Under 24-bit', count: () => low().filter(a => !a.no).length, html() {
+    const row = a => `<div class="row ${a.no ? 'done' : ''}"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)} · ${e(a.quality)}</span></div>
+      ${a.no ? '' : search(a)}<button class="act" data-nohires="${e(`${a.artist} - ${a.album}`)}" data-value="${!a.no}">${a.no ? 'List it again' : 'Only in 16-bit'}</button></div>`;
+    const open = low().filter(a => !a.no).filter(matches), no = low().filter(a => a.no).filter(matches);
+    return `<div class="bar"><p>Search each album on Qobuz. If it has no Hi-Res edition, press “Only in 16-bit” to hide it.</p>${finder()}</div>
+      ${open.map(row).join('') || '<h2>Nothing to look for</h2>'}${no.length ? `<h2>Only in 16-bit</h2>${no.map(row).join('')}` : ''}`;
+  }},
   left: {name: 'Left to rebuild', count: () => state.left ? state.left.filter(a => !a.done).length : '', html() {
-    if (!state.left) return `<h2>No old library</h2><p>Start with <code>tunedex ui --old DIR</code>, or set <code>old</code> in the config file.</p>`;
+    if (!state.left) return `<h2>No old library</h2><p>Set the library that this one replaces on the <b>Settings</b> tab.</p>`;
     const done = state.left.filter(a => a.done).length;
     return `<div class="bar"><p>${done} of ${plural(state.left.length, 'album')} from ${e(state.old)} rebuilt</p>${finder()}</div>
       <div class="meter"><i style="width:${state.left.length ? done / state.left.length * 100 : 0}%"></i></div>` +
       state.left.filter(a => !a.done).filter(matches).map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
       <span class="small soft">${plural(a.tracks, 'track')}</span></div>${search(a)}</div>`).join('');
   }},
+  tools: {name: 'Tools', count: () => '', html() {
+    return tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', checks('check', [['fast', 'Fast: do not test the audio']]))
+      + tool('missing', 'Missing tracks', 'Lists the songs that your albums lack, by title. Changes nothing in the library.',
+        checks('missing', [['live', 'Also list live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file instead of a CSV']]) + pick1('missing-keep', 'If you have this version of a song, leave out the others', VERSION))
+      + tool('dedupe', 'Duplicate albums', 'Finds albums whose songs are all in a larger album. Look first, then remove. Removed files go to the .replaced folder.',
+        checks('dedupe', [['no-fingerprint', 'Do not compare the sound'], ['force', 'Also incomplete albums, and those with better quality']]) + pick1('dedupe-keep', 'Never lose this version of a song', VERSION)
+        + pick1('dedupe-prefer', 'Keep', [['', 'As in the settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']]) + `<p><button class="act" type="button" data-dedupe ${busy ? 'disabled' : ''}>Remove duplicates</button></p>`, 'Look')
+      + tool('lyrics', 'Lyrics', 'Looks for word-synced lyrics for every track.', checks('lyrics', [['force', 'Also tracks that have them']]) + jobsField('lyrics'))
+      + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a> and choose the CSV here.',
+        `<div class="field">${field('playlist-csv', 'CSV file', '<input id="playlist-csv" type="file" accept=".csv">')}</div>` + text('playlist-name', 'Name', 'Empty: the name of the file.') + checks('playlist', [['yes', 'Update it if it exists (otherwise only shows the changes)']]), 'Make')
+      + tool('diff', 'Compare', 'Compares this library with another folder. Changes nothing.', text('diff-other', 'Other folder', '', 'placeholder="/home/…"'), 'Compare')
+      + (state.files.length ? `<h2>Files made here</h2>${state.files.map(f => `<p><a download="${e(f)}" href="/file?name=${encodeURIComponent(f)}">${e(f)}</a></p>`).join('')}` : '');
+  }},
+  settings: {name: 'Settings', count: () => '', html() {
+    const token = state.settings.values.genius_token;
+    return `<form id="settings" class="row tool"><div>
+      ${text('set-library', 'Library folder', 'Also where the torrent hook imports. A new folder is created by the first import. tunedex ties its records to this path, so do not rename the folder later.', 'required')}
+      ${text('set-source', 'Source folder', 'Where the album folders to import arrive.')}
+      ${text('set-old', 'Old library', 'The library that this one replaces, for “Left to rebuild”.')}
+      ${pick1('set-keep', 'Version of a song to keep', [['', 'No preference'], ...VERSION.slice(1)], 'For missing tracks and duplicate albums.')}
+      ${pick1('set-prefer', 'Edition to keep', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.')}
+      ${text('set-genius_token', 'Genius token', `${token ? 'A token is saved. Leave empty to keep it.' : 'Optional: adds Genius as the last source of lyrics.'} Create one at <a target="_blank" rel="noreferrer" href="https://genius.com/api-clients">genius.com/api-clients</a>.`, 'type="password" autocomplete="off"')}
+      ${token ? '<label class="check"><input type="checkbox" id="set-notoken"> Delete the saved token</label>' : ''}
+      <p class="small soft">Saved in ${e(state.settings.path)}</p></div><button class="act main" ${busy ? 'disabled' : ''}>Save</button></form>`;
+  }},
 };
-const quote = s => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
+const low = () => state.albums.filter(a => a.bits < 24).map(a => ({...a, no: state.noHires.includes(`${a.artist} - ${a.album}`)}));
+
+const field = (id, label, input) => `<label for="${id}">${label}</label>${input}`;
+const checks = (form, list) => list.map(([name, label]) => `<label class="check"><input type="checkbox" id="${form}-${name}"> ${label}</label>`).join('');
+const text = (id, label, hint = '', more = '') => `<div class="field">${field(id, label, `<input id="${id}" ${more}>`)}${hint ? `<span class="small soft">${hint}</span>` : ''}</div>`;
+const pick1 = (id, label, options, hint = '') => `<div class="field">${field(id, label, `<select id="${id}">${options.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`)}${hint ? `<span class="small soft">${hint}</span>` : ''}</div>`;
+const jobsField = form => text(`${form}-lyrics-jobs`, 'Lyrics lookups at once', 'The lyrics sites limit requests, so keep it low.', 'type="number" min="1" max="16" placeholder="4"');
+const VERSION = [['', 'As in the settings'], ['explicit', 'Explicit (album version)'], ['clean', 'Clean'], ['radio', 'Radio edit']];
+const tool = (id, title, about, body, button = 'Run') => `<form class="row tool" data-tool="${id}"><div><h2>${title}</h2><p>${about}</p>${body}</div>
+  <button class="act" ${busy ? 'disabled' : ''}>${button}</button></form>`;
+
+function pickerHtml(w) {
+  const p = picker;
+  const result = p.error ? `<p class="hot">${e(p.error)}</p>` : p.loading ? '<p class="soft">Searching MusicBrainz…</p>'
+    : !p.list.length ? '<p>No release found. Change the artist or album, or paste a MusicBrainz link.</p>'
+    : p.list.map((m, i) => `<div class="match"><img alt="" loading="lazy" src="https://coverartarchive.org/release/${encodeURIComponent(m.release)}/front-250">
+      <div><b>${e(m.album)}</b> <span class="soft">${e(m.artist)}</span><br><span class="small">${e([m.year || '', ...m.details].filter(Boolean).join(' · '))}</span><br>
+      <span class="small"><b>${m.score}%</b> match, ${plural(m.total, 'track')}${m.differs.length ? `. Differs in: ${e(m.differs.join(', '))}` : ''}</span>
+      ${m.missing.length ? `<br><span class="small hot">You lack: ${e(m.missing.join(', '))}</span>` : ''}
+      ${m.extra.length ? `<br><span class="small hot">Not on this release, so not imported: ${e(m.extra.join(', '))}</span>` : ''}
+      <details id="tracks-${i}"><summary class="small">Tracks</summary><table>${m.tracks.map(t => `<tr><td>${t.number}</td><td>${e(t.title)}</td><td class="soft">${t.file === t.title ? '' : e(t.file)}</td><td class="${Math.abs(t.seconds) > 5 ? 'hot' : 'soft'}">${Math.abs(t.seconds) > 1 ? `${t.seconds > 0 ? '+' : ''}${t.seconds} s` : ''}</td></tr>`).join('')}</table></details></div>
+      <div class="side"><button class="act main" data-release="${e(m.release)}" ${busy ? 'disabled' : ''}>Import as this</button>
+      ${/^https:\/\//.test(m.url) ? `<a class="small" target="_blank" rel="noreferrer" href="${e(m.url)}">MusicBrainz</a>` : ''}</div></div>`).join('');
+  return `<div class="picker"><form id="research">${text('match-artist', 'Artist')}${text('match-album', 'Album')}${text('match-release', 'or MusicBrainz link')}
+    <button class="act" ${p.loading ? 'disabled' : ''}>Search again</button></form>${result}
+    <p><button class="act" data-asis ${busy ? 'disabled' : ''}>Import as it is</button> <span class="small soft">Keeps the tags of the files, without MusicBrainz.</span></p></div>`;
+}
+async function loadMatches(folders) {
+  const mine = picker = {...picker, folders, loading: true, error: '', list: []};
+  draw();
+  try { mine.list = await call('/api/matches', {folders, artist: form['match-artist'], album: form['match-album'], release: form['match-release']}); }
+  catch (error) { mine.error = error.message; }
+  mine.loading = false;
+  if (picker === mine && tab === 'import') draw();
+}
+const options = prefix => Object.fromEntries(Object.entries(form).filter(([k]) => k.startsWith(prefix + '-')).map(([k, v]) => [k.slice(prefix.length + 1), v]));
+function startImport(folders, more = {}) {
+  const o = {...options('import'), ...more};
+  // Choosing a match means importing it, whatever the preview box says.
+  if (o.release) delete o['dry-run'];
+  if (!o['dry-run'] && o.force && !confirm('Replace the albums that are already in the library? The old files go to the .replaced folder.')) return;
+  if (!o['dry-run'] && o.move && !confirm('Move the files out of the source folder?')) return;
+  picker = null;
+  act('/api/import', {folders, ...o});
+}
 
 function draw() {
   if (!views[tab]) tab = 'albums';
   $('tabs').innerHTML = Object.entries(views).map(([id, v]) => `<button role="tab" data-tab="${id}" aria-selected="${id === tab}">${v.name} ${v.count()}</button>`).join('');
   $('where').textContent = state.library;
+  const open = [...document.querySelectorAll('main details[open]')].map(d => d.id);
   $('view').innerHTML = views[tab].html();
+  open.forEach(id => { if ($(id)) $(id).open = true; });
+  if (tab === 'settings') for (const [k, v] of Object.entries(state.settings.values)) if (k !== 'genius_token') form[`set-${k}`] ??= v;
+  for (const [id, value] of Object.entries(form)) {
+    const input = $(id);
+    if (input?.type === 'checkbox') input.checked = value; else if (input && input.type !== 'file') input.value = value;
+  }
 }
 function drawJob(job) {
   busy = job.running;
   $('job').hidden = !job.title;
-  $('jobtitle').textContent = `${job.title}: ` + (job.running ? (job.total ? `${job.done} of ${job.total}` : 'running') : job.failed ? 'finished with problems, open for details' : 'finished');
+  $('stop').hidden = !job.running; $('stop').disabled = job.stopping;
+  $('jobtitle').textContent = `${job.title}: ` + (job.running && job.stopping ? 'stopping' : job.running ? (job.total ? `${job.done} of ${job.total}` : 'running') : job.failed ? 'finished with problems, open for details' : 'finished');
   const log = job.lines.join('\n');
   if ($('joblog').textContent !== log) $('joblog').textContent = log;
 }
@@ -140,21 +246,58 @@ async function poll() {
   } catch (error) { fail(`tunedex does not answer: ${error.message}`); setTimeout(poll, 5000); }
 }
 async function act(path, body) {
-  try { await call(path, body); await load(); } catch (error) { fail(error.message); }
+  try { await call(path, body); if (path === '/api/run') $('job').open = true; await load(); } catch (error) { fail(error.message); }
 }
 document.addEventListener('click', event => {
   const b = event.target.closest('button');
   if (!b) return;
   if (b.dataset.tab) { tab = b.dataset.tab; find = ''; history.replaceState(null, '', '#' + tab); draw(); $('tabs').querySelector('[aria-selected=true]').focus(); }
-  else if (b.dataset.import) { b.disabled = true; act('/api/import', {folders: JSON.parse(b.dataset.import)}); }
+  else if (b.dataset.import) startImport(JSON.parse(b.dataset.import));
+  else if (b.dataset.pick) {
+    if (picker?.key === b.dataset.pick) { picker = null; draw(); return; }
+    const w = state.waiting.find(w => w.folders?.[0] === b.dataset.pick);
+    Object.assign(form, {'match-artist': w.artist, 'match-album': w.album, 'match-release': ''});
+    picker = {key: w.folders[0]}; loadMatches(w.folders);
+  }
+  else if (b.dataset.release) startImport(picker.folders, {release: b.dataset.release});
+  else if ('asis' in b.dataset) startImport(picker.folders, {'as-is': true});
+  else if (b.dataset.nohires) act('/api/no-hires', {name: b.dataset.nohires, recorded: b.dataset.value === 'true'});
+  else if ('dedupe' in b.dataset) { if (confirm('Remove the duplicate albums that “Look” lists? The files go to the .replaced folder.')) act('/api/run', {tool: 'dedupe', ...options('dedupe'), yes: true}); }
+  else if (b.id === 'stop') { b.disabled = true; act('/api/stop', {}); }
   else if ('analyze' in b.dataset) { b.disabled = true; act('/api/analyze', {}); }
   else if (b.dataset.ok) act('/api/ok', {path: b.dataset.ok, ok: b.dataset.value === 'true'});
 });
+document.addEventListener('submit', async event => {
+  event.preventDefault();
+  const f = event.target;
+  if (f.id === 'research') return loadMatches(picker.folders);
+  if (f.id === 'settings') {
+    const {notoken, genius_token, ...values} = options('set');
+    if (genius_token) values.genius_token = genius_token; else if (notoken) values.genius_token = '';
+    try {
+      await call('/api/settings', values);
+      Object.keys(form).filter(k => k.startsWith('set-')).forEach(k => delete form[k]);
+      await load(); fail('Settings saved');
+    } catch (error) { fail(error.message); }
+    return;
+  }
+  const body = {tool: f.dataset.tool, ...options(f.dataset.tool)};
+  if (body.tool === 'dedupe') body['dry-run'] = true;
+  if (body.tool === 'playlist') {
+    const file = $('playlist-csv').files[0];
+    if (!file) return fail('Choose the CSV file first');
+    Object.assign(body, {filename: file.name, content: await file.text()});
+  }
+  act('/api/run', body);
+});
+document.addEventListener('error', event => { if (event.target.tagName === 'IMG') event.target.style.visibility = 'hidden'; }, true);
 document.addEventListener('input', event => {
+  const input = event.target;
+  if (input.id && input.id !== 'find' && input.type !== 'file') form[input.id] = input.type === 'checkbox' ? input.checked : input.value;
   if (event.target.id !== 'find') return;
   find = event.target.value; draw(); const box = $('find'); box.focus(); box.setSelectionRange(find.length, find.length);
 });
-addEventListener('focus', () => { if (state && !busy && !$('find')?.value) load(); });
+addEventListener('focus', () => { if (state && !busy && !picker && !$('find')?.value && !['tools', 'settings'].includes(tab)) load(); });
 load();
 }
 </script>
