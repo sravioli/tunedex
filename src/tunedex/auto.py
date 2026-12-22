@@ -12,7 +12,7 @@ from pathlib import Path
 from . import strays
 from .config import organizer_library_db
 from .importer import pending_albums
-from .importer import run as run_import
+from .notify import import_and_notify
 from .scan import albums_of, audio_files, still_downloading
 
 RETRY = 24 * 60 * 60  # Seconds until skipped folders get another try: MusicBrainz may have been down.
@@ -51,9 +51,12 @@ def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_d
     folders = due(pending_albums(albums_of(sources), library_db)[1], library_db, time.time())
     if not folders:
         return 0  # Silent: the timer asks every few minutes.
-    code = run_import(sources, destination, folders, args, data_dir)
-    remember(folders, library_db)
-    return code
+    tried = strays.read_contents(record_path(library_db))
+    known = frozenset(folder for folder in folders if not set(strays.folder_files(folder)) - set(tried.get(str(folder), ())))
+    try:
+        return import_and_notify(sources, destination, folders, args, data_dir, known)
+    finally:  # A crash too: with the same files it would repeat every few minutes.
+        remember(folders, library_db)
 
 
 def unit_dir() -> Path:

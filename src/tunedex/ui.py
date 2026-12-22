@@ -21,6 +21,7 @@ from mutagen import File as MutagenFile
 from PIL import Image
 
 from . import auto, dedupe, strays
+from .backup import output_dir
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -34,9 +35,11 @@ from .config import (
 )
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
+from .playlist import read_exportify, search_words, title_key
+from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import albums_of, check_paths, still_downloading
 from .spectrum import Verdicts
-from .text import VERSIONS
+from .text import VERSIONS, norm_match
 
 PAGE = Path(__file__).with_name("ui.html")
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
@@ -51,6 +54,10 @@ TOOLS = {
     "lyrics": (("force",), {}),
     "diff": ((), {}),
     "playlist": (("yes",), {}),
+    "remove": ((), {}),
+    "rematch": ((), {}),
+    "replaced": ((), {}),
+    "backup": ((), {}),
 }
 
 
@@ -120,7 +127,7 @@ class Site:
         self.library_db = organizer_library_db(library)
         self.verdicts_record = verdicts_path(self.library_db)
         # The lists of missing tracks and the playlists' CSVs, to download from the page.
-        self.outputs = self.library_db.with_suffix(".files")
+        self.outputs = output_dir(self.library_db)
 
     def open_library(self) -> Library | None:
         return Library(str(self.library_db), directory=str(self.library)) if self.library_db.exists() else None
@@ -133,6 +140,7 @@ class Site:
             "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "waiting": self.waiting(have), "left": self.left(have), "job": self.job.state(),
+            "replaced": self.replaced(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "files": self.files(), "settings": self.settings(),
         }
 
@@ -156,7 +164,8 @@ class Site:
                                      "search": qobuz_search_url(album.albumartist, item.title)})
             known = by_id.get(album.id)
             albums.append({
-                "id": album.id, "artist": album.albumartist, "album": album.album,
+                "id": album.id, "folder": str(items[0].filepath.parent) if items else "",
+                "release": album.mb_albumid or "", "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_text(items),
                 "vinyl": any(item.get("vinyl") for item in items),
                 "holes": hole_names(known) if known else [], "fakes": fakes,
@@ -165,6 +174,44 @@ class Site:
             })
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"], a["album"].casefold()))
         return albums, suspects, unchecked
+
+    def replaced(self) -> list[dict]:
+        """The replaced files, per album folder, with what the library has in their place."""
+        folder = replaced_dir(self.library_db)
+        found = files(folder)
+        library = self.open_library() if found else None
+        if library is None:
+            return []
+        record, tracks = read_record(folder), Tracks(library)
+        albums: dict[Path, dict] = {}
+        for path, item in found.items():
+            now = tracks.now(item, self.library / original_path(path, folder, record))
+            stat = path.stat()
+            album = albums.setdefault(path.parent, {
+                "folder": str(path.parent.relative_to(folder)), "artist": item.albumartist or item.artist,
+                "album": item.album, "files": [], "size": 0, "when": 0})
+            album["files"].append({"path": str(path.relative_to(folder)), "title": item.title,
+                                   "quality": quality_text([item]), "now": quality_text([now]) if now else ""})
+            album["size"] += stat.st_size
+            album["when"] = max(album["when"], stat.st_ctime)  # When it was moved here.
+        return sorted(albums.values(), key=lambda album: -album["when"])
+
+    def wanted(self) -> list[dict]:
+        """The songs that the last "Missing tracks" found and the library still lacks, with what to search for."""
+        path = self.outputs / "missing.csv"
+        library = self.open_library() if path.exists() else None
+        if library is None:
+            return []
+        have = {(norm_match(item.album), title_key(item.title)) for item in library.items()}
+        return [{"artist": (artist := next(iter(song.artists), "")), "album": song.album, "title": song.title,
+                 "search": search_words(artist, song.title)}
+                for song in read_exportify(path) if (norm_match(song.album), title_key(song.title)) not in have]
+
+    def library_folder(self, folder: str) -> str:
+        library = self.open_library()
+        if library is None or not any(str(item.filepath.parent) == folder for item in library.items()):
+            raise ValueError("not an album of the library")
+        return folder
 
     def waiting(self, have: list[strays.Album]) -> list[dict]:
         """The folders of the sources not imported yet, songs in separate folders under their album."""
@@ -274,6 +321,21 @@ class Site:
         if tool == "missing":
             self.outputs.mkdir(exist_ok=True)
             options.append(f"--output={self.outputs / ('missing.m3u8' if body.get('m3u') is True else 'missing.csv')}")
+        if tool in ("remove", "rematch"):
+            command = [tool, self.library_folder(str(body["folder"])), library]
+            command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"]
+            return self.run_commands(tool, command)
+        if tool == "replaced":
+            folder, action = replaced_dir(self.library_db), body["action"]
+            paths = [str(path) for path in body["paths"]]
+            known = {str(path.relative_to(folder)) for path in files(folder)}
+            if action not in ("restore", "delete") or not paths or not set(paths) <= known:
+                raise ValueError("not a replaced file")
+            return self.run_commands(action, [tool, library, "--yes", *(f"--{action}={path}" for path in paths)])
+        if tool == "backup":
+            if (name := body.get("restore")) and name not in self.files():
+                raise ValueError("no such backup")
+            return self.run_commands(tool, [tool, library, *([f"--restore={self.outputs / name}"] if name else [])])
         if tool == "diff":
             other = Path(str(body.get("other") or "")).expanduser()
             if not other.is_absolute() or not other.is_dir():
@@ -295,7 +357,11 @@ class Site:
 
     def matches(self, body: dict) -> list[dict]:
         """The releases that fit the folders, for the match picker."""
-        folders = self.check_folders([str(folder) for folder in body["folders"]])
+        folders = [str(folder) for folder in body["folders"]]
+        if body.get("library") is True:
+            folders = [self.library_folder(folder) for folder in folders]
+        else:
+            self.check_folders(folders)
         request = {"folders": folders, "config": make_config(self.library, self.library_db, preview=True),
                    **{key: str(body.get(key) or "").strip() for key in ("artist", "album", "release")}}
         with self.matches_lock:  # MusicBrainz takes one request per second.

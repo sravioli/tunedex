@@ -29,13 +29,13 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 from pathlib import Path
 
 from beets import config
 from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
+from tunedex.replaced import keep
 from tunedex.spectrum import Verdicts
 from tunedex.strays import Track, other_songs
 
@@ -131,16 +131,6 @@ class QualityUpgradePlugin(BeetsPlugin):
         folder = self.config["replaced_dir"].as_str()
         if not folder or not source.exists():
             return
-        library = Path(config["directory"].as_filename())
-        try:
-            relative = source.relative_to(library)
-        except ValueError:
-            relative = Path(source.name)
-        target = Path(folder).expanduser() / relative
-        stem, number = target.stem, 1
-        while target.exists():
-            target = target.with_stem(f"{stem}.{number}")
-            number += 1
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(source, target)
+        target = keep(source, Path(config["directory"].as_filename()), Path(folder).expanduser(),
+                      vinyl=bool(item.get("vinyl")))
         self._log.info("kept the replaced file in {}", target)

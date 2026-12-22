@@ -31,6 +31,8 @@ input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px 
 .wall img,.none{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--line);display:block}
 .wall b,.wall span{display:block;overflow-wrap:anywhere;line-height:1.35}
 .wall b{margin-top:8px}
+.cover{all:unset;cursor:pointer;display:block;width:100%}.cover:focus-visible{outline:3px solid var(--hot);outline-offset:2px;border-radius:6px}
+.wall .row{grid-column:1/-1;margin:0}.wall .row b{margin:0}.wall .row b,.wall .row span{display:inline}
 .row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 .row>div:first-child{flex:1 1 320px;overflow-wrap:anywhere}
 .row img{width:100%;border-radius:6px;background:#000;min-height:120px}
@@ -64,7 +66,7 @@ const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
 const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null;
+let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null;
 const form = {}; // What the person typed, by input id: a redraw puts it back.
 
 const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
@@ -75,10 +77,12 @@ const views = {
   albums: {name: 'Albums', count: () => state.albums.length, html() {
     if (!state.albums.length) return `<h2>No albums yet</h2><p>Import the first ones from <b>To import</b>. The library folder will be ${e(state.library)}.</p>`;
     return `<div class="bar"><p>${plural(state.albums.length, 'album')}, ${plural(state.albums.reduce((n, a) => n + a.tracks, 0), 'track')}</p>${finder()}</div>
-      <div class="wall">${state.albums.filter(matches).map(a => `<div><img loading="lazy" alt="" src="/cover?id=${a.id}">
-      <b>${e(a.album)}</b><span class="small">${e(a.artist)}</span><span class="small soft">${a.year || ''} · ${e(a.quality)}${a.vinyl ? ' · vinyl rip' : ''}</span>
+      <div class="wall">${state.albums.filter(matches).map(a => `<div><button class="cover" data-album="${e(a.folder)}" aria-expanded="${opened === a.folder}"><img loading="lazy" alt="" src="/cover?id=${a.id}">
+      <b>${e(a.album)}</b></button><span class="small">${e(a.artist)}</span><span class="small soft">${a.year || ''} · ${e(a.quality)}${a.vinyl ? ' · vinyl rip' : ''}</span>
       ${a.holes.length ? `<span class="small hot">Missing track ${e(a.holes.join(', '))}</span>` : ''}
-      ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>`).join('')}</div>`;
+      ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>${opened === a.folder ? `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br><span class="small soft">${e(a.folder)}</span></div>
+        <button class="act" data-rematch="${e(a.folder)}" aria-expanded="${picker?.key === a.folder}">${picker?.key === a.folder ? 'Close' : 'Wrong match'}</button>
+        <button class="act" data-remove="${e(a.folder)}" ${busy ? 'disabled' : ''}>Remove</button>${picker?.key === a.folder ? pickerHtml(a) : ''}</div>` : ''}`).join('')}</div>`;
   }},
   import: {name: 'To import', count: () => state.waiting.length, html() {
     const ready = state.waiting.filter(w => !w.downloading);
@@ -104,12 +108,30 @@ const views = {
         <button class="act" data-import="${e(JSON.stringify(w.folders))}" ${busy ? 'disabled' : ''}>Import</button>
         ${picker?.key === key ? pickerHtml(w) : ''}</div>`; }).join('');
   }},
+  replaced: {name: 'Replaced', count: () => state.replaced.length, html() {
+    if (!state.replaced.length) return `<h2>No replaced files</h2><p>When a better copy replaces a song, or you remove an album, the old files show up here.</p>`;
+    const size = n => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.ceil(n / 1e6)} MB`;
+    const both = (paths, what) => `<button class="act" data-restore="${e(JSON.stringify(paths))}" ${busy ? 'disabled' : ''}>Restore</button>
+      <button class="act" data-delete="${e(JSON.stringify(paths))}" data-what="${e(what)}" ${busy ? 'disabled' : ''}>Delete for good</button>`;
+    const all = state.replaced.flatMap(r => r.files.map(f => f.path));
+    return `<div class="bar"><p>Old files, ${size(state.replaced.reduce((n, r) => n + r.size, 0))} in all. “Restore” swaps them with the copies in the library, which then show up here.</p>
+      <button class="act" data-delete="${e(JSON.stringify(all))}" data-what="all ${plural(all.length, 'replaced file')}" ${busy ? 'disabled' : ''}>Delete all for good</button></div>` +
+      state.replaced.map((r, i) => `<div class="row"><div><b>${e(r.album)}</b> <span class="soft">${e(r.artist)}</span><br>
+      <span class="small soft">${plural(r.files.length, 'file')} · ${size(r.size)} · ${new Date(r.when * 1000).toLocaleDateString()}</span></div>
+      ${both(r.files.map(f => f.path), `${plural(r.files.length, 'old file')} of ${r.album}`)}
+      <details id="old-${i}" style="flex:1 0 100%"><summary class="small">Songs</summary>${r.files.map(f => `<div class="bar" style="margin:10px 0"><p class="small">${e(f.title)}<br><span class="soft">${e(f.quality)}, ${f.now ? `now ${e(f.now)} in the library` : 'not in the library'}</span></p>${both([f.path], `the old file of ${f.title}`)}</div>`).join('')}</details></div>`).join('');
+  }},
   missing: {name: 'Missing', count: () => state.albums.filter(a => a.holes.length).length, html() {
     const rows = state.albums.filter(a => a.holes.length);
-    return rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
+    const copy = (text, label) => `<button class="act" data-copy="${e(text)}">${label}</button>`;
+    const albums = Object.values(Object.groupBy(state.wanted, s => `${s.artist}\n${s.album}`));
+    const songs = `<div class="bar"><p>${albums.length ? 'The songs to look for, as of the last search. “Copy” gives the words to paste into the Soulseek search.' : 'Look up the titles of the missing songs, to search for them on Soulseek.'}</p>
+      ${albums.length ? copy(state.wanted.map(s => s.search).join('\n'), 'Copy all') : ''}<button class="act ${albums.length ? '' : 'main'}" data-titles ${busy ? 'disabled' : ''}>${albums.length ? 'Look up again' : 'Look up the titles'}</button></div>` +
+      albums.map(list => `<div class="row"><div><b>${e(list[0].album)}</b> <span class="soft">${e(list[0].artist)}</span></div><div style="flex:1 0 100%">
+      ${list.map(s => `<div class="bar" style="margin:6px 0"><p>${e(s.title)}</p>${copy(s.search, 'Copy')}</div>`).join('')}</div></div>`).join('') + (rows.length ? '<h2>Albums with holes</h2>' : '');
+    return songs + (rows.length ? rows.map(a => `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br>
       <span class="small">Missing track ${e(a.holes.join(', '))}</span></div>${search(a)}</div>`).join('') +
-      `<p class="soft small">For the titles, use “Missing tracks” on the <b>Tools</b> tab. It asks MusicBrainz.</p>`
-      : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`;
+      '' : `<h2>No album has holes</h2><p>As far as the track numbers tell.</p>`);
   }},
   suspect: {name: 'Suspect audio', count: () => state.suspects.filter(s => !s.ok).length, html() {
     const row = s => `<div class="row ${s.ok ? 'done' : ''}"><div><b>${e(s.title)}</b> <span class="soft">${e(s.artist)}, ${e(s.album)} · ${e(s.quality)}</span><br>
@@ -141,14 +163,15 @@ const views = {
     return tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', checks('check', [['fast', 'Fast: do not test the audio']]))
       + tool('missing', 'Missing tracks', 'Lists the songs that your albums lack, by title. Changes nothing in the library.',
         checks('missing', [['live', 'Also list live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file instead of a CSV']]) + pick1('missing-keep', 'If you have this version of a song, leave out the others', VERSION))
-      + tool('dedupe', 'Duplicate albums', 'Finds albums whose songs are all in a larger album. Look first, then remove. Removed files go to the .replaced folder.',
+      + tool('dedupe', 'Duplicate albums', 'Finds albums whose songs are all in a larger album. Look first, then remove. Removed files go to the Replaced tab.',
         checks('dedupe', [['no-fingerprint', 'Do not compare the sound'], ['force', 'Also incomplete albums, and those with better quality']]) + pick1('dedupe-keep', 'Never lose this version of a song', VERSION)
         + pick1('dedupe-prefer', 'Keep', [['', 'As in the settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']]) + `<p><button class="act" type="button" data-dedupe ${busy ? 'disabled' : ''}>Remove duplicates</button></p>`, 'Look')
       + tool('lyrics', 'Lyrics', 'Looks for word-synced lyrics for every track.', checks('lyrics', [['force', 'Also tracks that have them']]) + jobsField('lyrics'))
       + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a> and choose the CSV here.',
         `<div class="field">${field('playlist-csv', 'CSV file', '<input id="playlist-csv" type="file" accept=".csv">')}</div>` + text('playlist-name', 'Name', 'Empty: the name of the file.') + checks('playlist', [['yes', 'Update it if it exists (otherwise only shows the changes)']]), 'Make')
       + tool('diff', 'Compare', 'Compares this library with another folder. Changes nothing.', text('diff-other', 'Other folder', '', 'placeholder="/home/…"'), 'Compare')
-      + (state.files.length ? `<h2>Files made here</h2>${state.files.map(f => `<p><a download="${e(f)}" href="/file?name=${encodeURIComponent(f)}">${e(f)}</a></p>`).join('')}` : '');
+      + tool('backup', 'Backup', 'Saves the library database, the import history and your marks in a zip file, listed below. Your music and settings are not in it. Keep a copy on another disk.', '', 'Back up')
+      + (state.files.length ? `<h2>Files made here</h2>${state.files.map(f => `<p><a download="${e(f)}" href="/file?name=${encodeURIComponent(f)}">${e(f)}</a>${f.endsWith('.zip') ? ` <button class="act" data-unzip="${e(f)}" ${busy ? 'disabled' : ''}>Restore</button>` : ''}</p>`).join('')}` : '');
   }},
   settings: {name: 'Settings', count: () => '', html() {
     const token = state.settings.values.genius_token;
@@ -184,28 +207,28 @@ function pickerHtml(w) {
       <div><b>${e(m.album)}</b> <span class="soft">${e(m.artist)}</span><br><span class="small">${e([m.year || '', ...m.details].filter(Boolean).join(' · '))}</span><br>
       <span class="small"><b>${m.score}%</b> match, ${plural(m.total, 'track')}${m.differs.length ? `. Differs in: ${e(m.differs.join(', '))}` : ''}</span>
       ${m.missing.length ? `<br><span class="small hot">You lack: ${e(m.missing.join(', '))}</span>` : ''}
-      ${m.extra.length ? `<br><span class="small hot">Not on this release, so not imported: ${e(m.extra.join(', '))}</span>` : ''}
+      ${m.extra.length ? `<br><span class="small hot">Not on this release, so ${p.library ? 'left in the old album' : 'not imported'}: ${e(m.extra.join(', '))}</span>` : ''}
       <details id="tracks-${i}"><summary class="small">Tracks</summary><table>${m.tracks.map(t => `<tr><td>${t.number}</td><td>${e(t.title)}</td><td class="soft">${t.file === t.title ? '' : e(t.file)}</td><td class="${Math.abs(t.seconds) > 5 ? 'hot' : 'soft'}">${Math.abs(t.seconds) > 1 ? `${t.seconds > 0 ? '+' : ''}${t.seconds} s` : ''}</td></tr>`).join('')}</table></details></div>
-      <div class="side"><button class="act main" data-release="${e(m.release)}" ${busy ? 'disabled' : ''}>Import as this</button>
+      <div class="side">${p.library && m.release === w.release ? '<b class="small">Current match</b>' : `<button class="act main" data-release="${e(m.release)}" ${busy ? 'disabled' : ''}>${p.library ? 'Change to this' : 'Import as this'}</button>`}
       ${/^https:\/\//.test(m.url) ? `<a class="small" target="_blank" rel="noreferrer" href="${e(m.url)}">MusicBrainz</a>` : ''}</div></div>`).join('');
   return `<div class="picker"><form id="research">${text('match-artist', 'Artist')}${text('match-album', 'Album')}${text('match-release', 'or MusicBrainz link')}
     <button class="act" ${p.loading ? 'disabled' : ''}>Search again</button></form>${result}
-    <p><button class="act" data-asis ${busy ? 'disabled' : ''}>Import as it is</button> <span class="small soft">Keeps the tags of the files, without MusicBrainz.</span></p></div>`;
+    ${p.library ? '' : `<p><button class="act" data-asis ${busy ? 'disabled' : ''}>Import as it is</button> <span class="small soft">Keeps the tags of the files, without MusicBrainz.</span></p>`}</div>`;
 }
 async function loadMatches(folders) {
   const mine = picker = {...picker, folders, loading: true, error: '', list: []};
   draw();
-  try { mine.list = await call('/api/matches', {folders, artist: form['match-artist'], album: form['match-album'], release: form['match-release']}); }
+  try { mine.list = await call('/api/matches', {folders, library: mine.library, artist: form['match-artist'], album: form['match-album'], release: form['match-release']}); }
   catch (error) { mine.error = error.message; }
   mine.loading = false;
-  if (picker === mine && tab === 'import') draw();
+  if (picker === mine && ['import', 'albums'].includes(tab)) draw();
 }
 const options = prefix => Object.fromEntries(Object.entries(form).filter(([k]) => k.startsWith(prefix + '-')).map(([k, v]) => [k.slice(prefix.length + 1), v]));
 function startImport(folders, more = {}) {
   const o = {...options('import'), ...more};
   // Choosing a match means importing it, whatever the preview box says.
   if (o.release) delete o['dry-run'];
-  if (!o['dry-run'] && o.force && !confirm('Replace the albums that are already in the library? The old files go to the .replaced folder.')) return;
+  if (!o['dry-run'] && o.force && !confirm('Replace the albums that are already in the library? The old files go to the Replaced tab.')) return;
   if (!o['dry-run'] && o.move && !confirm('Move the files out of the source folders?')) return;
   picker = null;
   act('/api/import', {folders, ...o});
@@ -256,7 +279,7 @@ async function act(path, body) {
 document.addEventListener('click', event => {
   const b = event.target.closest('button');
   if (!b) return;
-  if (b.dataset.tab) { tab = b.dataset.tab; find = ''; history.replaceState(null, '', '#' + tab); draw(); $('tabs').querySelector('[aria-selected=true]').focus(); }
+  if (b.dataset.tab) { tab = b.dataset.tab; find = ''; picker = opened = null; history.replaceState(null, '', '#' + tab); draw(); $('tabs').querySelector('[aria-selected=true]').focus(); }
   else if (b.dataset.import) startImport(JSON.parse(b.dataset.import));
   else if (b.dataset.pick) {
     if (picker?.key === b.dataset.pick) { picker = null; draw(); return; }
@@ -264,10 +287,24 @@ document.addEventListener('click', event => {
     Object.assign(form, {'match-artist': w.artist, 'match-album': w.album, 'match-release': ''});
     picker = {key: w.folders[0]}; loadMatches(w.folders);
   }
+  else if (b.dataset.album) { opened = opened === b.dataset.album ? null : b.dataset.album; picker = null; draw(); }
+  else if (b.dataset.rematch) {
+    if (picker) { picker = null; draw(); return; }
+    const a = state.albums.find(a => a.folder === b.dataset.rematch);
+    Object.assign(form, {'match-artist': a.artist, 'match-album': a.album, 'match-release': ''});
+    picker = {key: a.folder, library: true}; loadMatches([a.folder]);
+  }
+  else if (b.dataset.remove) { if (confirm('Remove this album from the library? Its files go to the Replaced tab.')) { opened = picker = null; act('/api/run', {tool: 'remove', folder: b.dataset.remove}); } }
+  else if (b.dataset.restore) act('/api/run', {tool: 'replaced', action: 'restore', paths: JSON.parse(b.dataset.restore)});
+  else if (b.dataset.delete) { if (confirm(`Delete ${b.dataset.what} for good? This cannot be undone.`)) act('/api/run', {tool: 'replaced', action: 'delete', paths: JSON.parse(b.dataset.delete)}); }
+  else if (b.dataset.unzip) { if (confirm(`Put the data of ${b.dataset.unzip} back? The present data is saved first. Your music files do not change.`)) act('/api/run', {tool: 'backup', restore: b.dataset.unzip}); }
+  else if ('titles' in b.dataset) act('/api/run', {tool: 'missing'});
+  else if (b.dataset.copy) navigator.clipboard.writeText(b.dataset.copy).then(() => { const label = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = label, 1500); }, () => fail('The browser did not allow copying'));
+  else if (b.dataset.release && picker.library) { const folder = picker.key; opened = picker = null; act('/api/run', {tool: 'rematch', folder, release: b.dataset.release}); }
   else if (b.dataset.release) startImport(picker.folders, {release: b.dataset.release});
   else if ('asis' in b.dataset) startImport(picker.folders, {'as-is': true});
   else if (b.dataset.nohires) act('/api/no-hires', {name: b.dataset.nohires, recorded: b.dataset.value === 'true'});
-  else if ('dedupe' in b.dataset) { if (confirm('Remove the duplicate albums that “Look” lists? The files go to the .replaced folder.')) act('/api/run', {tool: 'dedupe', ...options('dedupe'), yes: true}); }
+  else if ('dedupe' in b.dataset) { if (confirm('Remove the duplicate albums that “Look” lists? The files go to the Replaced tab.')) act('/api/run', {tool: 'dedupe', ...options('dedupe'), yes: true}); }
   else if (b.id === 'stop') { b.disabled = true; act('/api/stop', {}); }
   else if ('analyze' in b.dataset) { b.disabled = true; act('/api/analyze', {}); }
   else if (b.dataset.ok) act('/api/ok', {path: b.dataset.ok, ok: b.dataset.value === 'true'});

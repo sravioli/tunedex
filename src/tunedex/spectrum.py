@@ -108,13 +108,25 @@ class Verdicts:
         self.entries[str(path)]["ok"] = ok
         self.changed.add(str(path))
 
+    def take(self, path: Path) -> dict | None:
+        """Remove the entry of a file that leaves this path, and return it."""
+        self.changed.add(str(path))
+        return self.entries.pop(str(path), None)
+
+    def put(self, path: Path, entry: dict | None) -> None:
+        """Set the entry of a file that arrives at this path; None: it was never analyzed."""
+        self.take(path)
+        if entry:
+            self.entries[str(path)] = entry
+
     def save(self) -> None:
         """Write the new verdicts, keeping those another run wrote meanwhile."""
         if not self.changed:
             return
         with self.record.with_suffix(".lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            merged = self._read() | {path: self.entries[path] for path in self.changed}
+            merged = {path: entry for path, entry in self._read().items() if path not in self.changed}
+            merged |= {path: self.entries[path] for path in self.changed if path in self.entries}
             temporary = self.record.with_suffix(".tmp")
             temporary.write_text(json.dumps(merged, ensure_ascii=False, indent=0), encoding="utf-8")
             temporary.replace(self.record)

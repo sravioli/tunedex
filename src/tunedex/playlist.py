@@ -66,6 +66,12 @@ def title_key(title: str) -> str:
     return norm_match(strip_edition(FEATURING.sub("", VERSION_SUFFIX.sub("", title))))
 
 
+def search_words(*values: str) -> str:
+    """The words to search a file-sharing network for: it matches them against file names, which
+    rarely have the guests, the edition or the same punctuation ("Hearts/Wires")."""
+    return " ".join(re.sub(r"[\W_]+", " ", strip_edition(FEATURING.sub("", value))) for value in values).strip()
+
+
 def read_exportify(path: Path) -> list[Wanted]:
     """The tracks of an Exportify CSV, in playlist order."""
     with path.open(newline="", encoding="utf-8-sig") as csv_file:

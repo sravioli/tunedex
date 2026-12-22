@@ -11,4 +11,4 @@ if [ ! -d "$content" ]; then
     echo "$(date '+%F %T') skipped $content: not a folder (single-file torrent); import it by hand" >>"$log"
     exit 0
 fi
-exec "$HOME/.local/bin/tunedex" import "$content" --auto >>"$log" 2>&1
+exec "$HOME/.local/bin/tunedex" import "$content" --auto --notify >>"$log" 2>&1

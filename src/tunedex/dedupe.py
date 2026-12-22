@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 from beets.library import Library
@@ -13,10 +12,11 @@ from beets.library import Library
 from beetsplug.quality_upgrade import quality
 
 from . import fingerprint
+from .albums import confirm, remove_albums
 from .check import largest_overlaps
-from .config import BEET, make_config, run_beets
 from .importer import wait_for_lock
 from .playlist import title_key
+from .replaced import replaced_dir
 from .text import version_kind
 
 PREFERENCES = ("deluxe", "standard")
@@ -82,13 +82,6 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
     return redundant
 
 
-def confirm(question: str) -> bool:
-    try:
-        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
-    except EOFError:  # No terminal (e.g. a script): never remove without an answer.
-        return False
-
-
 def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force: bool, yes: bool,
         keep: str | None = None, prefer: str = "deluxe", fingerprints: bool = True) -> int:
     lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
@@ -110,23 +103,15 @@ def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force
     if not remove:
         print("No album to remove." if not refused else "")
         return 0
-    replaced = library_db.with_suffix(".replaced")
+    replaced = replaced_dir(library_db)
     print(f"{'Would remove' if dry_run else 'To remove'} ({len(remove)}):", *(line for _, line in remove), sep="\n")
     if dry_run:
         return 0
     if not yes and not confirm(f"Remove {len(remove)} album(s)? Their files go to {replaced}"):
         print("Nothing removed.")
         return 1
-    with tempfile.TemporaryDirectory(prefix="tunedex-dedupe-") as temp_name:
-        config_path = Path(temp_name) / "beets.yaml"
-        # force: quality_upgrade keep_all moves every removed file to `replaced` instead of deleting it.
-        config_path.write_text(make_config(library, library_db, force=True), encoding="utf-8")
-        failed = 0
-        for key, _ in remove:
-            # -p: only quality_upgrade, which keeps the files; -f: already confirmed above.
-            if run_beets([*BEET, "-c", str(config_path), "-p", "quality_upgrade",
-                          "remove", "-a", "-d", "-f", f"id:{key}"]):
-                print(f"Could not remove {albums[key][0]}.", file=sys.stderr)
-                failed += 1
-    print(f"\nRemoved {len(remove) - failed} album(s). Their files are in {replaced}: delete them when sure.")
+    failed = remove_albums(library, library_db, [key for key, _ in remove])
+    for key in failed:
+        print(f"Could not remove {albums[key][0]}.", file=sys.stderr)
+    print(f"\nRemoved {len(remove) - len(failed)} album(s). Their files are in {replaced}: delete them when sure.")
     return 1 if failed else 0

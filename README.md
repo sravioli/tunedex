@@ -57,6 +57,10 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and write them to `missing.csv` with Exportify's columns. `-o FILE.m3u8` writes an M3U of MusicBrainz links instead. Changes nothing in the library. Leaves out the tracks you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live tracks; with `--keep VERSION` (or `keep` in the config file), also the other versions of a song you have in that version. `--live` keeps live tracks, `--no-fingerprint` matches by title and length only. |
 | `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. |
+| `tunedex remove FOLDER [LIBRARY]` | Remove the album in FOLDER, after asking. Its files go to the `.replaced` folder. |
+| `tunedex rematch FOLDER [LIBRARY] --release ID` | Tag, name and move the album in FOLDER again, as another MusicBrainz release. |
+| `tunedex replaced [LIBRARY]` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
+| `tunedex backup [LIBRARY]` | Save the database, the import history and your marks in a zip file. `--restore FILE` puts them back. |
 | `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
 | `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
@@ -129,12 +133,24 @@ The numbers of a vinyl rip (24/192) say nothing about its sound, so it loses aga
 genuine lossless digital copy, and never replaces one. tunedex knows a rip by the word
 "vinyl" in the folder name or the MEDIA tag, when it imports it.
 
+### Undo
+
+Files that leave the library go to `~/.local/share/tunedex/beets-*.replaced`, never away.
+`tunedex replaced --restore` swaps them with the copies that are in the library now, so it
+can be undone in the same way. A song that is not in the library joins its album again.
+The folder is never emptied by itself.
+
+`tunedex rematch` works on the files in the library, so it does not need the source.
+Songs that are not on the new release stay in the old album. An album that you removed is
+not imported again from its source folder.
+
 ### Import by itself
 
 `tunedex auto --on` (or the box on the Settings tab) starts a systemd user timer. Every 5
 minutes it imports, like `import --auto`, the folders of `source` that got no new file for
 half an hour into `library`. A folder without a sure match is tried again when a new file
 arrives, or after a day. A source that is not there (an unplugged drive) is left out. The log: `journalctl --user -u tunedex-auto`.
+A desktop notification tells what was added, what needs a match and whether there were problems.
 
 ## The page
 
@@ -153,7 +169,9 @@ old = "~/Music/flac"         # the library that the new one replaces
 "Choose match" shows the MusicBrainz releases with their covers and tracks. It replaces
 `tunedex retry`, and also lists the albums that imports from other folders skipped. "It's
 fine" on a suspect track means that tunedex treats it as genuine. The lists of missing tracks
-are kept next to the database, with links on the Tools tab. The page is reachable from this
+are kept next to the database, with links on the Tools tab. Press a cover to correct a wrong match or remove the album. The Replaced tab holds the old files.
+The Missing tab looks up the titles of missing songs and copies the words to search for them on
+Soulseek. The page is reachable from this
 computer only, and never shows the saved Genius token.
 
 ## Hi-res editions
@@ -204,7 +222,7 @@ finished" and type:
 
 The hook imports each finished torrent of the `music` category with `--auto` and
 ignores the others. To use another category, set `TUNEDEX_CATEGORY`. The output
-goes to `~/.local/share/tunedex/hook.log`. Albums with no strong match are
+goes to `~/.local/share/tunedex/hook.log`, and a desktop notification sums it up. Albums with no strong match are
 skipped: run `tunedex retry` to choose their matches. When two torrents finish
 together, the second import waits for the first.
 
@@ -220,6 +238,10 @@ Each library has its own beets database and import log in
 `~/.local/share/tunedex/`. To use beets on it directly, run the `beet` command
 that tunedex prints at the start of an import.
 
+`tunedex backup` saves this data, without the music, the `.replaced` files and `config.toml`
+(it may hold the Genius token). Keep the zip file on another disk. It fits a library at the
+same path only, and restoring it does not change the music files.
+
 ## Code layout
 
 | Path | Contents |
@@ -233,6 +255,8 @@ that tunedex prints at the start of an import.
 | `src/tunedex/ui.py`, `ui.html` | The `ui` command: a local server and its page. |
 | `src/tunedex/auto.py` | The `auto` command and its systemd timer. |
 | `src/tunedex/matches.py` | Finds the releases for the match picker of the page. |
+| `src/tunedex/albums.py`, `replaced.py` | The `remove`, `rematch` and `replaced` commands, and the files taken out of a library. |
+| `src/tunedex/backup.py`, `notify.py` | The `backup` command; desktop notifications. |
 | `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
 | `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |
