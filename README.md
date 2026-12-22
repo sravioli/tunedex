@@ -57,6 +57,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. |
 | `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and write them to `missing.csv` with Exportify's columns. `-o FILE.m3u8` writes an M3U of MusicBrainz links instead. Changes nothing in the library. Leaves out the tracks you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live tracks; with `--keep VERSION` (or `keep` in the config file), also the other versions of a song you have in that version. `--live` keeps live tracks, `--no-fingerprint` matches by title and length only. |
 | `tunedex download [CSV] [LIBRARY]` | Download the songs that `tunedex missing` listed from Soulseek, with slskd (see below). |
+| `tunedex discography ARTIST [LIBRARY]` | List an artist's albums, EPs and singles and which you have. `--download ID` gets one from Soulseek, `--download albums` all studio albums you lack. |
 | `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. |
 | `tunedex remove FOLDER [LIBRARY]` | Remove the album in FOLDER, after asking. Its files go to the `.replaced` folder. |
 | `tunedex rematch FOLDER [LIBRARY] --release ID` | Tag, name and move the album in FOLDER again, as another MusicBrainz release. |
@@ -128,7 +129,11 @@ with the same title, version and length, and prefers a digital copy from the sam
 24-bit. Without such a file it takes none. The song lands in a folder of its own where slskd puts
 its downloads; make that folder, or the one where your checks release it, a `source`.
 
-It needs an API key of slskd (`SLSKD_API_KEY=role=ReadWrite;KEY`, 16 to 255 characters):
+`tunedex discography ARTIST`, or the Artists tab, does the same for whole albums: it takes an album
+from one person, complete and lossless, in any of its editions. If the best copy lacks one or two
+songs, it looks for those one by one; if every copy lacks more, it takes none.
+
+Both need an API key of slskd (`SLSKD_API_KEY=role=ReadWrite;KEY`, 16 to 255 characters):
 
 ```toml
 slskd_key = "KEY"
@@ -268,6 +273,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
 | `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |
 | `src/tunedex/soulseek.py` | The `download` command: finds a copy on Soulseek with slskd. |
+| `src/tunedex/discography.py` | The `discography` command: an artist's albums, and their download. |
 | `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
 | `src/tunedex/ui.py`, `ui.html` | The `ui` command: a local server and its page. |
 | `src/tunedex/auto.py` | The `auto` command and its systemd timer. |

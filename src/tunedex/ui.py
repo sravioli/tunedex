@@ -20,7 +20,7 @@ from beets.library import Library
 from mutagen import File as MutagenFile
 from PIL import Image
 
-from . import auto, dedupe, soulseek, strays
+from . import auto, dedupe, discography, soulseek, strays
 from .backup import output_dir
 from .check import embedded_cover
 from .config import (
@@ -60,6 +60,7 @@ TOOLS = {
     "replaced": ((), {}),
     "backup": ((), {}),
     "download": ((), {}),
+    "discography": ((), {}),
 }
 
 
@@ -209,13 +210,22 @@ class Site:
                 for song in soulseek.songs_of(path, library.items())]
 
     def downloads(self) -> dict[str, dict]:
-        """How far slskd is with the missing songs. Not part of state(): slskd may be slow or off."""
+        """How far slskd is with the missing songs and the albums (by their MusicBrainz ID). Not part
+        of state(): slskd may be slow or off."""
         path, library = self.outputs / "missing.csv", self.open_library()
-        if library is None or not path.exists() or not user_setting("slskd_key"):
+        songs = soulseek.songs_of(path, library.items()) if library and path.exists() else []
+        albums = discography.read_record(self.library_db)
+        if not songs and not albums or not user_setting("slskd_key"):
             return {}
         transfers = soulseek.connect().transfers(timeout=5)
-        return {soulseek.song_id(song): state for song in soulseek.songs_of(path, library.items())
-                if (state := soulseek.progress(song, transfers))}
+        states = {soulseek.song_id(song): soulseek.progress(song, transfers) for song in songs}
+        states |= {group: discography.progress(attempts, transfers) for group, attempts in albums.items()}
+        return {name: state for name, state in states.items() if state}
+
+    def discography(self, artist: str, name: str) -> list[dict]:
+        groups = discography.albums_by(artist)
+        have = discography.marks(groups, name, self.library, self.library_db, self.sources)
+        return [group | {"mark": have.get(group["id"], "")} for group in groups]
 
     def library_folder(self, folder: str) -> str:
         library = self.open_library()
@@ -351,6 +361,12 @@ class Site:
             if not set(only) <= {song["id"] for song in self.wanted()}:
                 raise ValueError("not a missing song")
             return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library, *(f"--only={song}" for song in only)])
+        if tool == "discography":
+            chosen = [discography.check_id(str(group)) for group in body["albums"]]
+            if not chosen:
+                raise ValueError("choose an album first")
+            return self.run_commands("Download", [tool, discography.check_id(str(body["artist"])), library,
+                                                  *(f"--download={group}" for group in chosen)])
         if tool == "diff":
             other = Path(str(body.get("other") or "")).expanduser()
             if not other.is_absolute() or not other.is_dir():
@@ -563,6 +579,12 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     site.job.stop()
                 elif self.path == "/api/matches":
                     return self.json(site.matches(body))
+                elif self.path == "/api/artists":
+                    return self.json(discography.find_artists(str(body["name"])))
+                elif self.path == "/api/discography":
+                    return self.json(site.discography(str(body["artist"]), str(body["name"])))
+                elif self.path == "/api/editions":
+                    return self.json([edition._asdict() for edition in discography.editions(str(body["album"]))])
                 elif self.path == "/api/settings":
                     site.save_settings(dict(body))
                 elif self.path == "/api/no-hires":
