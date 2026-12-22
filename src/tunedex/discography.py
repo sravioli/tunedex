@@ -14,7 +14,6 @@ import time
 import urllib.parse
 import uuid
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
 from functools import cached_property, lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
@@ -557,12 +556,9 @@ class Downloads:
 
 
 def age(file: dict) -> float:
-    """Seconds since a download ended, by slskd's clock (UTC)."""
-    try:
-        ended = datetime.fromisoformat(file["endedAt"])
-    except (KeyError, TypeError, ValueError):
-        return 0
-    return (datetime.now(UTC) - (ended if ended.tzinfo else ended.replace(tzinfo=UTC))).total_seconds()
+    """Seconds since a download ended; 0 if unknown."""
+    ended = soulseek.when(file, "endedAt")
+    return time.time() - ended if ended else 0
 
 
 def download(groups: list[dict], library: Path, library_db: Path, sources: list[Path]) -> int:
