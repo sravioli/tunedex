@@ -190,7 +190,7 @@ A desktop notification tells what was added, what needs a match and whether ther
 ## The page
 
 `tunedex ui` does what the other commands do, in the browser: it shows the albums, the
-folders to import, the albums with holes, the suspect tracks with their spectrograms, the
+folders to import and what is on its way from Soulseek, the albums with holes, the suspect tracks with their spectrograms, the
 albums under 24-bit and what is left to rebuild from an old library. The Tools tab runs the
 other commands, and the Settings tab changes `config.toml` (its comments stay). Two settings
 are for the page only:

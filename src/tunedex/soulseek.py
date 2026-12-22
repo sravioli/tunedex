@@ -168,7 +168,7 @@ def choose(song: Wanted, found: list[Copy], tried: set[tuple[str, str]]) -> list
 
 
 def progress(song: Wanted, transfers: list[dict]) -> dict | None:
-    """The newest download of `song`: {"state": "active" | "done" | "failed", "percent"}."""
+    """The newest download of `song`: {"state": "active" | "done" | "failed", "percent", "file": the one that is done}."""
     mine = [file for file in transfers if names(song, file["filename"])]
     if not mine:
         return None
@@ -176,7 +176,7 @@ def progress(song: Wanted, transfers: list[dict]) -> dict | None:
     if any("Completed" not in state for state in states):
         return {"state": "active", "percent": int(max(file.get("percentComplete") or 0 for file, state in zip(mine, states, strict=True)
                                                       if "Completed" not in state))}
-    return {"state": "done" if "Succeeded" in states[-1] else "failed", "percent": 0}
+    return {"state": "done", "percent": 0, "file": mine[-1]} if "Succeeded" in states[-1] else {"state": "failed", "percent": 0}
 
 
 def folder_for(song: Wanted, copy: Copy) -> str:

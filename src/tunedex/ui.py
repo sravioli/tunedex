@@ -222,9 +222,11 @@ class Site:
         albums = discography.read_record(self.library_db)
         if not songs and not albums or not user_setting("slskd_key"):
             return {}
-        transfers = soulseek.connect().transfers(timeout=5)
-        states = {soulseek.song_id(song): soulseek.progress(song, transfers) for song in songs}
-        states |= {group: discography.progress(attempts, transfers) for group, attempts in albums.items()}
+        downloads = discography.Downloads(self.library, self.library_db, self.sources)
+        transfers = downloads.slskd.transfers(timeout=5)
+        states = {soulseek.song_id(song): state | {"title": song.title} for song in songs
+                  if (state := downloads.song_status(soulseek.progress(song, transfers)))}
+        states |= {group: downloads.status(group, transfers) for group in downloads.record}
         return {name: state for name, state in states.items() if state}
 
     def discography(self, artist: dict, fresh: bool) -> dict:
