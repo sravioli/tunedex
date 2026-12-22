@@ -203,7 +203,8 @@ imports with their logs, as long as systemd keeps those.
 - **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
   (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
   cover for the album's songs and edition, to get a better copy, correct a wrong match or remove it.
-- **Inbox**: the folders to import, the downloads and the queue, and the replaced files. "Import options"
+- **Inbox**: the folders to import, the downloads and the queue (it goes on after a restart of the page),
+  and the replaced files. "Import options"
   has the options of `tunedex import`; they count for the next import only.
 - **Discover**: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Settings**: changes `config.toml` (its comments stay), runs the tools, and holds the files they made.

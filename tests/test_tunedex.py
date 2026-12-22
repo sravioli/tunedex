@@ -884,6 +884,51 @@ def test_auto_waits_and_does_not_repeat(tmp_path, monkeypatch):
     assert "disable --now tunedex-auto.timer" in (tmp_path / "calls").read_text()
 
 
+def test_queue_of_downloads_survives_a_restart(tmp_path, monkeypatch):
+    import threading
+
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    ran, gate = [], threading.Event()
+
+    def run_commands(site, title, *commands, request=None):
+        def work(job):
+            ran.append(request["albums"][0][0])
+            while not gate.wait(0.01) and not job.stopping:
+                pass
+        site.job.start(title, work, request)
+    monkeypatch.setattr(ui.Site, "run_commands", run_commands)
+    albums = [{"tool": "repair", "albums": [f"{n}c9f1380-2516-4fc9-a3e6-f9f61941d090"], "title": "è"} for n in "1234"]
+
+    def site():
+        one = ui.Site(tmp_path / "library", [], None)
+        one.keep_queue()
+        return one
+    first = site()
+    for album in albums:
+        first.start_tool(album)
+    second = site()  # A second window does not take the queue over.
+    assert not second.job.running and second.job.queue_file is None
+    first.job.stop(albums[2])  # Taken out of the queue by hand.
+    saved = first.job.queue_file
+    first.job.close()  # Ctrl+C.
+    first.job.thread.join(5)
+    assert json.loads(saved.read_text()) == [albums[0], albums[1], albums[3]]
+    first.queue_lock.close()
+    saved.write_text(json.dumps([{"tool": "repair", "albums": ["no ID"]}, *json.loads(saved.read_text())]))
+    ran.clear()
+    third = site()
+    assert third.job.asked() == [albums[0], albums[1], albums[3]]
+    gate.set()
+    third.job.thread.join(5)
+    assert ran == ["1", "2", "4"] and json.loads(saved.read_text()) == []
+    gate.clear()
+    third.start_tool(albums[0])
+    third.job.stop()  # "Stop all" on the page: nothing to continue.
+    assert json.loads(saved.read_text()) == []
+    third.job.thread.join(5)
+
+
 def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):
     import argparse
 

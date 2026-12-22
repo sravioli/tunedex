@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
@@ -101,6 +102,7 @@ class Job:
         self.thread: threading.Thread | None = None
         self.request: dict | None = None  # What the page asked for, if it is a download.
         self.waiting: list[tuple[str, object, dict]] = []
+        self.queue_file: Path | None = None  # Keeps the downloads that run or wait, for the next start.
 
     def start(self, title: str, work, request: dict | None = None) -> None:
         """Run `work`. If another task is running: Busy, or with a `request`, run it after that one."""
@@ -110,9 +112,11 @@ class Job:
                     raise Busy
                 if request not in self.asked():
                     self.waiting.append((title, work, request))
+                    self.save_queue()
                 return
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
             self.stopping, self.process, self.request = False, None, request
+            self.save_queue()
 
         def run(work) -> None:
             while work:
@@ -130,6 +134,7 @@ class Job:
                         self.lines.append("")
                     else:
                         self.running = False
+                    self.save_queue()
         self.thread = threading.Thread(target=run, args=(work,))
         self.thread.start()
 
@@ -137,16 +142,32 @@ class Job:
         """The downloads that run or wait."""
         return [*([self.request] if self.request else []), *(request for _, _, request in self.waiting)]
 
+    def save_queue(self) -> None:
+        """Call it with the lock."""
+        if self.queue_file:
+            requests = self.asked()[1 if self.stopping and self.request else 0:]  # Without the one being stopped.
+            temporary = self.queue_file.with_suffix(".tmp")
+            temporary.write_text(json.dumps(requests, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(self.queue_file)
+
+    def close(self) -> None:
+        """Stop because the server stops: the saved queue stays for the next start."""
+        with self.lock:
+            self.queue_file = None
+        self.stop()
+
     def stop(self, request: dict | None = None) -> None:
         """Interrupt the task as Ctrl+C does: beets finishes the file it is writing. What waits is dropped.
         With a `request`, only that download: the others go on."""
         with self.lock:
             if request is not None and request != self.request:
                 self.waiting = [waiting for waiting in self.waiting if waiting[2] != request]
+                self.save_queue()
                 return
             self.stopping = True
             if request is None:
                 self.waiting.clear()
+            self.save_queue()
             process = self.process
         if process and process.poll() is None:
             os.killpg(process.pid, signal.SIGINT)
@@ -352,6 +373,28 @@ class Site:
         qualities = {album.mb_releasegroupid: quality_text(list(album.items())) for album in library.albums()} if library else {}
         return {"groups": [group | {"mark": have.get(group["id"], ""), "quality": qualities.get(group["id"], "")} for group in groups],
                 "time": discography.albums_time(artist["id"])}
+
+    def keep_queue(self) -> None:
+        """Continue the downloads that waited when the last server stopped, and save the queue from now on.
+        Only the first server of a library does so: two would search for everything twice."""
+        path = self.library_db.with_suffix(".queue.json")
+        lock = path.with_suffix(".lock").open("w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.job.queue_file = None
+            return lock.close()
+        self.queue_lock = lock  # Held until this process exits, or the library changes.
+        try:
+            requests = json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            requests = []
+        self.job.queue_file = path
+        for request in requests:
+            try:
+                self.start_tool(request)
+            except (KeyError, TypeError, ValueError) as exc:  # For example a song that has come since.
+                print(f"Not continued: {request}: {exc}", file=sys.stderr)
 
     def watch_downloads(self) -> None:
         """Repair the downloaded albums while the page's server runs."""
@@ -600,7 +643,10 @@ class Site:
         if lines is not None:
             values["source"] = str(sources[0]) if len(sources) == 1 else [str(source) for source in sources]
         save_user_settings(values)
+        same = self.library == folders[0]
         self.use(*folders)
+        if not same and self.job.queue_file:
+            self.keep_queue()
         if automatic is not None and (automatic is True) != auto.is_on():
             auto.switch(automatic is True)
 
@@ -817,13 +863,14 @@ def run(library: Path, sources: list[Path], old: Path | None, port: int, open_br
     url = f"http://127.0.0.1:{port}/"
     print(f"Library: {library}\nSource:  {', '.join(map(str, sources)) or '(none: set it under Settings)'}\n"
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
+    site.keep_queue()
     threading.Thread(target=site.watch_downloads, daemon=True).start()
     if open_browser:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        site.job.stop()
+        site.job.close()
         if site.job.running:
             print("\nWaiting for the running task to stop...", flush=True)
             site.job.thread.join()
