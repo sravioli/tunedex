@@ -58,6 +58,8 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and write them to `missing.csv` with Exportify's columns. `-o FILE.m3u8` writes an M3U of MusicBrainz links instead. Changes nothing in the library. Leaves out the tracks you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live tracks; with `--keep VERSION` (or `keep` in the config file), also the other versions of a song you have in that version. `--live` keeps live tracks, `--no-fingerprint` matches by title and length only. |
 | `tunedex download [CSV] [LIBRARY]` | Download the songs that `tunedex missing` listed from Soulseek, with slskd (see below). |
 | `tunedex discography ARTIST [LIBRARY]` | List an artist's albums, EPs and singles and which you have. `--download ID` gets one from Soulseek, `--download albums` all studio albums you lack. |
+| `tunedex better FOLDER [LIBRARY]` | Download a better copy of a library album from Soulseek, if there is one. |
+| `tunedex repair [LIBRARY]` | Get another copy of the songs of downloaded albums that did not arrive. |
 | `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. |
 | `tunedex remove FOLDER [LIBRARY]` | Remove the album in FOLDER, after asking. Its files go to the `.replaced` folder. |
 | `tunedex rematch FOLDER [LIBRARY] --release ID` | Tag, name and move the album in FOLDER again, as another MusicBrainz release. |
@@ -133,7 +135,16 @@ its downloads; make that folder, or the one where your checks release it, a `sou
 from one person, complete and lossless, in any of its editions. If the best copy lacks one or two
 songs, it looks for those one by one; if every copy lacks more, it takes none.
 
-Both need an API key of slskd (`SLSKD_API_KEY=role=ReadWrite;KEY`, 16 to 255 characters):
+If a song of the album then fails, or a check between slskd and the source folder holds it back,
+tunedex downloads another copy of that song only. `tunedex auto` and the open page do this by
+themselves, at most 3 times per album and once an hour; `tunedex repair` does it now.
+
+`tunedex better FOLDER`, or the button on an album, looks for a complete copy in a better quality.
+
+Soulseek gives nothing at all for the names of some artists. tunedex then searches with
+wildcards (`*eftones`).
+
+Both commands need an API key of slskd (`SLSKD_API_KEY=role=ReadWrite;KEY`, 16 to 255 characters):
 
 ```toml
 slskd_key = "KEY"

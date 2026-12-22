@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -61,11 +62,15 @@ TOOLS = {
     "backup": ((), {}),
     "download": ((), {}),
     "discography": ((), {}),
+    "better": ((), {}),
 }
 
 
 def flags(body: dict, allowed: tuple[str, ...]) -> list[str]:
     return [f"--{name}" for name in allowed if body.get(name) is True]
+
+
+REPAIR_CHECK = 5 * 60  # Seconds.
 
 
 class Busy(Exception):
@@ -227,6 +232,20 @@ class Site:
         have = discography.marks(groups, name, self.library, self.library_db, self.sources)
         return [group | {"mark": have.get(group["id"], "")} for group in groups]
 
+    def watch_downloads(self) -> None:
+        """Repair the downloaded albums while the page's server runs."""
+        while True:
+            time.sleep(REPAIR_CHECK)
+            try:
+                record = discography.read_record(self.library_db)
+                if self.job.running or not user_setting("slskd_key") or all(a[-1].get("settled") for a in record.values()):
+                    continue
+                downloads = discography.Downloads(self.library, self.library_db, self.sources)
+                if downloads.to_repair(downloads.slskd.transfers()):
+                    self.run_commands("Repair", ["repair", str(self.library)])
+            except (Busy, OSError, ValueError) as exc:  # slskd may be off for a while.
+                print(f"repair: {type(exc).__name__}: {exc}", file=sys.stderr)
+
     def library_folder(self, folder: str) -> str:
         library = self.open_library()
         if library is None or not any(str(item.filepath.parent) == folder for item in library.items()):
@@ -341,9 +360,9 @@ class Site:
         if tool == "missing":
             self.outputs.mkdir(exist_ok=True)
             options.append(f"--output={self.outputs / ('missing.m3u8' if body.get('m3u') is True else 'missing.csv')}")
-        if tool in ("remove", "rematch"):
+        if tool in ("remove", "rematch", "better"):
             command = [tool, self.library_folder(str(body["folder"])), library]
-            command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"]
+            command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"] if tool == "remove" else []
             return self.run_commands(tool, command)
         if tool == "replaced":
             folder, action = replaced_dir(self.library_db), body["action"]
@@ -583,6 +602,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(discography.find_artists(str(body["name"])))
                 elif self.path == "/api/discography":
                     return self.json(site.discography(str(body["artist"]), str(body["name"])))
+                elif self.path == "/api/picture":
+                    return self.json(discography.picture(str(body["artist"])))
                 elif self.path == "/api/editions":
                     return self.json([edition._asdict() for edition in discography.editions(str(body["album"]))])
                 elif self.path == "/api/settings":
@@ -622,6 +643,7 @@ def run(library: Path, sources: list[Path], old: Path | None, port: int, open_br
     url = f"http://127.0.0.1:{port}/"
     print(f"Library: {library}\nSource:  {', '.join(map(str, sources)) or '(none: set it on the Settings tab)'}\n"
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
+    threading.Thread(target=site.watch_downloads, daemon=True).start()
     if open_browser:
         webbrowser.open(url)
     try:

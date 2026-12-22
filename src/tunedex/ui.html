@@ -31,6 +31,7 @@ input[type=search]{font:inherit;color:inherit;background:var(--card);border:1px 
 .wall img,.none{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--line);display:block}
 .wall b,.wall span{display:block;overflow-wrap:anywhere;line-height:1.35}
 .wall b{margin-top:8px}
+.face{width:88px;height:88px;object-fit:cover;border-radius:50%;background:var(--line)}
 .cover{all:unset;cursor:pointer;display:block;width:100%}.cover:focus-visible{outline:3px solid var(--hot);outline-offset:2px;border-radius:6px}
 .wall .row{grid-column:1/-1;margin:0}.wall .row b{margin:0}.wall .row b,.wall .row span{display:inline}
 .row{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
@@ -69,6 +70,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 let state = null, tab = location.hash.slice(1) || 'albums', find = '', busy = false, picker = null, opened = null, downloads = {}, disco = null;
 const form = {}; // What the person typed, by input id: a redraw puts it back.
 
+const better = a => state.settings.values.slskd_key ? `<button class="act" data-better="${e(a.folder)}" ${busy ? 'disabled' : ''}>Better copy from Soulseek</button>` : '';
 const search = a => `<a class="act" target="_blank" rel="noreferrer" href="${e(a.search)}">Search Qobuz</a>`;
 const matches = a => `${a.artist} ${a.album}`.toLowerCase().includes(find.toLowerCase());
 const finder = () => `<input id="find" type="search" placeholder="Artist or album" aria-label="Filter by artist or album" value="${e(find)}">`;
@@ -82,7 +84,7 @@ const views = {
       ${a.holes.length ? `<span class="small hot">Missing track ${e(a.holes.join(', '))}</span>` : ''}
       ${a.fakes ? `<span class="small hot">${plural(a.fakes, 'suspect track')}</span>` : ''}</div>${opened === a.folder ? `<div class="row"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)}</span><br><span class="small soft">${e(a.folder)}</span></div>
         <button class="act" data-rematch="${e(a.folder)}" aria-expanded="${picker?.key === a.folder}">${picker?.key === a.folder ? 'Close' : 'Wrong match'}</button>
-        <button class="act" data-remove="${e(a.folder)}" ${busy ? 'disabled' : ''}>Remove</button>${picker?.key === a.folder ? pickerHtml(a) : ''}</div>` : ''}`).join('')}</div>`;
+        ${better(a)}<button class="act" data-remove="${e(a.folder)}" ${busy ? 'disabled' : ''}>Remove</button>${picker?.key === a.folder ? pickerHtml(a) : ''}</div>` : ''}`).join('')}</div>`;
   }},
   import: {name: 'To import', count: () => state.waiting.length, html() {
     const ready = state.waiting.filter(w => !w.downloading);
@@ -123,8 +125,8 @@ const views = {
   }},
   artists: {name: 'Artists', count: () => '', html() {
     const d = disco || {}, key = state.settings.values.slskd_key;
-    const chooser = `<form id="artist" class="bar" style="margin:0;flex-wrap:nowrap"><input id="artist-name" type="search" placeholder="Artist" aria-label="Artist"> <button class="act main" ${d.loading ? 'disabled' : ''}>Show albums</button></form>`;
-    let html = `<div class="bar"><p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
+    const chooser = `<form id="artist" class="bar" style="margin:0;flex-wrap:nowrap"><input id="artist-name" type="search" placeholder="Artist" aria-label="Artist"> <button class="act main" style="flex:none" ${d.loading ? 'disabled' : ''}>Show albums</button></form>`;
+    let html = `<div class="bar">${d.picture ? `<img class="face" alt="" src="${e(d.picture)}">` : ''}<p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
     if (d.loading) return html + '<p class="soft">Asking MusicBrainz…</p>';
     if (d.error) return html + `<p class="hot">${e(d.error)}</p>`;
     const others = (d.artists || []).filter(a => a.id !== d.artist?.id).map(a => `<div class="row"><div><b>${e(a.name)}</b> <span class="soft">${e(a.details.join(', '))}</span></div><button class="act" data-artist="${e(a.id)}">Show albums</button></div>`).join('');
@@ -133,7 +135,7 @@ const views = {
     html += `<div class="bar"><p class="small soft">${key ? 'Each album comes whole and lossless from one person. Downloaded albums show up on the <b>To import</b> tab when their folder is one of the sources.' : 'To download them from here, add an slskd API key on the <b>Settings</b> tab.'}</p>
       ${key ? `<button class="act main" id="getmany" data-getmany></button>` : ''}</div>${key && !state.sources.length ? '<p class="hot">No source folder is set, so downloaded albums will not show up.</p>' : ''}${downloads.error ? `<p class="hot">${e(downloads.error)}</p>` : ''}`;
     const marks = {have: 'In your library', incomplete: 'In your library, incomplete', waiting: 'Under “To import”'};
-    const status = g => ({active: s => `Downloading, ${s.percent}%`, done: () => 'Downloaded, shows up under “To import” when its check is done', partial: s => `${plural(s.left.length, 'song')} did not arrive. Download again to get the rest`, failed: () => 'The download failed. Download again to try another copy'})[downloads[g.id]?.state]?.(downloads[g.id]);
+    const status = g => ({active: s => `Downloading, ${s.percent}%`, done: () => 'Downloaded, shows up under “To import” when its check is done', partial: s => `${plural(s.left, 'song')} did not arrive. Another copy is looked for within the hour, or press Download`, failed: () => 'The download failed. Download again to try another copy'})[downloads[g.id]?.state]?.(downloads[g.id]);
     const card = g => `<div><button class="cover" data-group="${e(g.id)}" aria-expanded="${d.opened === g.id}"><img loading="lazy" alt="" src="https://coverartarchive.org/release-group/${e(g.id)}/front-250"><b>${e(g.title)}</b></button>
       <span class="small soft">${e(g.date.slice(0, 4))}</span>${g.mark ? `<span class="small">${marks[g.mark]}</span>` : ''}${status(g) && g.mark !== 'have' ? `<span class="small">${status(g)}</span>` : ''}
       ${key ? `<label class="check small"><input type="checkbox" id="get-${e(g.id)}"> Download</label>` : `<button class="act" data-copy="${e(`${d.artist.name} ${g.title}`)}">Copy</button>`}</div>${d.opened === g.id ? tracklist(d.editions[g.id]) : ''}`;
@@ -170,7 +172,7 @@ const views = {
   }},
   hires: {name: 'Under 24-bit', count: () => low().filter(a => !a.no).length, html() {
     const row = a => `<div class="row ${a.no ? 'done' : ''}"><div><b>${e(a.album)}</b> <span class="soft">${e(a.artist)} · ${e(a.quality)}</span></div>
-      ${a.no ? '' : search(a)}<button class="act" data-nohires="${e(`${a.artist} - ${a.album}`)}" data-value="${!a.no}">${a.no ? 'List it again' : 'Only in 16-bit'}</button></div>`;
+      ${a.no ? '' : search(a) + better(a)}<button class="act" data-nohires="${e(`${a.artist} - ${a.album}`)}" data-value="${!a.no}">${a.no ? 'List it again' : 'Only in 16-bit'}</button></div>`;
     const open = low().filter(a => !a.no).filter(matches), no = low().filter(a => a.no).filter(matches);
     return `<div class="bar"><p>Search each album on Qobuz. If it has no Hi-Res edition, press “Only in 16-bit” to hide it.</p>${finder()}</div>
       ${open.map(row).join('') || '<h2>Nothing to look for</h2>'}${no.length ? `<h2>Only in 16-bit</h2>${no.map(row).join('')}` : ''}`;
@@ -273,6 +275,7 @@ async function loadDiscography(artist) {
   } catch (error) { mine.error = error.message; }
   mine.loading = false;
   if (disco === mine && tab === 'artists') { draw(); loadDownloads(); }
+  if (mine.artist) try { mine.picture = await call('/api/picture', {artist: mine.artist.id}); if (mine.picture && disco === mine && tab === 'artists') draw(); } catch {} // Only a picture.
 }
 async function loadEditions(id) {
   const mine = disco;
@@ -366,6 +369,7 @@ document.addEventListener('click', event => {
     Object.assign(form, {'match-artist': a.artist, 'match-album': a.album, 'match-release': ''});
     picker = {key: a.folder, library: true}; loadMatches([a.folder]);
   }
+  else if (b.dataset.better) act('/api/run', {tool: 'better', folder: b.dataset.better});
   else if (b.dataset.remove) { if (confirm('Remove this album from the library? Its files go to the Replaced tab.')) { opened = picker = null; act('/api/run', {tool: 'remove', folder: b.dataset.remove}); } }
   else if (b.dataset.restore) act('/api/run', {tool: 'replaced', action: 'restore', paths: JSON.parse(b.dataset.restore)});
   else if (b.dataset.delete) { if (confirm(`Delete ${b.dataset.what} for good? This cannot be undone.`)) act('/api/run', {tool: 'replaced', action: 'delete', paths: JSON.parse(b.dataset.delete)}); }
