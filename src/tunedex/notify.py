@@ -36,17 +36,21 @@ def send(text: str) -> None:
 
 
 def import_and_notify(sources: list[Path], destination: Path, folders: list[Path], args, data_dir: Path,
-                      known: frozenset[Path] = frozenset()) -> int:
-    """importer.run, then a notification. `known`: folders whose missing match was reported before."""
+                      known: frozenset[Path] = frozenset(), report=None) -> int:
+    """importer.run, then a notification. `known`: folders whose missing match was reported before.
+    `report` gets the names of the albums, the folders without a match, and whether there were problems."""
     started = time.time()
     library_db = organizer_library_db(destination)
     code = 1
     try:
         code = run_import(sources, destination, folders, args, data_dir)
     finally:  # Also when it crashed.
-        imported = {item.album_id for item in Library(str(library_db), directory=str(destination)).items(added_since(started))
-                    } if library_db.exists() else set()
+        library = Library(str(library_db), directory=str(destination)) if library_db.exists() else None
+        ids = {item.album_id for item in library.items(added_since(started))} if library else set()
+        imported = sorted(f"{album.album} by {album.albumartist}" if (album := id and library.get_album(id)) else "A song" for id in ids)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))
                    if folder not in known and folder.is_dir() and not still_downloading(folder)]
         send(message(len(imported), len(waiting), code != 0))
+        if report:
+            report(imported, waiting, code != 0)
     return code

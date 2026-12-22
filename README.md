@@ -193,6 +193,8 @@ minutes it imports, like `import --auto`, the folders of `source` that got no ne
 half an hour into `library`. A folder without a sure match is tried again when a new file
 arrives, or after a day. A source that is not there (an unplugged drive) is left out. The log: `journalctl --user -u tunedex-auto`.
 A desktop notification tells what was added, what needs a match and whether there were problems.
+The Inbox of the page says when each folder is imported; “Automatic imports” there lists the last 50
+imports with their logs, as long as systemd keeps those.
 
 ## The page
 

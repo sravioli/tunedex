@@ -184,14 +184,18 @@ class Site:
     def state(self) -> dict:
         have = strays.library_albums(self.library_db, self.library)
         albums, suspects, unchecked = self.albums({album.id: album for album in have})
+        settings = self.settings()
+        # The timer imports into the library of the settings; the page may show another one.
+        automatic = settings["auto"] and Path(user_setting("library")).expanduser().resolve() == self.library.resolve()
         return {
             "library": str(self.library), "sources": [{"path": str(source), "found": source.is_dir()} for source in self.sources],
             "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "files": sorted(({"name": name, "when": (self.outputs / name).stat().st_mtime} for name in self.files()), key=lambda file: -file["when"]),
-            "waiting": self.waiting(have), "left": self.left(have), "job": self.job.state(),
+            "waiting": self.waiting(have, automatic), "left": self.left(have), "job": self.job.state(),
             "replaced": self.replaced(), "wanted": self.wanted(),
-            "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": self.settings(),
+            "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
+            "automatic": {"last": auto.last_look()} if automatic else None, "imports": auto.read_runs(self.library_db),
         }
 
     def albums(self, by_id: dict[int, strays.Album]) -> tuple[list[dict], list[dict], int]:
@@ -369,8 +373,9 @@ class Site:
             raise ValueError("not an album of the library")
         return folder
 
-    def waiting(self, have: list[strays.Album]) -> list[dict]:
-        """The folders of the sources not imported yet, songs in separate folders under their album."""
+    def waiting(self, have: list[strays.Album], automatic: bool = False) -> list[dict]:
+        """The folders of the sources not imported yet, songs in separate folders under their album.
+        `automatic`: with the time of their automatic import."""
         folders = self.source_folders()
         downloading = [folder for folder in folders if still_downloading(folder)]
         _, pending = pending_albums([f for f in folders if f not in downloading], self.library_db)
@@ -399,6 +404,10 @@ class Site:
         for path in known:
             if path in rows:
                 rows[path] |= {"known": True, "holes": [], "skipped": False}
+        for row in rows.values() if automatic else ():
+            paths = [Path(folder) for folder in row["folders"]]
+            if all(any(path.is_relative_to(source) for source in self.sources) for path in paths):
+                row["auto"] = auto.next_try(paths, self.library_db)
         rows |= {folder: {"name": folder.name, "downloading": True} for folder in downloading}
         return sorted(rows.values(), key=lambda row: row["name"].casefold())
 
@@ -720,6 +729,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(site.state())
                 if url.path == "/file" and query.get("name") in site.files():
                     return self.answer(200, (site.outputs / query["name"]).read_bytes(), "application/octet-stream")
+                if url.path == "/api/auto-log" and query.get("id") in {run["log"] for run in auto.read_runs(site.library_db)} - {""}:
+                    return self.json(auto.log(query["id"]))
                 if url.path == "/api/recent":
                     return self.json(discography.recent_artists())
                 if url.path == "/api/downloads":
