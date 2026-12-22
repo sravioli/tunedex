@@ -227,10 +227,14 @@ class Site:
         states |= {group: discography.progress(attempts, transfers) for group, attempts in albums.items()}
         return {name: state for name, state in states.items() if state}
 
-    def discography(self, artist: str, name: str) -> list[dict]:
-        groups = discography.albums_by(artist)
+    def discography(self, artist: dict, fresh: bool) -> dict:
+        artist = {"id": str(artist["id"]), "name": str(artist["name"]), "details": [str(value) for value in artist["details"]]}
+        name = artist["name"]
+        groups = discography.albums_by(artist["id"], fresh)
+        discography.remember_artist(artist)
         have = discography.marks(groups, name, self.library, self.library_db, self.sources)
-        return [group | {"mark": have.get(group["id"], "")} for group in groups]
+        return {"groups": [group | {"mark": have.get(group["id"], "")} for group in groups],
+                "time": discography.albums_time(artist["id"])}
 
     def watch_downloads(self) -> None:
         """Repair the downloaded albums while the page's server runs."""
@@ -566,6 +570,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(site.state())
                 if url.path == "/file" and query.get("name") in site.files():
                     return self.answer(200, (site.outputs / query["name"]).read_bytes(), "application/octet-stream")
+                if url.path == "/api/recent":
+                    return self.json(discography.recent_artists())
                 if url.path == "/api/downloads":
                     try:
                         return self.json(site.downloads())
@@ -601,7 +607,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/artists":
                     return self.json(discography.find_artists(str(body["name"])))
                 elif self.path == "/api/discography":
-                    return self.json(site.discography(str(body["artist"]), str(body["name"])))
+                    return self.json(site.discography(body["artist"], body.get("fresh") is True))
                 elif self.path == "/api/picture":
                     return self.json(discography.picture(str(body["artist"])))
                 elif self.path == "/api/editions":

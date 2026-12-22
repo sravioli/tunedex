@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -1169,13 +1170,10 @@ def test_discography_editions(monkeypatch):
     # Fewer at a time than asked for.
     monkeypatch.setattr(discography, "_get", lambda path, offset, **k: {"release_count": 3, "releases": releases[offset:offset + 2]})
     group = "7527f6c2-d762-4b88-b5e2-9244f1e34c46"
-    discography.editions.cache_clear()
     usual, japan = discography.editions(group)
     assert usual.releases == 2 and [t.disc for t in usual.tracks] == [1, 1] and len(japan.tracks) == 3
     monkeypatch.setattr(discography, "user_setting", lambda name: "deluxe")
-    discography.editions.cache_clear()
     assert len(discography.editions(group)[0].tracks) == 3
-    discography.editions.cache_clear()
     with pytest.raises(ValueError, match="not a MusicBrainz ID"):
         discography.editions("--config=x")
 
@@ -1315,3 +1313,37 @@ def test_artist_picture(monkeypatch):
     assert discography.picture(ids[0]) == "https://commons.wikimedia.org/wiki/Special:FilePath/Nirvana_around_1992.jpg?width=240"
     links.clear()
     assert discography.picture(ids[1]) == ""
+
+
+def test_musicbrainz_answers_are_saved(tmp_path, monkeypatch):
+    from requests.exceptions import ConnectionError as Offline
+
+    from tunedex import discography
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    muse = "9c9f1380-2516-4fc9-a3e6-f9f61941d090"
+    titles, asked = ["Showbiz"], []
+
+    class Api:
+        api_root = ""
+
+        def get_json(self, url, params):
+            asked.append(url)
+            if not titles:
+                raise Offline
+            params["fmt"] = "json"
+            return {"release_group_count": 1, "release_groups": [{"id": "g", "title": titles[0], "primary_type": "Album"}]}
+    monkeypatch.setattr(discography, "_api", Api)
+    assert discography.albums_by(muse) == discography.albums_by(muse) and len(asked) == 1
+    assert time.time() - discography.albums_time(muse) < 60
+    titles[0] = "Absolution"
+    assert discography.albums_by(muse)[0]["title"] == "Showbiz"
+    assert discography.albums_by(muse, fresh=True)[0]["title"] == "Absolution" == discography.albums_by(muse)[0]["title"]
+    # Too old: asked again, but an old list is better than none.
+    monkeypatch.setattr(discography, "KEEP_ANSWERS", 0)
+    titles.clear()
+    assert discography.albums_by(muse)[0]["title"] == "Absolution" and len(asked) == 3
+    with pytest.raises(ValueError, match="did not answer"):
+        discography.albums_by(muse, fresh=True)
+    for name in ("Muse", "Deftones", "Muse"):
+        discography.remember_artist({"id": muse if name == "Muse" else muse.replace("9c", "8c"), "name": name, "details": []})
+    assert [artist["name"] for artist in discography.recent_artists()] == ["Muse", "Deftones"]

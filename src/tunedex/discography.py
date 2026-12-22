@@ -8,11 +8,12 @@ from __future__ import annotations
 import fcntl
 import json
 import re
+import sqlite3
 import threading
 import time
 import urllib.parse
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from functools import cached_property, lru_cache
 from pathlib import Path, PureWindowsPath
@@ -26,7 +27,7 @@ from beetsplug.quality_upgrade import quality
 
 from . import soulseek, strays
 from .albums import album_in
-from .config import user_setting, verdicts_path
+from .config import organizer_data_dir, user_setting, verdicts_path
 from .playlist import Wanted, search_words, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
@@ -39,6 +40,7 @@ FEW = 2  # Songs that a shared folder may lack: they are then searched one by on
 CHECK_TIME = 60 * 60  # Seconds that a virus check between slskd and the sources may take.
 REPAIR_INTERVAL = 60 * 60
 MAX_REPAIRS = 3
+KEEP_ANSWERS = 30 * 24 * 60 * 60  # Seconds until MusicBrainz is asked again.
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _lock = threading.Lock()  # MusicBrainz takes one request per second.
 
@@ -65,12 +67,57 @@ def _api() -> MusicBrainzAPI:
     return MusicBrainzAPI()
 
 
-def _get(path: str, **params) -> dict:
+@contextmanager
+def _saved():
+    """The answers of MusicBrainz and the artists looked at, kept between runs. Safe to delete."""
+    path = organizer_data_dir() / "musicbrainz.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as database, database:
+        database.execute("CREATE TABLE IF NOT EXISTS answers (question TEXT PRIMARY KEY, answer TEXT, time REAL)")
+        database.execute("CREATE TABLE IF NOT EXISTS artists (id TEXT PRIMARY KEY, artist TEXT, time REAL)")
+        yield database
+
+
+def _remembered(question: str, ask, fresh: bool = False):
+    """The saved answer, or a new one if that is old, or `fresh` is wanted. An old one is better than none."""
+    with _saved() as database:
+        saved = database.execute("SELECT answer, time FROM answers WHERE question = ?", (question,)).fetchone()
+    if saved and not fresh and time.time() - saved[1] < KEEP_ANSWERS:
+        return json.loads(saved[0])
     try:
-        with _lock:
-            return _api().get_json(f"{_api().api_root}/{path}", params=params)
+        answer = ask()
     except RequestException as exc:
+        if saved and not fresh:
+            return json.loads(saved[0])
         raise ValueError("MusicBrainz did not answer (it may be busy). Try again in a minute.") from exc
+    with _saved() as database:
+        database.execute("REPLACE INTO answers VALUES (?, ?, ?)", (question, json.dumps(answer, ensure_ascii=False), time.time()))
+    return answer
+
+
+def _get(path: str, fresh: bool = False, **params) -> dict:
+    def ask() -> dict:
+        with _lock:
+            # A copy: the client adds to the parameters.
+            return _api().get_json(f"{_api().api_root}/{path}", params=dict(params))
+    return _remembered(f"{path}?{urllib.parse.urlencode(sorted(params.items()))}", ask, fresh)
+
+
+def remember_artist(artist: dict) -> None:
+    with _saved() as database:
+        database.execute("REPLACE INTO artists VALUES (?, ?, ?)", (check_id(artist["id"]), json.dumps(artist, ensure_ascii=False), time.time()))
+
+
+def recent_artists() -> list[dict]:
+    with _saved() as database:
+        return [json.loads(artist) for artist, in database.execute("SELECT artist FROM artists ORDER BY time DESC LIMIT 30")]
+
+
+def albums_time(artist: str) -> float:
+    """When the list of albums of an artist came from MusicBrainz."""
+    with _saved() as database:
+        return database.execute("SELECT MIN(time) FROM answers WHERE question LIKE 'release-group?%' AND question LIKE ?",
+                                (f"%artist={check_id(artist)}%",)).fetchone()[0] or 0
 
 
 def _pages(path: str, key: str, count: str, **params) -> list[dict]:
@@ -89,9 +136,8 @@ def check_id(value: str) -> str:
     return value
 
 
-@lru_cache(maxsize=100)
 def find_artists(name: str) -> list[dict]:
-    words = re.sub(r'(["\\])', r"\\\1", name.strip())
+    words = re.sub(r'(["\\])', r"\\\1", name.strip().casefold())
     if not words:
         raise ValueError("type the name of an artist")
     return [{"id": artist["id"], "name": artist["name"], "exact": norm_match(artist["name"]) == norm_match(name),
@@ -108,17 +154,15 @@ def kind_of(group: dict) -> str:
     return {"Album": "Albums", "EP": "EPs", "Single": "Singles"}.get(group.get("primary_type") or "", "Other")
 
 
-@lru_cache(maxsize=100)
-def albums_by(artist: str) -> list[dict]:
+def albums_by(artist: str, fresh: bool = False) -> list[dict]:
     """The albums, EPs, singles… of an artist: by kind, then by date."""
-    groups = _pages("release-group", "release_groups", "release_group_count", artist=check_id(artist),
+    groups = _pages("release-group", "release_groups", "release_group_count", artist=check_id(artist), fresh=fresh,
                     **{"release-group-status": "website-default"})
     return sorted(({"id": group["id"], "title": group["title"], "date": group.get("first_release_date") or "",
                     "kind": kind_of(group)} for group in groups),
                   key=lambda group: (KINDS.index(group["kind"]), group["date"] or "9999"))
 
 
-@lru_cache(maxsize=500)
 def editions(group: str) -> tuple[Edition, ...]:
     """The tracklists of an album, the usual one first."""
     query = {"release-group": check_id(group), "inc": "recordings+media+artist-credits"}
@@ -163,7 +207,6 @@ def marks(groups: list[dict], artist: str, library: Path, library_db: Path, sour
     return found
 
 
-@lru_cache(maxsize=500)
 def picture(artist: str) -> str:
     """The address of the artist's picture on Wikimedia Commons, by MusicBrainz' links; "" without one."""
     links = {link["type"]: link["url"]["resource"]
@@ -171,10 +214,10 @@ def picture(artist: str) -> str:
     name = links.get("image", "").partition("commons.wikimedia.org/wiki/File:")[2]
     if not name and (entity := re.search(r"/(Q\d+)$", links.get("wikidata", ""))):
         try:
-            answer = _api().session.get("https://www.wikidata.org/w/api.php", params={
-                "action": "wbgetclaims", "entity": entity[1], "property": "P18", "format": "json"}).json()
+            answer = _remembered(f"wikidata {entity[1]}", lambda: _api().session.get("https://www.wikidata.org/w/api.php", params={
+                "action": "wbgetclaims", "entity": entity[1], "property": "P18", "format": "json"}).json())
             name = urllib.parse.quote(answer["claims"]["P18"][0]["mainsnak"]["datavalue"]["value"])
-        except (RequestException, KeyError, ValueError):
+        except (KeyError, ValueError):
             pass  # No picture there.
     return f"https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width=240" if name else ""
 
