@@ -177,6 +177,21 @@ def build_parser() -> argparse.ArgumentParser:
                          help='The ID of an album in the list (repeatable), or "albums": all studio albums you do not have')
 
     command = commands.add_parser(
+        "better", help="Look for a better copy of an album on Soulseek",
+        description="Download an album of the library again if someone shares it complete in a better quality. "
+                    "The import then replaces the tracks; the old files go to the replaced ones.",
+    )
+    command.add_argument("album", type=Path, metavar="FOLDER", help="The album's folder in the library")
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+
+    command = commands.add_parser(
+        "repair", help="Get another copy of the songs of downloaded albums that did not arrive",
+        description="Only the lost songs are downloaded again, at most 3 times per album and once an hour. "
+                    "`tunedex auto` and the page do this by themselves.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+
+    command = commands.add_parser(
         "dedupe", help="Remove the albums whose tracks are all in a larger album",
         description="Of two albums of an artist where one holds every track of the other, for "
                     "example a standard edition next to its deluxe edition, remove one. Refuses "
@@ -368,6 +383,11 @@ def run() -> int:
                 return 0
         except ValueError as exc:
             parser.error(str(exc))
+        if user_setting("slskd_key"):
+            try:
+                discography.repair(destination, organizer_library_db(destination), sources)
+            except ValueError as exc:  # slskd may be off: the import goes on.
+                print(f"Cannot repair downloads: {exc}", file=sys.stderr)
         import_args = parser.parse_args(["import", str(sources[0]), str(destination), "--auto"])
         return auto.run(sources, destination, import_args, data_dir)
 
@@ -411,6 +431,20 @@ def run() -> int:
             if args.command == "rematch":
                 return album_commands.rematch(library, library_db, data_dir, args.album, args.release, args.lyrics_jobs)
             return album_commands.manage_replaced(library, library_db, data_dir, args.restore, args.delete, args.yes)
+        except ValueError as exc:
+            parser.error(str(exc))
+
+    if args.command == "better":
+        library, library_db = imported_library(args.library)
+        try:
+            return discography.better(args.album, library, library_db, user_sources())
+        except ValueError as exc:
+            parser.error(str(exc))
+
+    if args.command == "repair":
+        library = library_arg(args.library, new=True)
+        try:
+            return discography.repair(library, organizer_library_db(library), user_sources())
         except ValueError as exc:
             parser.error(str(exc))
 

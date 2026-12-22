@@ -5,11 +5,16 @@ An album is searched once and taken whole from one person: one version, one qual
 
 from __future__ import annotations
 
+import fcntl
 import json
 import re
 import threading
+import time
+import urllib.parse
 import uuid
-from functools import lru_cache
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from functools import cached_property, lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
@@ -17,16 +22,23 @@ from beets.library import Library
 from beetsplug._utils.musicbrainz import MusicBrainzAPI
 from requests.exceptions import RequestException
 
+from beetsplug.quality_upgrade import quality
+
 from . import soulseek, strays
-from .config import user_setting
-from .playlist import Wanted, search_words
-from .scan import DISC_FOLDER, albums_of
-from .soulseek import Copy, Slskd, SlskdError, is_vinyl, names, printable
+from .albums import album_in
+from .config import user_setting, verdicts_path
+from .playlist import Wanted, search_words, title_key
+from .scan import DISC_FOLDER, albums_of, audio_files
+from .soulseek import Copy, SlskdError, is_vinyl, names, printable
+from .spectrum import Verdicts
 from .strays import LENGTH_GAP
 from .text import norm_match
 
 KINDS = ("Albums", "EPs", "Singles", "Live", "Compilations", "Other")
 FEW = 2  # Songs that a shared folder may lack: they are then searched one by one.
+CHECK_TIME = 60 * 60  # Seconds that a virus check between slskd and the sources may take.
+REPAIR_INTERVAL = 60 * 60
+MAX_REPAIRS = 3
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _lock = threading.Lock()  # MusicBrainz takes one request per second.
 
@@ -151,6 +163,22 @@ def marks(groups: list[dict], artist: str, library: Path, library_db: Path, sour
     return found
 
 
+@lru_cache(maxsize=500)
+def picture(artist: str) -> str:
+    """The address of the artist's picture on Wikimedia Commons, by MusicBrainz' links; "" without one."""
+    links = {link["type"]: link["url"]["resource"]
+             for link in _get(f"artist/{check_id(artist)}", inc="url-rels").get("url_relations") or []}
+    name = links.get("image", "").partition("commons.wikimedia.org/wiki/File:")[2]
+    if not name and (entity := re.search(r"/(Q\d+)$", links.get("wikidata", ""))):
+        try:
+            answer = _api().session.get("https://www.wikidata.org/w/api.php", params={
+                "action": "wbgetclaims", "entity": entity[1], "property": "P18", "format": "json"}).json()
+            name = urllib.parse.quote(answer["claims"]["P18"][0]["mainsnak"]["datavalue"]["value"])
+        except (RequestException, KeyError, ValueError):
+            pass  # No picture there.
+    return f"https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width=240" if name else ""
+
+
 class Found(NamedTuple):
     """The files of one person for an album."""
     edition: Edition
@@ -202,7 +230,7 @@ def choose(versions: tuple[Edition, ...], copies: list[Copy], tried: set[tuple[s
 
 
 def record_path(library_db: Path) -> Path:
-    """The downloads asked for: {release group: [{"batches": [slskd batch], "songs": {file: [disc, number, title, seconds]}}]}."""
+    """The albums asked for, by release group: a list of attempts, see `Downloads.ask`."""
     return library_db.with_suffix(".downloads.json")
 
 
@@ -211,104 +239,280 @@ def read_record(library_db: Path) -> dict[str, list[dict]]:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+@contextmanager
+def locked(library_db: Path, wait: bool = True):
+    """One process at a time may ask for albums. Without `wait`, BlockingIOError if another one does."""
+    path = record_path(library_db).with_suffix(".lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        yield
+
+
+def files_of(attempt: dict, transfers: list[dict]) -> dict[str, dict]:
+    """The newest transfer of each file of an attempt. By batch: the same song may be asked for by itself too."""
+    return {file["filename"]: file for file in transfers
+            if file.get("batchId") in attempt["batches"] and file["filename"] in attempt["songs"]}
+
+
 def progress(attempts: list[dict], transfers: list[dict]) -> dict | None:
     """The last download of an album: {"state": "active" | "done" | "partial" | "failed", "percent", "left"}."""
-    batches = set(attempts[-1]["batches"])
-    files = {file["filename"]: file for file in transfers if file.get("batchId") in batches}  # The newest of each.
+    songs, files = attempts[-1]["songs"], files_of(attempts[-1], transfers)
     if not files:
         return None  # Cleared from slskd's list.
-    songs = attempts[-1]["songs"]
     done = {name for name, file in files.items() if "Succeeded" in file["state"]}
     if any("Completed" not in file["state"] for file in files.values()):
         percent = sum(100 if name in done else file.get("percentComplete") or 0 for name, file in files.items()) / len(songs)
-        return {"state": "active", "percent": int(percent), "left": []}
-    return {"state": "done" if len(done) >= len(songs) else "partial" if done else "failed", "percent": 0,
-            "left": [song for name, song in songs.items() if name not in done]}
+        return {"state": "active", "percent": int(percent), "left": len(songs) - len(done)}
+    return {"state": "done" if len(done) == len(songs) else "partial" if done else "failed", "percent": 0,
+            "left": len(songs) - len(done)}
 
 
-def ask(slskd: Slskd, found: Found, folder: str) -> dict:
-    """Queue the files, one batch per disc: slskd puts the files of a batch in one folder."""
-    discs = sorted({track.disc for track in found.files})
-    attempt = {"batches": [], "songs": {copy.filename: list(track) for track, copy in found.files.items()}}
-    for disc in discs:
-        batch = str(uuid.uuid4())
-        copies = [copy for track, copy in sorted(found.files.items()) if track.disc == disc]
-        try:
-            slskd.download(copies, f"{folder}/CD{disc}" if found.edition.tracks[-1].disc > 1 else folder, batch)
-        except SlskdError as exc:
-            if not attempt["batches"]:
-                raise
-            print(f"    disc {disc}: {printable(str(exc))}")  # Its songs count as failed: "the rest".
-            continue
-        attempt["batches"].append(batch)
-    return attempt
+def copy_rank(copy: Copy) -> list[int]:
+    return [1, 1, not is_vinyl(copy.filename), copy.bits, copy.rate]
 
 
-def download_album(slskd: Slskd, group: str, live: bool, library_db: Path, transfers: list[dict]) -> bool:
-    record = read_record(library_db)
-    attempts = record.get(group, [])
-    versions = editions(group)
-    if not versions:
-        print("    MusicBrainz has no tracklist for it")
-        return False
-    first = versions[0]
-    state = progress(attempts, transfers) if attempts else None
-    if state and state["state"] in ("active", "done"):
-        print("    already downloading" if state["state"] == "active" else "    already downloaded: import it")
-        return True
-    if state and state["state"] == "partial":
-        print(f"    {len(state['left'])} song(s) did not arrive: looking for them one by one")
-        soulseek.run([wanted(first, Track(*song)) for song in state["left"]], slskd=slskd)
-        return True
-    # "Deftones Deftones" would find all that they made.
-    same_name = norm_match(first.album) == norm_match(first.artist)
-    found = slskd.search(search_words(first.artist, first.year if same_name else first.album))
-    good = choose(versions, found, {(file["username"], file["filename"]) for file in transfers
-                                       if "Completed" in file["state"] and "Succeeded" not in file["state"]}, live)
-    # A folder of its own for each attempt, and "vinyl" in its name as imports go by it.
-    name = search_words(first.artist, first.album)[:60].strip() or "album"
-    name = " ".join(filter(None, (name, first.year, f"copy {len(attempts) + 1}" if attempts else "")))
-    for choice in good[:5]:
-        copy = next(iter(choice.files.values()))
-        try:
-            attempt = ask(slskd, choice, f"{name} vinyl" if is_vinyl(copy.filename) else name)
-        except SlskdError as exc:
-            if exc.status in soulseek.HOPELESS:
-                raise
-            print(f"    {printable(copy.user)}: {printable(str(exc))}")
-            continue
-        record[group] = [*attempts, attempt]
-        record_path(library_db).parent.mkdir(parents=True, exist_ok=True)
-        record_path(library_db).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-        print(f"    asked {printable(copy.user)} for {len(choice.files)} of {len(choice.edition.tracks)} songs "
-              f"({copy.bits}/{copy.rate / 1000:g}{', vinyl rip' if is_vinyl(copy.filename) else ''})")
-        if choice.edition != first:
-            print(f"    this is another edition: {len(choice.edition.tracks)} songs instead of {len(first.tracks)}")
-        if lacks := choice.lacks():
-            print(f"    looking for the other {len(lacks)}")
-            soulseek.run([wanted(choice.edition, track) for track in lacks], slskd=slskd)
-        return True
-    if not good:
-        print(f"    nobody shares it complete and lossless ({len(found)} file(s) found)")
-    return False
+def item_rank(item, verdicts: dict[str, dict]) -> list[int]:
+    """How good a library track is, in the order of the quality_upgrade plugin: that decides at the import."""
+    lossless, bits, rate, _ = quality(item)
+    if not lossless:
+        return [0, 0, 0, 0, 0]
+    entry = verdicts.get(str(item.filepath)) or {}
+    return [1, not entry.get("notes") or bool(entry.get("ok")), not item.get("vinyl"), bits, rate]
 
 
-def download(groups: list[dict], library_db: Path) -> int:
-    """`groups`: {"id", "title", "kind"} of each album."""
-    slskd = soulseek.connect()
-    missed = []
-    for i, group in enumerate(groups, 1):
-        print(f"[{i}/{len(groups)}] {group['title']}", flush=True)
-        try:
-            if download_album(slskd, group["id"], group["kind"] == "Live", library_db, slskd.transfers()):
+class Downloads:
+    """The albums asked for from Soulseek, and what became of them."""
+
+    def __init__(self, library: Path, library_db: Path, sources: list[Path]) -> None:
+        self.library, self.library_db, self.sources = library, library_db, sources
+        self.slskd = soulseek.connect()
+        self.record = read_record(library_db)
+
+    def save(self) -> None:
+        path = record_path(self.library_db)
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self.record, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
+
+    @cached_property
+    def arrived(self) -> set[str] | None:
+        """The names of the files in the sources; None if they cannot tell what arrived."""
+        if not self.sources or not all(source.is_dir() for source in self.sources):
+            return None
+        return {norm_match(path.stem) for source in self.sources for path in audio_files(source)}
+
+    def in_library(self, group: str) -> dict[str, list[int]]:
+        """The songs of this album in the library, and how good they are."""
+        if not self.library_db.exists():
+            return {}
+        verdicts = Verdicts(verdicts_path(self.library_db)).entries
+        return {title_key(item.title): item_rank(item, verdicts)
+                for album in Library(str(self.library_db), directory=str(self.library)).albums()
+                if album.mb_releasegroupid == group for item in album.items()}
+
+    def lost(self, group: str, attempt: dict, transfers: list[dict]) -> list[str]:
+        """The files that will not come: failed, not taken by slskd, or downloaded but held back by a check."""
+        files, have = files_of(attempt, transfers), self.in_library(group)
+        if not files:
+            return []  # Cleared from slskd's list: nothing to tell.
+        lost = []
+        for name, (_, _, title, _) in attempt["songs"].items():
+            rank = have.get(title_key(title))
+            if rank and rank > (attempt["better"] or []):
                 continue
+            file = files.get(name)
+            if file is None or "Completed" in file["state"] and "Succeeded" not in file["state"]:
+                lost.append(name)
+            elif ("Succeeded" in file["state"] and self.arrived is not None and age(file) > CHECK_TIME
+                  and norm_match(PureWindowsPath(name.replace("/", "\\")).stem) not in self.arrived):
+                lost.append(name)
+        return lost
+
+    def to_repair(self, transfers: list[dict]) -> dict[str, list[str]]:
+        """The albums that lack files and are due for another try. Marks the complete ones as settled."""
+        due = {}
+        for group, attempts in self.record.items():
+            attempt = attempts[-1]
+            if attempt.get("settled") or attempt["repairs"] >= MAX_REPAIRS or time.time() - attempt["repaired"] < REPAIR_INTERVAL:
+                continue
+            if lost := self.lost(group, attempt, transfers):
+                due[group] = lost
+            elif self.arrived is not None and (files := files_of(attempt, transfers)) and all(
+                    "Succeeded" in file["state"] and age(file) > CHECK_TIME for file in files.values()):
+                attempt["settled"] = True
+        return due
+
+    def repair(self, group: str, lost: list[str], transfers: list[dict]) -> bool:
+        """Get another copy of the lost songs only; of the whole album if nothing of it came."""
+        attempt = self.record[group][-1]
+        attempt["repairs"], attempt["repaired"] = attempt["repairs"] + 1, time.time()
+        if len(lost) == len(attempt["songs"]):
+            return self.ask(group, attempt["title"], attempt["live"], attempt["better"], transfers)
+        print(f"    {len(lost)} song(s) did not arrive: looking for another copy")
+        first = editions(group)[0]
+        try:
+            return all([self.fetch(attempt, wanted(first, Track(*attempt["songs"][name])), name, transfers) for name in lost])
+        finally:
+            self.save()
+
+    def fetch(self, attempt: dict, song: Wanted, name: str, transfers: list[dict]) -> bool:
+        """Get one song by itself, in place of the file `name` of the attempt."""
+        print(f"    {song.title}", flush=True)
+        try:
+            got = soulseek.fetch(self.slskd, song, transfers)
         except SlskdError as exc:
             if exc.status in soulseek.HOPELESS:
                 raise
             print(f"    {printable(str(exc))}")
-        missed.append(group["title"])
+            return False
+        if got:
+            copy, batch = got
+            attempt["songs"][copy.filename] = attempt["songs"].pop(name)
+            attempt["batches"].append(batch)
+        return bool(got)
+
+    def album(self, group: str, title: str, live: bool, better: list[int] | None = None) -> bool:
+        """Get an album, or what is still missing of it. `better`: only a copy that ranks above this."""
+        transfers = self.slskd.transfers()
+        if attempts := self.record.get(group):
+            attempt, state = attempts[-1], progress(attempts, transfers)
+            lost = self.lost(group, attempt, transfers)
+            if lost and len(lost) < len(attempt["songs"]):
+                return self.repair(group, lost, transfers)
+            if state and state["state"] == "active":
+                print("    already downloading")
+                return True
+            if state and not lost and not (better and attempt["rank"] <= better):
+                print("    already downloaded: import it")
+                return True
+        return self.ask(group, title, live, better, transfers)
+
+    def ask(self, group: str, title: str, live: bool, better: list[int] | None, transfers: list[dict]) -> bool:
+        """Find the album and queue it from one person."""
+        attempts = self.record.get(group, [])
+        versions = editions(group)
+        if not versions:
+            print("    MusicBrainz has no tracklist for it")
+            return False
+        first = versions[0]
+        if better:  # A shorter edition would leave the other songs as they are.
+            size = len(self.in_library(group))
+            versions = tuple(edition for edition in versions if len(edition.tracks) >= size) or versions
+        # "Deftones Deftones" would find all that they made.
+        same_name = norm_match(first.album) == norm_match(first.artist)
+        found = self.slskd.find(first.artist, first.year if same_name else first.album)
+        batches = {batch for attempt in attempts for batch in attempt["batches"]}
+        tried = {(file["username"], file["filename"]) for file in transfers
+                 if file.get("batchId") in batches or "Completed" in file["state"] and "Succeeded" not in file["state"]}
+        good = choose(versions, found, tried, live)
+        if better:
+            good = [one for one in good if not one.lacks() and min(map(copy_rank, one.files.values())) > better]
+        # A folder of its own for each attempt, and "vinyl" in its name as imports go by it.
+        name = search_words(first.artist, first.album)[:60].strip() or "album"
+        name = " ".join(filter(None, (name, first.year, f"copy {len(attempts) + 1}" if attempts else "")))
+        for choice in good[:5]:
+            copy = min(choice.files.values(), key=copy_rank)
+            vinyl = is_vinyl(copy.filename)
+            try:
+                batches = self.queue(choice, f"{name} vinyl" if vinyl else name)
+            except SlskdError as exc:
+                if exc.status in soulseek.HOPELESS:
+                    raise
+                print(f"    {printable(copy.user)}: {printable(str(exc))}")
+                continue
+            attempt = {"title": title, "live": live, "better": better, "rank": copy_rank(copy), "batches": batches,
+                       "songs": {copy.filename: list(track) for track, copy in choice.files.items()},
+                       "repairs": attempts[-1]["repairs"] if attempts else 0, "repaired": 0}
+            self.record[group] = [*attempts, attempt]
+            self.save()
+            print(f"    asked {printable(copy.user)} for {len(choice.files)} of {len(choice.edition.tracks)} songs "
+                  f"({copy.bits}/{copy.rate / 1000:g}{', vinyl rip' if vinyl else ''})", flush=True)
+            if choice.edition != first:
+                print(f"    this is another edition: {len(choice.edition.tracks)} songs instead of {len(first.tracks)}")
+            for track in choice.lacks():
+                name = f"missing: {track.title}"  # Stays so, as a lost file, if there is no copy now.
+                attempt["songs"][name] = list(track)
+                self.fetch(attempt, wanted(choice.edition, track), name, transfers)
+            self.save()
+            return True
+        if not good:
+            print(f"    nobody shares {'a better copy' if better else 'it complete and lossless'} ({len(found)} file(s) found)")
+        return False
+
+    def queue(self, found: Found, folder: str) -> list[str]:
+        """Queue the files, one batch per disc: slskd puts the files of a batch in one folder."""
+        batches: list[str] = []
+        for disc in sorted({track.disc for track in found.files}):
+            batch = str(uuid.uuid4())
+            copies = [copy for track, copy in sorted(found.files.items()) if track.disc == disc]
+            try:
+                self.slskd.download(copies, f"{folder}/CD{disc}" if found.edition.tracks[-1].disc > 1 else folder, batch)
+            except SlskdError as exc:
+                if not batches:
+                    raise
+                print(f"    disc {disc}: {printable(str(exc))}")  # Its songs count as lost.
+                continue
+            batches.append(batch)
+        return batches
+
+
+def age(file: dict) -> float:
+    """Seconds since a download ended, by slskd's clock (UTC)."""
+    try:
+        ended = datetime.fromisoformat(file["endedAt"])
+    except (KeyError, TypeError, ValueError):
+        return 0
+    return (datetime.now(UTC) - (ended if ended.tzinfo else ended.replace(tzinfo=UTC))).total_seconds()
+
+
+def download(groups: list[dict], library: Path, library_db: Path, sources: list[Path]) -> int:
+    """`groups`: {"id", "title", "kind"} of each album."""
+    missed = []
+    with locked(library_db):
+        downloads = Downloads(library, library_db, sources)
+        for i, group in enumerate(groups, 1):
+            print(f"[{i}/{len(groups)}] {group['title']}", flush=True)
+            try:
+                if downloads.album(group["id"], group["title"], group["kind"] == "Live"):
+                    continue
+            except SlskdError as exc:
+                if exc.status in soulseek.HOPELESS:
+                    raise
+                print(f"    {printable(str(exc))}")
+            missed.append(group["title"])
     print(f"\nAsked for {len(groups) - len(missed)} of {len(groups)} album(s)."
           + (f" Not found: {', '.join(missed)}." if missed else ""))
+    return 0
+
+
+def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -> int:
+    """Look for a better copy of an album of the library."""
+    album = album_in(Library(str(library_db), directory=str(library)), folder)
+    if not album.mb_releasegroupid:
+        raise ValueError("this album has no MusicBrainz release: choose its match first")
+    with locked(library_db):
+        downloads = Downloads(library, library_db, sources)
+        worst = min(downloads.in_library(album.mb_releasegroupid).values())
+        print(album, flush=True)
+        downloads.album(album.mb_releasegroupid, album.album, "live" in str(album.albumtypes).lower(), worst)
+    return 0
+
+
+def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
+    """Look for another copy of the songs that did not arrive, a few times. Silent if there are none."""
+    if all(attempts[-1].get("settled") for attempts in read_record(library_db).values()):
+        return 0
+    try:
+        with locked(library_db, wait=False):
+            downloads = Downloads(library, library_db, sources)
+            transfers = downloads.slskd.transfers()
+            for group, lost in downloads.to_repair(transfers).items():
+                print(downloads.record[group][-1]["title"], flush=True)
+                downloads.repair(group, lost, transfers)
+            downloads.save()
+    except BlockingIOError:
+        pass  # Another process is asking for albums.
     return 0
 
 
@@ -332,7 +536,7 @@ def run(artist: str, chosen: list[str], library: Path, library_db: Path, sources
         if unknown := set(chosen) - {"albums", *(group["id"] for group in groups)}:
             raise ValueError(f"not an album of {name}: {', '.join(sorted(unknown))}")
         return download([group for group in groups if group["id"] in chosen
-                         or "albums" in chosen and group["kind"] == "Albums" and group["id"] not in have], library_db)
+                         or "albums" in chosen and group["kind"] == "Albums" and group["id"] not in have], library, library_db, sources)
     words = {"have": "in the library", "incomplete": "incomplete", "waiting": "in a source folder"}
     for kind in KINDS:
         if some := [group for group in groups if group["kind"] == kind]:

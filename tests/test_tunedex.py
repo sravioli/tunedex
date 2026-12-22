@@ -1,6 +1,7 @@
 """Tests for tunedex: run `uv run pytest`."""
 
 import io
+import json
 import os
 from pathlib import Path
 
@@ -1147,8 +1148,8 @@ def test_discography_choose():
         return {"filename": name, "state": state, "batchId": batch, "percentComplete": 50}
     ok, bad = "Completed, Succeeded", "Completed, Errored"
     assert progress(attempts, [transfer("x", ok, None)]) is None  # The same song for another album.
-    assert progress(attempts, [transfer("x", ok), transfer("y", "InProgress")]) == {"state": "active", "percent": 75, "left": []}
-    assert progress(attempts, [transfer("x", ok), transfer("y", bad)])["left"] == [[1, 2, "Y", 2.0]]
+    assert progress(attempts, [transfer("x", ok), transfer("y", "InProgress")]) == {"state": "active", "percent": 75, "left": 1}
+    assert progress(attempts, [transfer("x", ok), transfer("y", bad)])["left"] == 1
     assert progress(attempts, [transfer("x", ok)])["state"] == "partial"  # slskd did not take the other one.
     assert progress(attempts, [transfer("x", ok), transfer("y", ok)])["state"] == "done"
     assert progress(attempts, [transfer("x", bad), transfer("y", bad)])["state"] == "failed"
@@ -1180,41 +1181,137 @@ def test_discography_editions(monkeypatch):
 
 
 def test_discography_download(tmp_path, monkeypatch, capsys):
+    from datetime import UTC, datetime, timedelta
+
     from tunedex import discography, soulseek
     from tunedex.discography import Edition, Track
-    album = Edition("Deftones", "Deftones", "2003", "CD", 1, tuple(Track(d, 1, t, 200.0) for d, t in ((1, "Hexagram"), (2, "Minerva"))))
+    from tunedex.soulseek import Slskd, SlskdError
+    monkeypatch.setattr(soulseek, "SEARCH_INTERVAL", 0)
+    album = Edition("Deftones", "Deftones", "2003", "CD", 1,
+                    tuple(Track(d, n, t, 200.0) for d, n, t in ((1, 1, "Hexagram"), (1, 2, "Minerva"), (2, 1, "Lucky You"))))
     monkeypatch.setattr(discography, "editions", lambda group: (album,))
-    asked, searches, transfers, songs = [], [], [], []
+    asked, searches, transfers = [], [], []
+    people = {"offline": (24, 96000), "gives": (24, 48000), "next": (16, 44100), "third": (16, 44100)}
+    ok, bad = "Completed, Succeeded", "Completed, Errored"
 
-    class Fake:
+    class Fake(Slskd):
         def search(self, text):
             searches.append(text)
-            return [soulseek.Copy(user, rf"m\Deftones\Deftones\CD{t.disc}\01 {t.title}.flac", 1, 16, 44100, 200, True, speed)
-                    for user, speed in (("offline", 9), ("gives", 5), ("next", 1)) for t in album.tracks]
+            return [soulseek.Copy(user, rf"m\Deftones\{user}\CD{t.disc}\0{t.number} {t.title}.flac", 1, *hz, 200, True, 1)
+                    for user, hz in people.items() for t in album.tracks] if "*eftones" in text else []
 
         def transfers(self):
-            return transfers
+            return list(transfers)
 
-        def download(self, copies, folder, batch):
+        def download(self, copies, folder, batch=None):
             if copies[0].user == "offline":
-                raise soulseek.SlskdError("User offline", 404)
-            asked.append((copies[0].user, folder, batch, [c.filename for c in copies]))
-    monkeypatch.setattr(soulseek, "connect", Fake)
-    monkeypatch.setattr(soulseek, "run", lambda wanted, slskd: songs.extend(wanted))
-    group, library_db = {"id": "g", "title": "Deftones", "kind": "Albums"}, tmp_path / "new" / "x.db"
+                raise SlskdError("User offline", 404)
+            asked.append((copies[0].user, folder, [c.filename.split("\\")[-1] for c in copies]))
+            transfers.extend({"username": c.user, "filename": c.filename, "batchId": batch, "state": "InProgress"} for c in copies)
 
-    def again(*states):
-        transfers[:] = [{"username": user, "filename": name, "batchId": batch, "state": state}
-                        for (user, _, batch, (name,)), state in zip(asked, states, strict=True)]
-        discography.download([group], library_db)
-    again()
-    assert searches == ["Deftones 2003"]
-    assert [(user, folder) for user, folder, *_ in asked] == [("gives", "Deftones Deftones 2003/CD1"), ("gives", "Deftones Deftones 2003/CD2")]
-    again("InProgress", "Queued, Remotely")
-    again("Completed, Succeeded", "Completed, Succeeded")
-    assert len(asked) == 2 and not songs
-    again("Completed, Succeeded", "Completed, Errored")
-    assert len(asked) == 2 and [song.title for song in songs] == ["Minerva"]
-    again("Completed, Errored", "Completed, Errored")
-    assert asked[-1][:2] == ("next", "Deftones Deftones 2003 copy 2/CD2")
-    assert "Not found" not in capsys.readouterr().out
+    def end(state, title="", minutes=0):
+        for file in transfers:
+            if title in file["filename"] and (file["state"] == "InProgress" or title):
+                file.update(state=state, endedAt=(datetime.now(UTC) - timedelta(minutes=minutes)).isoformat())
+    monkeypatch.setattr(soulseek, "connect", lambda: Fake("", ""))
+    source, library, library_db = tmp_path / "source", tmp_path / "lib", tmp_path / "new" / "x.db"
+    source.mkdir()
+
+    def ask():
+        discography.download([{"id": "g", "title": "Deftones", "kind": "Albums"}], library, library_db, [source])
+
+    def last():
+        return discography.read_record(library_db)["g"][-1]
+
+    def an_hour_later():
+        record = discography.read_record(library_db)
+        record["g"][-1]["repaired"] = 0
+        discography.record_path(library_db).write_text(json.dumps(record))
+    ask()
+    assert searches == ["Deftones 2003", "*eftones 2003"]  # Soulseek gives nothing for that name.
+    assert asked == [("gives", "Deftones Deftones 2003/CD1", ["01 Hexagram.flac", "02 Minerva.flac"]),
+                     ("gives", "Deftones Deftones 2003/CD2", ["01 Lucky You.flac"])]
+    ask()
+    discography.repair(library, library_db, [source])
+    assert len(asked) == 2  # Still downloading.
+
+    # One song fails: only that one is downloaded again, from someone else.
+    end(ok)
+    end(bad, "Minerva")
+    discography.repair(library, library_db, [source])
+    assert asked[2:] == [("next", "Deftones Deftones Minerva", ["02 Minerva.flac"])]
+    assert len(last()["songs"]) == 3 and last()["repairs"] == 1
+    end(ok)
+    assert discography.progress([last()], transfers)["state"] == "done"
+
+    # The virus check held one back: slskd has it, the source does not.
+    for name in ("01 Hexagram", "02 Minerva"):
+        (source / f"{name}.flac").write_bytes(b"")
+    an_hour_later()
+    discography.repair(library, library_db, [source])
+    assert len(asked) == 3  # It may still be in the check.
+    end(ok, "", 90)
+    for file in transfers:
+        file["endedAt"] = (datetime.now(UTC) - timedelta(minutes=90)).isoformat()
+    discography.repair(library, library_db, [source, tmp_path / "unplugged"])
+    assert len(asked) == 3  # Without all sources nobody knows.
+    discography.repair(library, library_db, [source])
+    assert asked[3:] == [("next", "Deftones Deftones Lucky You", ["01 Lucky You.flac"])]
+
+    # No end of tries, but once an hour and three times by itself.
+    end(bad)
+    discography.repair(library, library_db, [source])
+    assert len(asked) == 4
+    an_hour_later()
+    discography.repair(library, library_db, [source])
+    assert asked[4][0] == "third"
+    end(bad)
+    an_hour_later()
+    discography.repair(library, library_db, [source])
+    assert len(asked) == 5
+    (source / "01 Lucky You.flac").write_bytes(b"")
+
+    # All of it fails: the whole album from the next person, in a folder of its own.
+    discography.record_path(library_db).unlink()
+    transfers.clear()
+    asked.clear()
+    ask()
+    end(bad)
+    discography.repair(library, library_db, [source])
+    assert [(user, folder) for user, folder, _ in asked[2:]] == [("next", "Deftones Deftones 2003 copy 2/CD1"), ("next", "Deftones Deftones 2003 copy 2/CD2")]
+    for file in transfers:
+        file.update(state=ok, endedAt="2026-01-01T00:00:00.1234567Z") if file["state"] == "InProgress" else None
+    discography.repair(library, library_db, [source])
+    assert len(asked) == 4 and last()["settled"]
+
+    # Better than the library: 24/44.1 is beaten by 24/48, and 24/48 by nobody who can send.
+    transfers.clear()  # "gives" failed above.
+    downloads = discography.Downloads(library, library_db, [source])
+    asked.clear()
+    assert downloads.album("h", "Deftones", False, [1, 1, 1, 24, 44100]) and asked[0][0] == "gives"
+    assert downloads.album("i", "Deftones", False, [1, 0, 1, 24, 192000])  # A fake one loses to any.
+    del people["offline"]
+    assert not downloads.album("j", "Deftones", False, [1, 1, 1, 24, 48000])
+    assert "nobody shares a better copy" in capsys.readouterr().out
+
+
+def test_soulseek_blocked_artist(monkeypatch):
+    from tunedex.soulseek import Slskd
+    asked = []
+    monkeypatch.setattr(Slskd, "search", lambda self, text: asked.append(text) or ([text] if "*" in text else []))
+    slskd = Slskd("", "")
+    assert slskd.find("Deftones", "Hearts/Wires") == ["*eftones Hearts Wires"]
+    slskd.find("Deftones", "Gore")  # Known by now.
+    assert asked == ["Deftones Hearts Wires", "*eftones Hearts Wires", "*eftones Gore"]
+    monkeypatch.setattr(Slskd, "search", lambda self, text: [text])
+    assert slskd.find("Pink Floyd", "Animals") == ["Pink Floyd Animals"]
+
+
+def test_artist_picture(monkeypatch):
+    from tunedex import discography
+    links = [{"type": "image", "url": {"resource": "https://commons.wikimedia.org/wiki/File:Nirvana_around_1992.jpg"}}]
+    monkeypatch.setattr(discography, "_get", lambda path, **k: {"url_relations": links})
+    ids = ("5b11f4ce-a62d-471e-81fc-a69a8278c7da", "7527f6c2-d762-4b88-b5e2-9244f1e34c46")
+    assert discography.picture(ids[0]) == "https://commons.wikimedia.org/wiki/Special:FilePath/Nirvana_around_1992.jpg?width=240"
+    links.clear()
+    assert discography.picture(ids[1]) == ""

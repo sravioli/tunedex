@@ -13,6 +13,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
@@ -56,6 +57,7 @@ class Slskd:
     def __init__(self, url: str, key: str) -> None:
         self.url, self.key = url.rstrip("/"), key
         self.last_search = 0.0
+        self.blocked: set[str] = set()  # Artists whose names Soulseek gives nothing for.
 
     def call(self, method: str, path: str, body: dict | None = None, timeout: float = 30):
         request = urllib.request.Request(
@@ -95,6 +97,16 @@ class Slskd:
             except SlskdError:
                 pass
 
+    def find(self, artist: str, words: str) -> list[Copy]:
+        """Search for an artist's `words`. Soulseek gives nothing at all for some names ("Deftones"):
+        then with wildcards ("*eftones")."""
+        name, rest = search_words(artist), search_words(words)
+        wild = " ".join(f"*{word[1:]}" if len(word) > 3 else word for word in name.split())
+        found = [] if name in self.blocked else self.search(f"{name} {rest}")
+        if not found and wild != name and (found := self.search(f"{wild} {rest}")):
+            self.blocked.add(name)
+        return found
+
     def transfers(self, timeout: float = 30) -> list[dict]:
         """The downloads that slskd lists, oldest first."""
         found = [file for user in self.call("GET", "transfers/downloads", timeout=timeout) or []
@@ -108,7 +120,7 @@ class Slskd:
             "options": {"destination": folder}})
         failures = answer.get("failures") or []  # Also with a status that means success.
         if len(failures) == len(copies):
-            raise SlskdError(failures[0].get("message") or "the download was refused")
+            raise SlskdError(failures[0].get("message") or "the download was refused", 400)
 
 
 def connect() -> Slskd:
@@ -180,9 +192,29 @@ def printable(text: str) -> str:
     return "".join(char if char.isprintable() else "?" for char in text)
 
 
-def run(songs: list[Wanted], again: bool = False, slskd: Slskd | None = None) -> int:
+def fetch(slskd: Slskd, song: Wanted, transfers: list[dict]) -> tuple[Copy, str] | None:
+    """Queue the best copy of `song` that was not tried before. Returns it and its slskd batch."""
+    found = slskd.find(next(iter(song.artists), ""), song.title)
+    good = choose(song, found, {(file["username"], file["filename"]) for file in transfers})
+    for copy in good[:5]:
+        name, batch = printable(re.split(r"[\\/]", copy.filename)[-1]), str(uuid.uuid4())
+        try:
+            slskd.download([copy], folder_for(song, copy), batch)
+        except SlskdError as exc:
+            if exc.status in HOPELESS:
+                raise
+            print(f"    {name} from {printable(copy.user)}: {printable(str(exc))}")
+            continue
+        print(f"    asked {printable(copy.user)} for {name} ({copy.bits}/{copy.rate / 1000:g})", flush=True)
+        return copy, batch
+    if not good:
+        print(f"    no sure lossless copy among {len(found)} file(s)")
+    return None
+
+
+def run(songs: list[Wanted], again: bool = False) -> int:
     """Ask for the best copy of each song. `again`: also for songs that slskd has downloaded before."""
-    slskd = slskd or connect()
+    slskd = connect()
     transfers = slskd.transfers()
     asked = missed = 0
     for i, song in enumerate(songs, 1):
@@ -192,27 +224,13 @@ def run(songs: list[Wanted], again: bool = False, slskd: Slskd | None = None) ->
             print("    already downloading" if state["state"] == "active" else "    already downloaded: import it")
             continue
         try:
-            found = slskd.search(search_words(next(iter(song.artists), ""), song.title))
-            good = choose(song, found, {(file["username"], file["filename"]) for file in transfers})
-            for copy in good[:5]:
-                name = printable(re.split(r"[\\/]", copy.filename)[-1])
-                try:
-                    slskd.download([copy], folder_for(song, copy))
-                except SlskdError as exc:
-                    print(f"    {name} from {printable(copy.user)}: {printable(str(exc))}")
-                    continue
-                print(f"    asked {printable(copy.user)} for {name} ({copy.bits}/{copy.rate / 1000:g})")
-                asked += 1
-                break
-            else:
-                missed += 1
-                if not good:
-                    print(f"    no sure lossless copy among {len(found)} file(s)")
+            got = fetch(slskd, song, transfers)
         except SlskdError as exc:
             if exc.status in HOPELESS:
                 raise
             print(f"    {exc}", file=sys.stderr)
-            missed += 1
+            got = None
+        asked, missed = asked + bool(got), missed + (not got)
     print(f"\nAsked for {asked} song(s), nothing for {missed}. slskd downloads them now.")
     return 0
 
