@@ -120,7 +120,7 @@ IMPORT_LOG_GROUPS = {
 }
 
 
-def import_log_summary(log_text: str, source: Path) -> list[str]:
+def import_log_summary(log_text: str, *sources: Path) -> list[str]:
     """Group a beets import log ("status path" lines) into readable console lines."""
     groups: dict[str, list[str]] = {}
     for line in log_text.splitlines():
@@ -129,7 +129,7 @@ def import_log_summary(log_text: str, source: Path) -> list[str]:
             path = Path(paths.split("; ")[0])
             groups.setdefault(status, []).append(
                 # Importing one album folder: its relative path would be ".".
-                str(path.relative_to(source)) if path.is_relative_to(source) and path != source else str(path)
+                next((str(path.relative_to(source)) for source in sources if source in path.parents), str(path))
             )
     lines = []
     for status, title in IMPORT_LOG_GROUPS.items():
@@ -203,8 +203,8 @@ def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: P
     return 1 if failed or check_failed else 0
 
 
-def run(source: Path, destination: Path, albums: list[Path], args: argparse.Namespace, data_dir: Path) -> int:
-    """Import `albums` (found under `source`) into `destination` with the options in `args`."""
+def run(sources: list[Path], destination: Path, albums: list[Path], args: argparse.Namespace, data_dir: Path) -> int:
+    """Import `albums` (found under `sources`) into `destination` with the options in `args`."""
     downloading = [album for album in albums if still_downloading(album)]
     if downloading:
         print(f"Skipping {len(downloading)} album(s) still downloading (incomplete files):", file=sys.stderr)
@@ -214,7 +214,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
         if not albums:
             return 1
 
-    print(f"Source:      {source}")
+    print(f"Source:      {', '.join(map(str, sources))}")
     print(f"Destination: {destination}")
     print(f"Albums found: {len(albums)}")
 
@@ -360,7 +360,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
             # Songs that joined their album are no duplicates, though beets logs them so.
             print("\n".join(import_log_summary("\n".join(
                 line for line in log.read().splitlines()
-                if not (line.startswith("duplicate-keep ") and line.partition(" ")[2] in stray_paths)), source)))
+                if not (line.startswith("duplicate-keep ") and line.partition(" ")[2] in stray_paths)), *sources)))
     if unanswered:
         print(f"\nNot imported, MusicBrainz did not say what their album lacks: run the import again later ({len(unanswered)}):")
         print("\n".join(f"  {path}" for path in unanswered))

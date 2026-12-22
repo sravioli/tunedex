@@ -15,11 +15,12 @@ from .config import (
     organizer_data_dir,
     organizer_library_db,
     user_setting,
+    user_sources,
     write_config,
 )
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
-from .scan import album_directories, audio_files, check_paths, paths_overlap
+from .scan import albums_of, audio_files, check_paths
 from .text import VERSIONS
 
 
@@ -92,6 +93,8 @@ def build_parser() -> argparse.ArgumentParser:
              "uncertain albums (choose their matches later with `tunedex retry`)",
     )
 
+    command.add_argument("--also", type=Path, action="append", default=[], metavar="DIR",
+                         help="Another source folder, imported together with SOURCE (repeatable)")
     command.add_argument(
         "--only", type=Path, action="append", metavar="FOLDER",
         help="Import only this album folder of SOURCE (repeat it for more folders)",
@@ -214,7 +217,7 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("second", type=Path, nargs="?", metavar="OTHER")
 
     command = commands.add_parser(
-        "auto", help="Import by itself what arrives in the source folder",
+        "auto", help="Import by itself what arrives in the source folders",
         description="Import, like `import --auto`, the folders of `source` that got no new file for half an hour "
                     f"into `library` (both from {CONFIG_PATH}). With --on, a systemd user timer does so every 5 minutes.",
     )
@@ -229,7 +232,8 @@ def build_parser() -> argparse.ArgumentParser:
                     f"library left to rebuild. --source and --old default to `source` and `old` in {CONFIG_PATH}.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
-    command.add_argument("--source", type=Path, metavar="DIR", help="Folder of album folders to import from")
+    command.add_argument("--source", type=Path, action="append", metavar="DIR",
+                         help="Folder of album folders to import from (repeatable)")
     command.add_argument("--old", type=Path, metavar="DIR", help="Library that LIBRARY replaces, to see what is left")
     command.add_argument("--port", type=int, default=8765, help="Port of the page (default: %(default)s; 0: any free one)")
     command.add_argument("--no-browser", action="store_true", help="Do not open the browser")
@@ -285,26 +289,25 @@ def run() -> int:
                 auto.switch(False)
                 print("Automatic import is off.")
                 return 0
-            if not default_library or not user_setting("source"):
+            if not default_library or not user_sources():
                 raise ValueError(f"set `library` and `source` in {CONFIG_PATH}")
-            destination, source, _ = check_paths(default_library, Path(user_setting("source")), None)
+            destination, sources, _ = check_paths(default_library, user_sources(), None)
             if args.on:
                 auto.switch(True)
-                print(f"Automatic import is on: {source} to {destination}.")
+                print(f"Automatic import is on: {', '.join(map(str, sources))} to {destination}.")
                 return 0
         except ValueError as exc:
             parser.error(str(exc))
-        import_args = parser.parse_args(["import", str(source), str(destination), "--auto"])
-        return auto.run(source, destination, import_args, data_dir)
+        import_args = parser.parse_args(["import", str(sources[0]), str(destination), "--auto"])
+        return auto.run(sources, destination, import_args, data_dir)
 
     if args.command == "ui":
         library = args.library or default_library
         if library is None:
             parser.error(f"ui needs a LIBRARY, or set `library` in {CONFIG_PATH}.")
-        source, old = (getattr(args, name) or (Path(value) if (value := user_setting(name)) else None)
-                       for name in ("source", "old"))
+        old = args.old or (Path(value) if (value := user_setting("old")) else None)
         try:
-            folders = check_paths(library, source, old)
+            folders = check_paths(library, args.source or user_sources(), old)
         except ValueError as exc:
             parser.error(str(exc))
         return ui.run(*folders, args.port, not args.no_browser)
@@ -363,20 +366,20 @@ def run() -> int:
             print(f"\n{len(albums)} skipped album(s). Run `tunedex retry` to choose their matches.")
             return 0
         # Albums imported since they were skipped are passed over by beets (incremental import).
-        source = Path(os.path.commonpath([album.parent for album in albums]))
+        sources = [Path(os.path.commonpath([album.parent for album in albums]))]
     else:
         args.destination = args.destination or default_library
         if not args.destination:
             parser.error(f"import needs a DESTINATION, or set `library` in {CONFIG_PATH}.")
-        source = args.source.expanduser().resolve()
-        destination = args.destination.expanduser().resolve()
+        try:
+            destination, sources, _ = check_paths(args.destination, [args.source, *args.also], None)
+        except ValueError as exc:
+            parser.error(str(exc))
+        for source in sources:
+            if not source.is_dir():
+                parser.error(f"Source directory does not exist: {source}")
 
-        if not source.is_dir():
-            parser.error(f"Source directory does not exist: {source}")
-        if paths_overlap(source, destination):
-            parser.error("Source and destination must be separate, non-overlapping directories.")
-
-        albums = album_directories(source)
+        albums = albums_of(sources)
         if not albums:
             print(
                 "No audio found. Expected a directory shaped like source/Artist/Album/track.flac.",
@@ -386,11 +389,11 @@ def run() -> int:
         if args.only:
             only = {folder.expanduser().resolve() for folder in args.only}
             if unknown := only - set(albums):
-                parser.error(f"--only: not an album folder of {source}: {', '.join(map(str, sorted(unknown)))}")
+                parser.error(f"--only: not an album folder of {', '.join(map(str, sources))}: {', '.join(map(str, sorted(unknown)))}")
             albums = [album for album in albums if album in only]
         if args.release and args.dry_run:
             parser.error("--release and --dry-run cannot be used together.")
         if args.release and len(albums) > 1 and not args.only:
             parser.error("--release needs one album: choose its folder with --only.")
 
-    return importer.run(source, destination, albums, args, data_dir)
+    return importer.run(sources, destination, albums, args, data_dir)

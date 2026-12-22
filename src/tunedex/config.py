@@ -279,11 +279,34 @@ def user_setting(name: str) -> str:
     return value or ""
 
 
+def user_sources() -> list[Path]:
+    """The `source` folders: one string or a list of them in CONFIG_PATH."""
+    if not CONFIG_PATH.exists():
+        return []
+    with CONFIG_PATH.open("rb") as config_file:
+        value = tomllib.load(config_file).get("source") or []
+    folders = [value] if isinstance(value, str) else value
+    if not isinstance(folders, list) or not all(isinstance(folder, str) for folder in folders):
+        raise ValueError(f"`source` in {CONFIG_PATH} must be a string or a list of strings")
+    return [Path(folder) for folder in folders if folder]
+
+
 SETTINGS = ("library", "source", "old", "genius_token", "keep", "prefer")
 
 
-def save_user_settings(values: dict[str, str]) -> None:
-    """Set settings in CONFIG_PATH ("" removes one). The other lines, comments included, stay."""
+def value_end(lines: list[str], start: int, end: int) -> int:
+    """The line after the setting at `start`: a list may take several lines."""
+    for stop in range(start + 1, end + 1):
+        try:
+            tomllib.loads("\n".join(lines[start:stop]))
+            return stop
+        except tomllib.TOMLDecodeError:
+            continue
+    return start + 1
+
+
+def save_user_settings(values: dict[str, str | list[str]]) -> None:
+    """Set settings in CONFIG_PATH (an empty value removes one). The other lines, comments included, stay."""
     text = CONFIG_PATH.read_text(encoding="utf-8") if CONFIG_PATH.exists() else ""
     before = tomllib.loads(text)
     lines = text.splitlines()
@@ -295,11 +318,11 @@ def save_user_settings(values: dict[str, str]) -> None:
         line_of = next((i for i, line in enumerate(lines[:end]) if re.match(rf"\s*{name}\s*=", line)), None)
         new = [f"{name} = {json.dumps(value, ensure_ascii=False)}"] if value else []
         if line_of is not None:
-            lines[line_of:line_of + 1] = new
+            lines[line_of:value_end(lines, line_of, end)] = new
         else:
             lines[end:end] = new
     text = "\n".join(lines) + "\n"
-    # A file written by hand in an unusual way (a multi-line string): refuse rather than break it.
+    # A file written by hand in an unusual way (a quoted name): refuse rather than break it.
     expected = {name: value for name, value in (before | values).items() if value or name not in values}
     try:
         written = tomllib.loads(text)

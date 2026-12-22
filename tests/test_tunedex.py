@@ -682,7 +682,7 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     (tmp_path / "src/Album").mkdir(parents=True)
     (tmp_path / "src/Album/1.flac").touch()
-    site = ui.Site(tmp_path / "lib", tmp_path / "src", None)
+    site = ui.Site(tmp_path / "lib", [tmp_path / "src"], None)
     server = ThreadingHTTPServer(("127.0.0.1", 0), None)
     port = server.server_address[1]
     server.RequestHandlerClass = ui.handler(site, port)
@@ -724,7 +724,11 @@ def test_settings_are_saved_in_place(tmp_path, monkeypatch):
     config.save_user_settings({"library": "/b", "keep": "", "source": "/s", "genius_token": "t"})
     assert path.read_text().startswith("# mine\n") and path.stat().st_mode & 0o777 == 0o600
     assert tomllib.loads(path.read_text()) == {"library": "/b", "source": "/s", "genius_token": "t", "other": {"source": "x"}}
-    odd = 'library = """\n/a"""\n'
+    path.write_text('source = [  # mine\n  "/x",\n  "/y",\n]\nkeep = "clean"\n')
+    assert config.user_sources() == [Path("/x"), Path("/y")]
+    config.save_user_settings({"source": ["/y", "/z"]})
+    assert path.read_text() == 'source = ["/y", "/z"]\nkeep = "clean"\n'
+    odd = '"library" = "/a"\n'
     path.write_text(odd)
     with pytest.raises(ValueError):
         config.save_user_settings({"library": "/b"})
@@ -744,7 +748,7 @@ def test_ui_commands(tmp_path, monkeypatch):
         (tmp_path / name).mkdir(parents=True)
         (tmp_path / name / "1.flac").touch()
     a, b, c = (str(tmp_path / name) for name in ("src/A", "src/B", "elsewhere/C"))
-    site = ui.Site(tmp_path / "lib", tmp_path / "src", None)
+    site = ui.Site(tmp_path / "lib", [tmp_path / "src"], None)
     site.library_db.with_suffix(".import.log").write_text(f"skip {c}\n")  # Skipped by the torrent hook.
     assert "secret" not in json.dumps(site.state())
     ran = []
@@ -755,6 +759,16 @@ def test_ui_commands(tmp_path, monkeypatch):
     site.start_import({"folders": [c, a], "release": "ID"})  # The release is for the album; A joins it.
     assert ran.pop() == (["import", c, library, "--auto", "--release=ID"],
                          ["import", source, library, "--auto", f"--only={a}"])
+    (tmp_path / "more" / "D").mkdir(parents=True)
+    (tmp_path / "more" / "D" / "1.flac").touch()
+    more, d = str(tmp_path / "more"), str(tmp_path / "more" / "D")
+    site.save_settings({"library": library, "source": f"{source}\n {more}\n"})
+    assert config.user_sources() == [Path(source), Path(more)]
+    site.start_import({"folders": [a, d]})  # One run: a song in one source may complete an album in the other.
+    assert ran.pop() == (["import", source, library, f"--also={more}", "--auto", f"--only={a}", f"--only={d}"],)
+    for wrong in (f"{source}\n{a}", library, "/no/such"):  # Nested, the library itself, missing.
+        with pytest.raises(ValueError):
+            site.save_settings({"source": wrong})
     site.start_tool({"tool": "dedupe", "dry-run": True, "prefer": "standard", "output": "/x"})
     assert ran.pop() == (["dedupe", library, "--dry-run", "--prefer=standard"],)
     for bad in ({"tool": "dedupe", "prefer": "--yes"}, {"tool": "diff", "other": "--help"},

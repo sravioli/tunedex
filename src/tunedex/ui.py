@@ -29,11 +29,12 @@ from .config import (
     organizer_library_db,
     save_user_settings,
     user_setting,
+    user_sources,
     verdicts_path,
 )
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
-from .scan import album_directories, check_paths, still_downloading
+from .scan import albums_of, check_paths, still_downloading
 from .spectrum import Verdicts
 from .text import VERSIONS
 
@@ -109,13 +110,13 @@ def quality_text(items: list) -> str:
 
 
 class Site:
-    def __init__(self, library: Path, source: Path | None, old: Path | None) -> None:
+    def __init__(self, library: Path, sources: list[Path], old: Path | None) -> None:
         self.verdicts_lock, self.matches_lock = threading.Lock(), threading.Lock()
         self.job = Job()
-        self.use(library, source, old)
+        self.use(library, sources, old)
 
-    def use(self, library: Path, source: Path | None, old: Path | None) -> None:
-        self.library, self.source, self.old = library, source, old
+    def use(self, library: Path, sources: list[Path], old: Path | None) -> None:
+        self.library, self.sources, self.old = library, sources, old
         self.library_db = organizer_library_db(library)
         self.verdicts_record = verdicts_path(self.library_db)
         # The lists of missing tracks and the playlists' CSVs, to download from the page.
@@ -128,7 +129,8 @@ class Site:
         have = strays.library_albums(self.library_db, self.library)
         albums, suspects, unchecked = self.albums({album.id: album for album in have})
         return {
-            "library": str(self.library), "source": str(self.source or ""), "old": str(self.old or ""),
+            "library": str(self.library), "sources": [{"path": str(source), "found": source.is_dir()} for source in self.sources],
+            "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "waiting": self.waiting(have), "left": self.left(have), "job": self.job.state(),
             "noHires": recorded_no_hires(), "files": self.files(), "settings": self.settings(),
@@ -165,7 +167,7 @@ class Site:
         return albums, suspects, unchecked
 
     def waiting(self, have: list[strays.Album]) -> list[dict]:
-        """The folders of the source not imported yet, songs in separate folders under their album."""
+        """The folders of the sources not imported yet, songs in separate folders under their album."""
         folders = self.source_folders()
         downloading = [folder for folder in folders if still_downloading(folder)]
         _, pending = pending_albums([f for f in folders if f not in downloading], self.library_db)
@@ -223,8 +225,8 @@ class Site:
         self.job.start(title, work)
 
     def source_folders(self) -> list[Path]:
-        """The album folders of the source, then those that imports from elsewhere skipped."""
-        folders = album_directories(self.source) if self.source and self.source.is_dir() else []
+        """The album folders of the sources, then those that imports from elsewhere skipped."""
+        folders = albums_of(self.sources)
         return [*folders, *(folder for folder in self.skipped() if folder not in folders)]
 
     def skipped(self) -> list[Path]:
@@ -233,7 +235,7 @@ class Site:
 
     def check_folders(self, folders: list[str]) -> list[str]:
         if not folders or not set(folders) <= {str(folder) for folder in self.source_folders()}:
-            raise ValueError("not a folder of the source")
+            raise ValueError("not a folder of the sources")
         return folders
 
     def start_import(self, body: dict) -> None:
@@ -242,10 +244,13 @@ class Site:
         if jobs := body.get("lyrics-jobs"):
             options.append(f"--lyrics-jobs={int(jobs)}")
         release = str(body.get("release") or "")
-        inside = [folder for folder in folders if self.source and Path(folder).is_relative_to(self.source)]
+        sources = [source for source in self.sources if any(Path(folder).is_relative_to(source) for folder in folders)]
+        inside = [folder for folder in folders if any(Path(folder).is_relative_to(source) for source in sources)]
         commands = []
         if inside:
-            commands.append([str(self.source), str(self.library), *options, *(f"--only={folder}" for folder in inside)])
+            # Together: a song in one source may complete an album in another.
+            commands.append([str(sources[0]), str(self.library), *(f"--also={source}" for source in sources[1:]),
+                             *options, *(f"--only={folder}" for folder in inside)])
         # Skipped folders from elsewhere: each one is its own source.
         commands += [[folder, str(self.library), *options] for folder in folders if folder not in inside]
         if release:  # For the album itself; the songs that join it follow.
@@ -304,7 +309,8 @@ class Site:
         return found
 
     def settings(self) -> dict:
-        values = {name: user_setting(name) for name in SETTINGS}
+        values = {name: user_setting(name) for name in SETTINGS if name != "source"}
+        values["source"] = "\n".join(map(str, user_sources()))  # One per line on the page.
         values["genius_token"] = bool(values["genius_token"])  # The page never gets the token itself.
         return {"path": str(CONFIG_PATH), "values": values, "auto": auto.is_on()}
 
@@ -314,14 +320,21 @@ class Site:
         for name, choices in (("keep", VERSIONS), ("prefer", dedupe.PREFERENCES)):
             if values.get(name) and values[name] not in choices:
                 raise ValueError(f"{name} must be one of {', '.join(choices)}")
-        now = {name: values.get(name, user_setting(name)) for name in ("library", "source", "old")}
-        if not now["library"]:
+        library, old = (values.get(name, user_setting(name)) for name in ("library", "old"))
+        if not library:
             raise ValueError("the library folder is needed")
         if self.job.running:
             raise Busy
-        folders = check_paths(**{name: Path(value) if value else None for name, value in now.items()})
-        if automatic is True and not folders[1]:
+        lines = [line.strip() for line in values["source"].splitlines()] if "source" in values else None
+        sources = user_sources() if lines is None else [Path(line) for line in lines if line]
+        folders = check_paths(Path(library), sources, Path(old) if old else None)
+        for source in folders[1]:  # A folder already in use may be on an unplugged drive.
+            if source not in self.sources and not source.is_dir():
+                raise ValueError(f"source: no such directory: {source}")
+        if automatic is True and not sources:
             raise ValueError("automatic import needs a source folder")
+        if lines is not None:
+            values["source"] = str(sources[0]) if len(sources) == 1 else [str(source) for source in sources]
         save_user_settings(values)
         self.use(*folders)
         if automatic is not None and (automatic is True) != auto.is_on():
@@ -488,8 +501,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def run(library: Path, source: Path | None, old: Path | None, port: int, open_browser: bool) -> int:
-    site = Site(library, source, old)
+def run(library: Path, sources: list[Path], old: Path | None, port: int, open_browser: bool) -> int:
+    site = Site(library, sources, old)
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     except OSError as exc:
@@ -499,7 +512,7 @@ def run(library: Path, source: Path | None, old: Path | None, port: int, open_br
     port = server.server_address[1]
     server.RequestHandlerClass = handler(site, port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Library: {library}\nSource:  {source or '(none: set it on the Settings tab)'}\n"
+    print(f"Library: {library}\nSource:  {', '.join(map(str, sources)) or '(none: set it on the Settings tab)'}\n"
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
     if open_browser:
         webbrowser.open(url)

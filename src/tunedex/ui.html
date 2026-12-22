@@ -42,7 +42,7 @@ summary{cursor:pointer;font-weight:600}
 h2:first-child{margin-top:0}
 .opts{display:block}.check{display:flex;gap:10px;align-items:center;padding:6px 0}.check input{width:20px;height:20px;flex:none;accent-color:var(--ink)}
 .field{display:grid;gap:4px;margin:12px 0;max-width:560px}.field label{font-weight:600;font-size:15px}
-.field input,.field select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px;width:100%}
+.field input,.field select,.field textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px;width:100%}
 .tool{align-items:flex-start}.tool p{margin:4px 0 8px;max-width:70ch}
 .picker{flex:1 0 100%;border-top:1px solid var(--line);padding-top:6px}
 #research{display:flex;flex-wrap:wrap;gap:0 14px;align-items:flex-end}#research .field{flex:1 1 200px}#research .act{margin-bottom:12px}
@@ -82,10 +82,12 @@ const views = {
   }},
   import: {name: 'To import', count: () => state.waiting.length, html() {
     const ready = state.waiting.filter(w => !w.downloading);
-    const none = state.source ? `<h2>Everything is imported</h2><p>New folders in ${e(state.source)} show up here.</p>`
-      : `<h2>No source folder</h2><p>Set the folder where your downloads arrive on the <b>Settings</b> tab.</p>`;
+    const from = state.sources.filter(s => s.found).map(s => s.path).join(', '), gone = state.sources.filter(s => !s.found).map(s => s.path);
+    const lost = gone.length ? `<p class="hot">Not found, so left out: ${e(gone.join(', '))}</p>` : '';
+    const none = state.sources.length ? `<h2>Everything is imported</h2><p>New folders in ${e(from)} show up here.</p>${lost}`
+      : `<h2>No source folder</h2><p>Set the folders where your music arrives on the <b>Settings</b> tab.</p>`;
     if (!state.waiting.length) return none;
-    return `<div class="bar"><p>${state.source ? `From ${e(state.source)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>
+    return `<div class="bar"><p>${from ? `From ${e(from)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>${lost}
       <button class="act main" data-import="${e(JSON.stringify(ready.flatMap(w => w.folders)))}" ${busy || !ready.length ? 'disabled' : ''}>Import all</button></div>
       <details class="row opts" id="import-options"><summary>Import options</summary>${checks('import', [
         ['dry-run', 'Preview only: change nothing'], ['fingerprint', 'Also match by the sound (slower)'],
@@ -94,7 +96,7 @@ const views = {
         ['force', 'Replace albums already in the library']])}${jobsField('import')}</details>` +
       state.waiting.map(w => { const key = w.folders?.[0]; return w.downloading ? `<div class="row done"><div><b>${e(w.name)}</b><br><span class="small">Still downloading</span></div></div>` :
       `<div class="row"><div><b>${e(w.album || w.name)}</b> <span class="soft">${e(w.artist)}</span><br>
-        <span class="small soft">${plural(w.tracks, 'track')} · ${e(w.name)}</span>
+        <span class="small soft">${plural(w.tracks, 'track')} · ${e(state.sources.length > 1 ? w.folders[0] : w.name)}</span>
         ${w.joins ? `<br><span class="small">Adds ${e(w.extra.join(', '))} to ${e(w.joins)}, in your library</span>` : w.extra.length ? `<br><span class="small">Includes ${e(w.extra.join(', '))} from another folder</span>` : ''}
         ${w.holes.length ? `<br><span class="small hot">Missing track ${e(w.holes.join(', '))}</span>` : ''}
         ${w.skipped ? '<br><span class="small hot">Skipped before: no sure match</span>' : ''}</div>
@@ -152,9 +154,9 @@ const views = {
     const token = state.settings.values.genius_token;
     return `<form id="settings" class="row tool"><div>
       ${text('set-library', 'Library folder', 'Also where the torrent hook imports. A new folder is created by the first import. tunedex ties its records to this path, so do not rename the folder later.', 'required')}
-      ${text('set-source', 'Source folder', 'Where the album folders to import arrive.')}
+      <div class="field">${field('set-source', 'Source folders', '<textarea id="set-source" rows="3"></textarea>')}<span class="small soft">Where the album folders to import are. One folder per line.</span></div>
       <label class="check"><input type="checkbox" id="set-auto"> Import new folders by themselves</label>
-      <span class="small soft">Every 5 minutes, also when this page is closed: folders of the source with no new file for half an hour, sure matches only, into the library above.</span>
+      <span class="small soft">Every 5 minutes, also when this page is closed: folders of the sources with no new file for half an hour, sure matches only, into the library above.</span>
       ${text('set-old', 'Old library', 'The library that this one replaces, for “Left to rebuild”.')}
       ${pick1('set-keep', 'Version of a song to keep', [['', 'No preference'], ...VERSION.slice(1)], 'For missing tracks and duplicate albums.')}
       ${pick1('set-prefer', 'Edition to keep', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.')}
@@ -204,7 +206,7 @@ function startImport(folders, more = {}) {
   // Choosing a match means importing it, whatever the preview box says.
   if (o.release) delete o['dry-run'];
   if (!o['dry-run'] && o.force && !confirm('Replace the albums that are already in the library? The old files go to the .replaced folder.')) return;
-  if (!o['dry-run'] && o.move && !confirm('Move the files out of the source folder?')) return;
+  if (!o['dry-run'] && o.move && !confirm('Move the files out of the source folders?')) return;
   picker = null;
   act('/api/import', {folders, ...o});
 }
