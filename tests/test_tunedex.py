@@ -776,3 +776,96 @@ def test_no_hires_can_be_undone(tmp_path, monkeypatch):
     hires.record_no_hires(["A - a", "B - b"], set())
     hires.forget_no_hires("A - a")
     assert hires.recorded_no_hires() == ["B - b"]
+
+
+def test_stray_joins_the_right_one_of_two_same_named_albums():
+    from tunedex import strays
+    def album(id, release, have, total):
+        return strays.Album("Weezer", "Weezer", [strays.Track(1, n, total, f"t{n}") for n in have], release=release, id=id)
+    blue, green = album(1, "blue", [1, 2, 3, 4, 5, 6, 7, 8, 10], 10), album(2, "green", [1, 2, 3, 5, 6, 7, 8], 8)
+    assert strays.album_for(album(0, "", [9], 0), [blue, green]) is blue
+    assert strays.album_for(album(0, "", [4], 0), [blue, green]) is green
+    assert strays.album_for(album(0, "blue", [4], 0), [blue, green]) is blue  # The release ID decides.
+
+
+def test_two_albums_with_the_same_name_stay_apart():
+    from tunedex import strays
+    def album(prefix, numbers, id=0):
+        return strays.Album("Weezer", "Weezer", [strays.Track(1, n, 10, f"{prefix}{n}") for n in numbers],
+                            path=None if id else Path(f"/{prefix}{len(numbers)}"), id=id)
+    blue = album("blue", range(1, 11), id=1)
+    for green in (album("green", range(1, 11)), album("green", range(1, 8))):  # Also with holes.
+        assert not strays.plan([green], [blue]).strays
+    holed = album("blue", range(1, 9), id=1)
+    assert strays.plan([album("blue", [9, 10])], [holed]).strays
+
+
+def test_song_named_after_its_single():
+    from tunedex import strays
+
+    holed = strays.Album("Deftones", "SNW", [strays.Track(1, n, 4, f"t{n}") for n in (1, 3)], id=7)
+    def single(*songs):
+        return strays.Album("Deftones", "Rapture", [strays.Track(1, 1, 1, title, length) for title, length in songs])
+    missing = {7: [strays.Track(1, 2, 0, "Rapture", 205), strays.Track(1, 4, 0, "Mein", 240)]}
+    rapture = single(("Rapture", 206))
+    assert strays.maybe_songs_of(rapture, [holed]) == [holed]
+    assert strays.album_missing(rapture, missing) == 7
+    for other in (single(("Rapture", 260)), single(("Rapture (Live)", 205)), single(("Rapture", 205), ("B-side", 100))):
+        assert strays.album_missing(other, missing) == 0
+    assert not strays.maybe_songs_of(single(*[(f"x{n}", 1) for n in range(3)]), [holed])
+
+
+def test_vinyl_rip_is_known_by_folder_or_tag():
+    from types import SimpleNamespace
+
+    from beetsplug.quality_upgrade import is_vinyl_rip
+    def vinyl(path, media=""):
+        return is_vinyl_rip(SimpleNamespace(path=path, media=media))
+    assert vinyl(b"/s/Ohms (24-192 Vinyl, 09)/1.flac") and vinyl(b"/s/Ohms Vinyl/CD1/1.flac")
+    assert vinyl(b"/s/Ohms/1.flac", '12" Vinyl')
+    assert not vinyl(b"/s/Ohms/Vinyl.flac", "CD")
+
+
+def test_auto_waits_and_does_not_repeat(tmp_path, monkeypatch):
+    import os
+    import time
+
+    from tunedex import auto
+    album, db = tmp_path / "src" / "A", tmp_path / "x.db"
+    album.mkdir(parents=True)
+    (album / "1.flac").touch()
+    now = time.time()
+    assert auto.due([album], db, now) == []  # Still arriving.
+    later = now + auto.QUIET + 5
+    assert auto.due([album], db, later) == [album]
+    auto.remember([album], db)
+    assert auto.due([album], db, later) == []  # Tried, and no sure match.
+    assert auto.due([album], db, now + auto.RETRY + 5) == [album]
+    (album / "2.flac").touch()
+    assert auto.due([album], db, later + 60) == [album]
+    # The timer, with a systemctl that only records its arguments.
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, script in (("systemctl", f'echo "$*" >> {tmp_path}/calls\n'), ("tunedex", "")):
+        (tools / name).write_text(f"#!/bin/sh\n{script}")
+        (tools / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    assert not auto.is_on()
+    auto.switch(True)
+    assert auto.is_on() and f'ExecStart="{tools}/tunedex" auto' in (auto.unit_dir() / "tunedex-auto.service").read_text()
+    auto.switch(False)
+    assert "disable --now tunedex-auto.timer" in (tmp_path / "calls").read_text()
+
+
+def test_singles_wait_only_when_musicbrainz_gives_no_answer(monkeypatch):
+    from tunedex import importer, strays
+    holed = strays.Album("Deftones", "SNW", [strays.Track(1, n, 4, f"t{n}") for n in (1, 3)], release="r", id=7)
+    song, other = (strays.Album("Deftones", title, [strays.Track(1, 1, 1, title, 205)], Path(f"/{title}"))
+                   for title in ("Rapture", "Other"))
+    def sort(answer):
+        monkeypatch.setattr(importer, "missing_by_album", lambda config, ids: answer)
+        return importer.sort_singles([song, other], [holed], Path("/x.yaml"))
+    assert sort({7: [strays.Track(1, 2, 0, "Rapture", 205)]}) == ([(song, 7)], [other.path], [])
+    assert sort({7: []}) == ([], [song.path, other.path], [])
+    assert sort({}) == ([], [], [song.path, other.path])

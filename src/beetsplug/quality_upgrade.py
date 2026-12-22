@@ -6,7 +6,15 @@ compresses well, and two equal FLACs can replace each other. This plugin ranks
 lossless above lossy, then bit depth, then sample rate; bitrate counts only
 between lossy copies. A lossless copy that is probably fake (upsampled, or made
 from a lossy file: tunedex/spectrum.py) ranks below every other lossless one.
-A track is replaced only when the new copy is strictly better. Replaced files are moved to `quality_upgrade.replaced_dir` (same
+Among genuine ones, a vinyl rip ranks below every digital copy: its sample rate
+says nothing about the sound. A vinyl rip is known by its folder name or MEDIA tag,
+and the library remembers it in the `vinyl` field.
+A track is replaced only when the new copy is strictly better.
+
+With `quality_upgrade.target`, an album ID, the import joins that library album,
+and no other of the same name (tunedex uses it for songs that fill a hole).
+
+Replaced files are moved to `quality_upgrade.replaced_dir` (same
 relative path as in the library) instead of being deleted.
 
 The plugin turns on `duplicate_action: upgrade` itself, only after its patch is
@@ -19,6 +27,8 @@ removed file to `replaced_dir` instead of letting beets delete it.
 
 from __future__ import annotations
 
+import os
+import re
 import shutil
 from pathlib import Path
 
@@ -27,8 +37,25 @@ from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
 from tunedex.spectrum import Verdicts
+from tunedex.strays import Track, other_songs
 
 LOSSLESS = {"FLAC", "ALAC", "APE", "WavPack", "AIFF", "WAVE", "DSD Stream File"}
+VINYL = re.compile(r"\bvinyl\b|\bneedle.?drop\b", re.IGNORECASE)
+
+
+def is_vinyl_rip(item) -> bool:
+    """By the tags and the folder (or, for a disc folder, its parent) of a file not imported yet."""
+    folders = Path(os.fsdecode(item.path)).parts[-3:-1]
+    return bool(VINYL.search("\n".join((*folders, item.media or ""))))
+
+
+def is_other_album(task, album) -> bool:
+    """Whether a library album of the same artist and name is another one (Weezer has several)."""
+    group, album_group = task.chosen_info().get("mb_releasegroupid"), album.mb_releasegroupid
+    if group and album_group:
+        return group != album_group
+    return other_songs(*([Track(item.disc or 1, item.track, 0, item.title) for item in items]
+                         for items in (task.imported_items(), album.items())))
 
 
 def quality(item) -> tuple[int, int, int, int]:
@@ -40,10 +67,12 @@ def quality(item) -> tuple[int, int, int, int]:
 class QualityUpgradePlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
-        self.config.add({"replaced_dir": "", "keep_all": False, "verdicts": ""})
+        self.config.add({"replaced_dir": "", "keep_all": False, "verdicts": "", "target": 0})
         self.superseded: set[bytes] = set()
         self.keep_all = self.config["keep_all"].get(bool)
         self.register_listener("item_removed", self.keep_replaced_file)
+        self.register_listener("import_task_created", self.mark_vinyl)
+        self.limit_duplicates(self.config["target"].get(int))
         if self.keep_all:
             return
         # Internal beets API (2.15): fail loudly rather than upgrade by bitrate.
@@ -52,13 +81,30 @@ class QualityUpgradePlugin(BeetsPlugin):
         tasks.resolve_upgrade = self.resolve_upgrade
         config["import"]["duplicate_action"] = "upgrade"
 
+    def limit_duplicates(self, target: int) -> None:
+        """Patch what beets takes for the same album: only `target` if set, else no other album of that name."""
+        beets_find_duplicates = tasks.ImportTask.find_duplicates  # Fails loudly if beets renames it.
+
+        def find_duplicates(task, lib):
+            if target:
+                return [album] if (album := lib.get_album(target)) else []
+            return [album for album in beets_find_duplicates(task, lib) if not is_other_album(task, album)]
+        tasks.ImportTask.find_duplicates = find_duplicates
+
+    def mark_vinyl(self, session, task) -> None:
+        for item in task.items:
+            if is_vinyl_rip(item):
+                item["vinyl"] = "yes"
+
     def resolve_upgrade(self, new_items, old_items, keys):
         """Same contract as beets.importer.tasks.resolve_upgrade, ranked by quality()."""
         verdicts = Verdicts(Path(self.config["verdicts"].as_str()))
 
-        def rank(item):
-            fake = item.format in LOSSLESS and bool(verdicts.notes(Path(item.filepath)))
-            return (quality(item)[0], not fake, *quality(item)[1:])
+        def rank(item, fake=None):
+            if fake is None:
+                fake = item.format in LOSSLESS and bool(verdicts.notes(Path(item.filepath)))
+            lossless, *numbers = quality(item)
+            return (lossless, not fake, not item.get("vinyl"), *numbers)
 
         by_key: dict[tuple, list] = {}
         for item in old_items:
@@ -69,7 +115,7 @@ class QualityUpgradePlugin(BeetsPlugin):
             if old_group is None:
                 kept.append(new)
             # The new copy is analyzed only if it can win: it takes a second or two.
-            elif (best := max(map(rank, old_group))) < (quality(new)[0], True, *quality(new)[1:]) and rank(new) > best:
+            elif (best := max(map(rank, old_group))) < rank(new, fake=False) and rank(new) > best:
                 kept.append(new)
                 superseded.extend(old_group)
         # Only files beets then removes reach keep_replaced_file.

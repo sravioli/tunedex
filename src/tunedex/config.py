@@ -44,7 +44,7 @@ def make_config(
     destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
     partial: bool = False, incomplete: bool = False, genius_token: str = "",
-    chosen: bool = False, as_is: bool = False,
+    chosen: bool = False, as_is: bool = False, target: int = 0,
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -163,6 +163,7 @@ quality_upgrade:
   replaced_dir: {replaced_dir_yaml}
   keep_all: {yaml_force}
   verdicts: {verdicts_yaml}
+  target: {target}
 
 import:
   autotag: {"no" if as_is else "yes"}

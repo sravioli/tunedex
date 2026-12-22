@@ -61,6 +61,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
 | `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
+| `tunedex auto` | Import what arrives in `source` by itself: `--on` and `--off` (see below). |
 | `tunedex ui [LIBRARY]` | Open a local web page to follow and run the building of a library. |
 
 ## Import
@@ -102,6 +103,14 @@ folder with songs that an album of the library lacks goes into that album. The f
 recognized by their artist and album tags. When the album itself is not in the library yet,
 the songs wait, and `tunedex retry` offers them again.
 
+A song downloaded alone often carries the name of its single instead of the album. When an
+album of the same artist has holes, tunedex asks MusicBrainz for their titles: a song with
+the same title, version and length goes into the album. A single with a B-side stays a
+release of its own.
+
+Two albums with the same artist and name (Weezer has several) stay apart: MusicBrainz's
+release group tells them, or, for files without it, other songs at the same track numbers.
+
 A folder that gets more songs after its import is imported again, for the new songs only.
 Folders imported by a tunedex older than this feature are recorded as they are now.
 
@@ -112,6 +121,19 @@ upsampled from 44.1/48 kHz, made from a lossy file, or 24-bit with only 16-bit a
 It looks at 60 seconds of each track, so it can miss some, and it does not see 96 kHz audio
 upsampled to 192. Such a track loses against any other lossless copy: a real 16-bit one
 replaces it.
+
+### Vinyl rips
+
+The numbers of a vinyl rip (24/192) say nothing about its sound, so it loses against any
+genuine lossless digital copy, and never replaces one. tunedex knows a rip by the word
+"vinyl" in the folder name or the MEDIA tag, when it imports it.
+
+### Import by itself
+
+`tunedex auto --on` (or the box on the Settings tab) starts a systemd user timer. Every 5
+minutes it imports, like `import --auto`, the folders of `source` that got no new file for
+half an hour into `library`. A folder without a sure match is tried again when a new file
+arrives, or after a day. The log: `journalctl --user -u tunedex-auto`.
 
 ## The page
 
@@ -208,6 +230,7 @@ that tunedex prints at the start of an import.
 | `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |
 | `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
 | `src/tunedex/ui.py`, `ui.html` | The `ui` command: a local server and its page. |
+| `src/tunedex/auto.py` | The `auto` command and its systemd timer. |
 | `src/tunedex/matches.py` | Finds the releases for the match picker of the page. |
 | `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |

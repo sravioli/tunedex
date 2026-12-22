@@ -20,7 +20,7 @@ from beets.library import Library
 from mutagen import File as MutagenFile
 from PIL import Image
 
-from . import dedupe, strays
+from . import auto, dedupe, strays
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -33,7 +33,7 @@ from .config import (
 )
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
-from .scan import album_directories, paths_overlap, still_downloading
+from .scan import album_directories, check_paths, still_downloading
 from .spectrum import Verdicts
 from .text import VERSIONS
 
@@ -55,17 +55,6 @@ TOOLS = {
 
 def flags(body: dict, allowed: tuple[str, ...]) -> list[str]:
     return [f"--{name}" for name in allowed if body.get(name) is True]
-
-
-def check_paths(library: Path, source: Path | None, old: Path | None) -> tuple[Path, Path | None, Path | None]:
-    """The folders of the page, resolved. The library may not exist yet: the first import creates it."""
-    library, source, old = (path and path.expanduser().resolve() for path in (library, source, old))
-    for name, folder in (("source", source), ("old", old)):
-        if folder and not folder.is_dir():
-            raise ValueError(f"{name}: no such directory: {folder}")
-    if source and paths_overlap(source, library):
-        raise ValueError("The source and the library must be separate, non-overlapping directories.")
-    return library, source, None if old == library else old
 
 
 class Busy(Exception):
@@ -167,6 +156,7 @@ class Site:
             albums.append({
                 "id": album.id, "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_text(items),
+                "vinyl": any(item.get("vinyl") for item in items),
                 "holes": hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((item.bitdepth or 0 for item in items), default=0),
                 "search": qobuz_search_url(album.albumartist, album.album),
@@ -316,9 +306,10 @@ class Site:
     def settings(self) -> dict:
         values = {name: user_setting(name) for name in SETTINGS}
         values["genius_token"] = bool(values["genius_token"])  # The page never gets the token itself.
-        return {"path": str(CONFIG_PATH), "values": values}
+        return {"path": str(CONFIG_PATH), "values": values, "auto": auto.is_on()}
 
     def save_settings(self, values: dict) -> None:
+        automatic = values.pop("auto", None)
         values = {name: str(value).strip() for name, value in values.items()}
         for name, choices in (("keep", VERSIONS), ("prefer", dedupe.PREFERENCES)):
             if values.get(name) and values[name] not in choices:
@@ -329,8 +320,12 @@ class Site:
         if self.job.running:
             raise Busy
         folders = check_paths(**{name: Path(value) if value else None for name, value in now.items()})
+        if automatic is True and not folders[1]:
+            raise ValueError("automatic import needs a source folder")
         save_user_settings(values)
         self.use(*folders)
+        if automatic is not None and (automatic is True) != auto.is_on():
+            auto.switch(automatic is True)
 
     def files(self) -> list[str]:
         return sorted(path.name for path in self.outputs.iterdir() if path.is_file()) if self.outputs.is_dir() else []
@@ -421,8 +416,11 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "private, max-age=300" if kind.startswith("image/") else "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:
+                pass  # The page was closed or reloaded.
 
         def json(self, value, status: int = 200) -> None:
             self.answer(status, json.dumps(value).encode(), "application/json")
@@ -447,9 +445,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif url.path == "/spectrum":
                     image, kind = site.spectrogram(query.get("path", "")), "image/png"
                 return self.answer(200, image, kind) if image else self.json({"error": "not found"}, 404)
-            except BrokenPipeError:
-                pass  # The page was closed or reloaded.
-            except Exception as exc:
+            except Exception as exc:  # Shown on the page; the server goes on.
                 print(f"{self.path}: {type(exc).__name__}: {exc}", file=sys.stderr)
                 self.json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
@@ -484,8 +480,6 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 self.json({"error": "Another task is running. Wait until it has finished."}, 409)
             except (ValueError, KeyError, TypeError) as exc:
                 self.json({"error": str(exc)}, 400)
-            except BrokenPipeError:
-                pass
             except (OSError, subprocess.SubprocessError) as exc:
                 self.json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
