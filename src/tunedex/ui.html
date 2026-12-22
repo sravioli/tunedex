@@ -210,9 +210,9 @@ const views = {
       ${text('set-old', 'Old library', 'The library that this one replaces, for “Left to rebuild”.')}
       ${pick1('set-keep', 'Version of a song to keep', [['', 'No preference'], ...VERSION.slice(1)], 'For missing tracks and duplicate albums.')}
       ${pick1('set-prefer', 'Edition to keep', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.')}
-      ${text('set-genius_token', 'Genius token', `${token ? 'A token is saved. Leave empty to keep it.' : 'Optional: adds Genius as the last source of lyrics.'} Create one at <a target="_blank" rel="noreferrer" href="https://genius.com/api-clients">genius.com/api-clients</a>.`, 'type="password" autocomplete="off"')}
+      ${text('set-genius_token', 'Genius token', `${token ? 'A token is saved. Leave empty to keep it.' : 'Optional: adds Genius as the last source of lyrics.'} Create one at <a target="_blank" rel="noreferrer" href="https://genius.com/api-clients">genius.com/api-clients</a>.`, `type="password" autocomplete="off" ${token ? 'placeholder="•••••••••••• (saved)"' : ''}`)}
       ${token ? '<label class="check"><input type="checkbox" id="set-notoken"> Delete the saved token</label>' : ''}
-      ${text('set-slskd_key', 'slskd API key', `${key ? 'A key is saved. Leave empty to keep it.' : 'Optional: downloads missing songs from Soulseek. The README tells how to make one.'}`, 'type="password" autocomplete="off"')}
+      ${text('set-slskd_key', 'slskd API key', `${key ? 'A key is saved. Leave empty to keep it.' : 'Optional: downloads missing songs from Soulseek. The README tells how to make one.'}`, `type="password" autocomplete="off" ${key ? 'placeholder="•••••••••••• (saved)"' : ''}`)}
       ${key ? '<label class="check"><input type="checkbox" id="set-nokey"> Delete the saved key</label>' : ''}
       ${text('set-slskd_url', 'slskd address', 'Empty: http://127.0.0.1:5030')}
       <p class="small soft">Saved in ${e(state.settings.path)}</p></div><button class="act main" ${busy ? 'disabled' : ''}>Save</button></form>`;
