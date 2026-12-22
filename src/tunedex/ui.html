@@ -87,28 +87,32 @@ const views = {
         ${better(a)}<button class="act" data-remove="${e(a.folder)}" ${busy ? 'disabled' : ''}>Remove</button>${picker?.key === a.folder ? pickerHtml(a) : ''}</div>` : ''}`).join('')}</div>`;
   }},
   import: {name: 'To import', count: () => state.waiting.length, html() {
-    const ready = state.waiting.filter(w => !w.downloading);
+    const shown = state.waiting.filter(w => `${w.artist || ''} ${w.album || ''} ${w.name}`.toLowerCase().includes(find.toLowerCase()));
+    const ready = shown.filter(w => !w.downloading), folders = list => e(JSON.stringify(list.flatMap(w => w.folders)));
     const from = state.sources.filter(s => s.found).map(s => s.path).join(', '), gone = state.sources.filter(s => !s.found).map(s => s.path);
     const lost = gone.length ? `<p class="hot">Not found, so left out: ${e(gone.join(', '))}</p>` : '';
     const none = state.sources.length ? `<h2>Everything is imported</h2><p>New folders in ${e(from)} show up here.</p>${lost}`
       : `<h2>No source folder</h2><p>Set the folders where your music arrives on the <b>Settings</b> tab.</p>`;
     if (!state.waiting.length) return none;
-    return `<div class="bar"><p>${from ? `From ${e(from)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>${lost}
-      <button class="act main" data-import="${e(JSON.stringify(ready.flatMap(w => w.folders)))}" ${busy || !ready.length ? 'disabled' : ''}>Import all</button></div>
+    return `<div class="bar"><p>${from ? `From ${e(from)}. ` : ''}“Import” takes sure matches only. For the others, choose the match yourself.</p>${lost}${finder()}
+      <button class="act main" data-import="${folders(ready)}" ${busy || !ready.length ? 'disabled' : ''}>Import ${find ? `the ${ready.length} shown` : 'all'}</button></div>
       <details class="row opts" id="import-options"><summary>Import options</summary>${checks('import', [
         ['dry-run', 'Preview only: change nothing'], ['fingerprint', 'Also match by the sound (slower)'],
         ['partial', 'The folders hold only some songs of each album'], ['no-lyrics', 'Do not fetch lyrics'],
         ['no-check', 'Do not check the new tracks'], ['move', 'Move the files out of the source instead of copying'],
         ['force', 'Replace albums already in the library']])}${jobsField('import')}</details>` +
-      state.waiting.map(w => { const key = w.folders?.[0]; return w.downloading ? `<div class="row done"><div><b>${e(w.name)}</b><br><span class="small">Still downloading</span></div></div>` :
-      `<div class="row"><div><b>${e(w.album || w.name)}</b> <span class="soft">${e(w.artist)}</span><br>
+      (shown.length ? '' : '<p>Nothing fits this filter.</p>') +
+      Object.values(Object.groupBy(ready, w => w.artist.toLowerCase())).sort((a, b) => a[0].artist.localeCompare(b[0].artist)).map(list => `<div class="bar" style="margin:28px 0 12px"><h2 style="margin:0;flex:1">${e(list[0].artist || 'Unknown artist')} <span class="soft small">${plural(list.length, 'album')}</span></h2>
+        ${list.length > 1 ? `<button class="act" data-import="${folders(list)}" ${busy ? 'disabled' : ''}>Import all ${list.length}</button>` : ''}</div>` +
+      list.sort((a, b) => (a.album || a.name).localeCompare(b.album || b.name)).map(w => { const key = w.folders[0]; return `<div class="row"><div><b>${e(w.album || w.name)}</b><br>
         <span class="small soft">${plural(w.tracks, 'track')} · ${e(state.sources.length > 1 ? w.folders[0] : w.name)}</span>
         ${w.joins ? `<br><span class="small">Adds ${e(w.extra.join(', '))} to ${e(w.joins)}, in your library</span>` : w.extra.length ? `<br><span class="small">Includes ${e(w.extra.join(', '))} from another folder</span>` : ''}
         ${w.holes.length ? `<br><span class="small hot">Missing track ${e(w.holes.join(', '))}</span>` : ''}
         ${w.skipped ? '<br><span class="small hot">Skipped before: no sure match</span>' : ''}</div>
         <button class="act" data-pick="${e(key)}" aria-expanded="${picker?.key === key}">${picker?.key === key ? 'Close' : 'Choose match'}</button>
         <button class="act" data-import="${e(JSON.stringify(w.folders))}" ${busy ? 'disabled' : ''}>Import</button>
-        ${picker?.key === key ? pickerHtml(w) : ''}</div>`; }).join('');
+        ${picker?.key === key ? pickerHtml(w) : ''}</div>`; }).join('')).join('') +
+      shown.filter(w => w.downloading).map(w => `<div class="row done"><div><b>${e(w.name)}</b><br><span class="small">Still downloading</span></div></div>`).join('');
   }},
   replaced: {name: 'Replaced', count: () => state.replaced.length, html() {
     if (!state.replaced.length) return `<h2>No replaced files</h2><p>When a better copy replaces a song, or you remove an album, the old files show up here.</p>`;
