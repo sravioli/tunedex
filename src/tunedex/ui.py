@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -24,7 +25,7 @@ from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, dedupe, discography, fingerprint, soulseek, strays
+from . import auto, dedupe, discography, fingerprint, progress, soulseek, strays
 from .backup import output_dir
 from .check import embedded_cover
 from .config import (
@@ -102,6 +103,8 @@ class Job:
         self.thread: threading.Thread | None = None
         self.request: dict | None = None  # What the page asked for, if it is a download.
         self.waiting: list[tuple[str, object, dict]] = []
+        self.folders: list[str] = []  # Of the import that runs, with the file that says how far each one is.
+        self.progress: Path | None = None
         self.queue_file: Path | None = None  # Keeps the downloads that run or wait, for the next start.
 
     def start(self, title: str, work, request: dict | None = None) -> None:
@@ -173,7 +176,11 @@ class Job:
             os.killpg(process.pid, signal.SIGINT)
 
     def state(self) -> dict:
-        return {"title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
+        path, folders = self.progress, self.folders
+        steps = progress.read(path) if path else {}
+        return {"albums": [{"folder": folder, "step": steps.get(folder, "")} for folder in folders],
+                "after": steps.get("", ""),  # What the import does once all albums are in.
+                "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
                 "lines": self.lines[-LOG_LINES:], "done": self.done, "total": self.total,
                 "request": self.request, "waiting": [request for _, _, request in self.waiting]}
 
@@ -473,9 +480,21 @@ class Site:
                         "search": qobuz_search_url(a.artist, a.name)} for a in old),
                       key=lambda a: (a["artist"].casefold(), a["album"].casefold()))
 
-    def run_commands(self, title: str, *commands: list[str], request: dict | None = None) -> None:
-        """Run tunedex commands one after the other as the job of the page. `request`: see Job.start."""
+    def run_commands(self, title: str, *commands: list[str], request: dict | None = None,
+                     folders: list[str] | None = None) -> None:
+        """Run tunedex commands one after the other as the job of the page. `request`: see Job.start.
+        `folders`: the albums to import, whose progress the page shows."""
         def work(job: Job) -> int:
+            if not folders:
+                return run(job, {})
+            with tempfile.TemporaryDirectory(prefix="tunedex-progress-") as temporary:
+                job.progress, job.folders = Path(temporary, "steps"), folders
+                try:
+                    return run(job, {progress.VARIABLE: str(job.progress)})
+                finally:
+                    job.progress, job.folders = None, []
+
+        def run(job: Job, more: dict[str, str]) -> int:
             code = 0
             for command in commands:
                 if job.stopping:
@@ -483,7 +502,7 @@ class Site:
                 # A session of its own: stop() can then interrupt beets and ffmpeg with it.
                 job.process = subprocess.Popen([*TUNEDEX, *command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                                stderr=subprocess.STDOUT, text=True, errors="replace",
-                                               start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                                               start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1", **more})
                 for line in job.process.stdout:
                     job.lines.append(line.rstrip())
                 code = max(code, abs(job.process.wait()))
@@ -522,7 +541,7 @@ class Site:
         if release:  # For the album itself; the songs that join it follow.
             commands.sort(key=lambda command: not (command[0] == folders[0] or f"--only={folders[0]}" in command))
             commands[0].append(f"--release={release}")
-        self.run_commands("Import", *(["import", *command] for command in commands))
+        self.run_commands("Import", *(["import", *command] for command in commands), folders=folders)
 
     def start_tool(self, body: dict) -> None:
         """One of the other commands, with the options of its form."""
