@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -766,7 +767,7 @@ def test_ui_commands(tmp_path, monkeypatch):
     site.library_db.with_suffix(".import.log").write_text(f"skip {c}\n")  # Skipped by the torrent hook.
     assert "secret" not in json.dumps(site.state())
     ran = []
-    monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: ran.append(commands))
     source, library = str(tmp_path / "src"), str(tmp_path / "lib")
     site.start_import({"folders": [a, b], "partial": True, "force": False, "auto": "x"})
     assert ran.pop() == (["import", source, library, "--partial", "--auto", f"--only={a}", f"--only={b}"],)
@@ -927,6 +928,46 @@ def test_queue_of_downloads_survives_a_restart(tmp_path, monkeypatch):
     third.job.stop()  # "Stop all" on the page: nothing to continue.
     assert json.loads(saved.read_text()) == []
     third.job.thread.join(5)
+
+
+def test_import_tells_the_page_how_far_each_album_is(tmp_path, monkeypatch):
+    from tunedex import progress, ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    assert "album_progress" not in config.make_config(Path("/d"), Path("/x.db"))
+    seen = []
+    script = """
+from pathlib import Path
+from tunedex import progress
+progress.report("/è", "lookup"); progress.report("/b", "skip"); progress.report("/c", "gain")
+progress.finish([Path("/è"), Path("/b")]); progress.finish([Path("/c")], failed=True); progress.report("", "check")
+print("finished", flush=True)
+"""
+    monkeypatch.setattr(ui, "TUNEDEX", [sys.executable, "-c", script])
+    site = ui.Site(tmp_path / "library", [], None)
+
+    class Lines(list):
+        def append(self, line):
+            super().append(line)
+            seen.append(site.job.state())
+    real = ui.Job.start
+
+    def start(job, title, work, request=None):
+        def with_lines(job):
+            job.lines = Lines()
+            return work(job)
+        real(job, title, with_lines, request)
+    monkeypatch.setattr(ui.Job, "start", start)
+    site.run_commands("Import", ["import"], folders=["/è", "/b", "/c", "/d"])
+    site.job.thread.join(20)
+    last = seen[-1]
+    assert {a["folder"]: a["step"] for a in last["albums"]} == {"/è": "unchanged", "/b": "skip", "/c": "failed", "/d": ""}
+    assert last["after"] == "check" and not site.job.failed
+    assert site.job.state()["albums"] == [] and site.job.progress is None
+    half = tmp_path / "steps"
+    half.write_bytes(b'["/a", "gain"]\n["/a", "do')  # Read while a line is being written.
+    assert progress.read(half) == {"/a": "gain"}
+    monkeypatch.setenv(progress.VARIABLE, str(half))
+    assert "album_progress" in config.make_config(Path("/d"), Path("/x.db"))
 
 
 def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):
@@ -1175,7 +1216,7 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
     assert [song["number"] for song in shown["songs"]] == [item.track for item in Library(str(site.library_db)).items()]
     assert json.dumps(shown) and shown["genres"] == [] and shown["edition"] == {}
     ran = []
-    monkeypatch.setattr(site, "run_commands", lambda title, *commands, request=None: ran.append(commands))
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: ran.append(commands))
     folder = str(root / "Muse/Drones")
     site.start_tool({"tool": "remove", "folder": folder})
     assert ran.pop() == (["remove", folder, str(root), "--yes"],)
@@ -1201,7 +1242,7 @@ def test_ui_removes_only_the_chosen_duplicates(tmp_path, monkeypatch):
     def folder(album):
         return str(root / "Muse" / album)
     ran = []
-    monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: ran.append(commands))
     with pytest.raises(ValueError, match="again"):
         site.start_tool({"tool": "dedupe", "folders": [folder("Album")]})  # Nothing was looked for yet.
     assert site.state()["duplicates"] is None

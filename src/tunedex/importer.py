@@ -13,7 +13,7 @@ from pathlib import Path
 from beets.importer.state import ImportState
 from beets.library import Library
 
-from . import discography, strays
+from . import discography, progress, strays
 from .check import run_check
 from .config import BEET, added_since, make_config, organizer_library_db, run_beets, user_setting, write_config
 from .lyrics import lyrics_pass
@@ -87,6 +87,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         )
         print("Matching releases...", flush=True)
         result = run_beets(beet_import_command(config_path, album_dirs, release=release))
+        progress.finish(album_dirs, bool(result))
         if result:
             print(f"Preview import failed (exit code {result}).", file=sys.stderr)
             return result
@@ -193,9 +194,11 @@ def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: P
         return 130
     try:
         if not args.no_lyrics:
+            progress.report("", "lyrics")
             lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
         check_failed = False
         if not args.no_check:
+            progress.report("", "check")
             print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
             check_failed = run_check(data_dir, destination, newly_imported) != 0
         if args.partial:  # Last, so the list is not lost above the lyrics and check output.
@@ -234,6 +237,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         print("\n".join(f"  {album}" for album in more_songs))
     if len(pending) < len(albums):
         print(f"Already imported, passed over: {len(albums) - len(pending)}")
+        progress.finish([album for album in albums if album not in pending])
     release, as_is = getattr(args, "release", None) or "", getattr(args, "as_is", False)  # `import` only.
     folders_read = [strays.read_folder(album) for album in pending]
     # Without --auto the user decides on each match.
@@ -318,6 +322,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             returncode = run_beets(beet_import_command(Path(run_config.name), folders, import_log, release))
         finally:
             Path(run_config.name).unlink(missing_ok=True)
+        progress.finish(folders, bool(returncode))
         if returncode:
             print(f"Beets exited with code {returncode}.", file=sys.stderr)
         return int(returncode != 0)
@@ -334,6 +339,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             print(f"\nLooking up whether {len(singles)} folder(s) hold songs that albums lack...", flush=True)
             songs, own_release, unanswered = sort_singles(
                 singles, strays.library_albums(library_db, destination), config_path)
+            progress.finish(unanswered, failed=True)
             if own_release:
                 failures |= beets_import(own_release)
         for single, album_id in songs:
@@ -346,6 +352,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             album = strays.album_for(stray, strays.library_albums(library_db, destination))
             if album is None:
                 homeless.append(stray.path)
+                progress.report(stray.path, "skip")
                 with import_log.open("a", encoding="utf-8") as log:
                     log.write(f"skip {stray.path}\n")  # `tunedex retry` offers it again.
                 continue

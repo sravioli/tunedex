@@ -12,6 +12,8 @@ import time
 import tomllib
 from pathlib import Path
 
+from . import progress
+
 # beets runs in this interpreter's environment, so it always matches the installed version.
 BEET = [sys.executable, "-m", "beets"]
 
@@ -71,6 +73,8 @@ def make_config(
             # deezer_art: a Deezer source, which fetchart only sees if loaded first.
             "keep_lyrics", "scrub", "replaygain", *(["genius_clean", "lyrics"] if lyrics else []), "exact_art", "deezer_art", "fetchart", "embedart",
         ]
+    if progress.VARIABLE in os.environ:
+        plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
     optional_plugins = ""
