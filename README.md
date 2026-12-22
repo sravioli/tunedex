@@ -78,10 +78,12 @@ was, so torrents keep seeding.
 | `--move` | Move the files instead of copying them. |
 | `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
 | `--only FOLDER` | Import only this album folder of SOURCE (`import` only). Repeat it for more folders. |
+| `--release ID` | Import the folder as this MusicBrainz release, without asking (`import` only). Use `--only` when SOURCE has more albums. |
+| `--as-is` | Keep the tags of the files, without a MusicBrainz match (`import` only). |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
 
-`retry` takes the same options, except `--auto` and `--only`. `tunedex retry --list` only lists the
+`retry` takes the same options, except `--auto`, `--only`, `--release` and `--as-is`. `tunedex retry --list` only lists the
 skipped albums. Albums imported since they were skipped are left out.
 
 tunedex skips album folders that are still downloading (`.!qB`, `.part`,
@@ -113,18 +115,23 @@ replaces it.
 
 ## The page
 
-`tunedex ui` shows the albums of the library, the folders to import, the albums with holes,
-the suspect tracks with their spectrograms, and what is left to rebuild from an old library.
-Set its folders in `config.toml`, or use `--source` and `--old`:
+`tunedex ui` does what the other commands do, in the browser: it shows the albums, the
+folders to import, the albums with holes, the suspect tracks with their spectrograms, the
+albums under 24-bit and what is left to rebuild from an old library. The Tools tab runs the
+other commands, and the Settings tab changes `config.toml` (its comments stay). Two settings
+are for the page only:
 
 ```toml
 source = "~/slsk/verified"   # where the album folders to import arrive
 old = "~/Music/flac"         # the library that the new one replaces
 ```
 
-"Import" works like `tunedex import --auto`: it takes sure matches only. Choose the others in
-the terminal with `tunedex retry`. "It's fine" on a suspect track means that tunedex treats
-it as genuine. The page is reachable from this computer only.
+"Import" works like `tunedex import --auto`: it takes sure matches only. For the others,
+"Choose match" shows the MusicBrainz releases with their covers and tracks. It replaces
+`tunedex retry`, and also lists the albums that imports from other folders skipped. "It's
+fine" on a suspect track means that tunedex treats it as genuine. The lists of missing tracks
+are kept next to the database, with links on the Tools tab. The page is reachable from this
+computer only, and never shows the saved Genius token.
 
 ## Hi-res editions
 
@@ -201,6 +208,7 @@ that tunedex prints at the start of an import.
 | `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |
 | `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
 | `src/tunedex/ui.py`, `ui.html` | The `ui` command: a local server and its page. |
+| `src/tunedex/matches.py` | Finds the releases for the match picker of the page. |
 | `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
 | `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |

@@ -185,6 +185,12 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
             print(f"  {stray.path.name}: {', '.join(track.title for track in stray.tracks)}")
     batches = [([folder.path for folder in group], incomplete)
                for group, incomplete in ((plan.normal, False), (plan.incomplete, True)) if group]
+    release, as_is = getattr(args, "release", None) or "", getattr(args, "as_is", False)  # `import` only.
+    if release and pending:
+        # The user chose: the largest folder is that release, and the other ones join it.
+        folders = sorted((*plan.normal, *plan.incomplete, *plan.strays), key=lambda f: (-len(f.tracks), str(f.path)))
+        plan = strays.Plan(normal=folders[:1], strays=folders[1:])
+        batches = [([folders[0].path], False)]
 
     if args.dry_run:
         print(
@@ -225,12 +231,12 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     def beets_import(folders: list[Path], release: str = "", **options) -> int:
         """One beets run: its threaded pipeline reads, fingerprints and looks up the next
         albums while you answer the prompt for the current one."""
-        options = {"force": args.force, "partial": args.partial} | options
+        options = {"force": args.force, "partial": args.partial, "as_is": as_is} | options
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
         ) as run_config:
             run_config.write(make_config(
-                destination, library_db, lyrics=not args.no_lyrics, move=args.move, auto=args.auto,
+                destination, library_db, lyrics=not args.no_lyrics, move=args.move, auto=args.auto or bool(release),
                 fingerprint=args.fingerprint, genius_token=user_setting("genius_token"), **options,
             ))
         try:
@@ -246,7 +252,7 @@ def run(source: Path, destination: Path, albums: list[Path], args: argparse.Name
     try:
         strays.forget(statefile, more_songs)
         for folders, incomplete in batches:
-            failures |= beets_import(folders, incomplete=incomplete)
+            failures |= beets_import(folders, release, incomplete=incomplete, chosen=bool(release))
         for stray in plan.strays:
             # Read again: the album may have been imported just now.
             album = strays.album_for(stray, strays.library_albums(library_db, destination))

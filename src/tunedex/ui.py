@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -19,17 +20,52 @@ from beets.library import Library
 from mutagen import File as MutagenFile
 from PIL import Image
 
-from . import strays
+from . import dedupe, strays
 from .check import embedded_cover
-from .config import organizer_library_db, verdicts_path
-from .hires import qobuz_search_url
+from .config import (
+    CONFIG_PATH,
+    SETTINGS,
+    make_config,
+    organizer_library_db,
+    save_user_settings,
+    user_setting,
+    verdicts_path,
+)
+from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
-from .scan import album_directories, still_downloading
+from .scan import album_directories, paths_overlap, still_downloading
 from .spectrum import Verdicts
+from .text import VERSIONS
 
 PAGE = Path(__file__).with_name("ui.html")
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
-LOG_LINES = 400
+LOG_LINES = 2000
+
+# What the forms of the page may pass on: per command, its flags and its options with fixed values.
+IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is")
+TOOLS = {
+    "check": (("fast",), {}),
+    "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
+    "dedupe": (("dry-run", "yes", "force", "no-fingerprint"), {"keep": VERSIONS, "prefer": dedupe.PREFERENCES}),
+    "lyrics": (("force",), {}),
+    "diff": ((), {}),
+    "playlist": (("yes",), {}),
+}
+
+
+def flags(body: dict, allowed: tuple[str, ...]) -> list[str]:
+    return [f"--{name}" for name in allowed if body.get(name) is True]
+
+
+def check_paths(library: Path, source: Path | None, old: Path | None) -> tuple[Path, Path | None, Path | None]:
+    """The folders of the page, resolved. The library may not exist yet: the first import creates it."""
+    library, source, old = (path and path.expanduser().resolve() for path in (library, source, old))
+    for name, folder in (("source", source), ("old", old)):
+        if folder and not folder.is_dir():
+            raise ValueError(f"{name}: no such directory: {folder}")
+    if source and paths_overlap(source, library):
+        raise ValueError("The source and the library must be separate, non-overlapping directories.")
+    return library, source, None if old == library else old
 
 
 class Busy(Exception):
@@ -45,6 +81,7 @@ class Job:
         self.lines: list[str] = []
         self.done = self.total = 0
         self.stopping = False
+        self.process: subprocess.Popen | None = None
         self.thread: threading.Thread | None = None
 
     def start(self, title: str, work) -> None:
@@ -52,6 +89,7 @@ class Job:
             if self.running:
                 raise Busy
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
+            self.stopping, self.process = False, None
 
         def run() -> None:
             try:
@@ -64,8 +102,14 @@ class Job:
         self.thread = threading.Thread(target=run)
         self.thread.start()
 
+    def stop(self) -> None:
+        """Interrupt the task as Ctrl+C does: beets finishes the file it is writing."""
+        self.stopping = True
+        if self.process and self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGINT)
+
     def state(self) -> dict:
-        return {"title": self.title, "running": self.running, "failed": self.failed,
+        return {"title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
                 "lines": self.lines[-LOG_LINES:], "done": self.done, "total": self.total}
 
 
@@ -77,11 +121,16 @@ def quality_text(items: list) -> str:
 
 class Site:
     def __init__(self, library: Path, source: Path | None, old: Path | None) -> None:
+        self.verdicts_lock, self.matches_lock = threading.Lock(), threading.Lock()
+        self.job = Job()
+        self.use(library, source, old)
+
+    def use(self, library: Path, source: Path | None, old: Path | None) -> None:
         self.library, self.source, self.old = library, source, old
         self.library_db = organizer_library_db(library)
         self.verdicts_record = verdicts_path(self.library_db)
-        self.verdicts_lock = threading.Lock()
-        self.job = Job()
+        # The lists of missing tracks and the playlists' CSVs, to download from the page.
+        self.outputs = self.library_db.with_suffix(".files")
 
     def open_library(self) -> Library | None:
         return Library(str(self.library_db), directory=str(self.library)) if self.library_db.exists() else None
@@ -93,6 +142,7 @@ class Site:
             "library": str(self.library), "source": str(self.source or ""), "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "waiting": self.waiting(have), "left": self.left(have), "job": self.job.state(),
+            "noHires": recorded_no_hires(), "files": self.files(), "settings": self.settings(),
         }
 
     def albums(self, by_id: dict[int, strays.Album]) -> tuple[list[dict], list[dict], int]:
@@ -118,6 +168,7 @@ class Site:
                 "id": album.id, "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_text(items),
                 "holes": hole_names(known) if known else [], "fakes": fakes,
+                "bits": max((item.bitdepth or 0 for item in items), default=0),
                 "search": qobuz_search_url(album.albumartist, album.album),
             })
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"], a["album"].casefold()))
@@ -125,14 +176,10 @@ class Site:
 
     def waiting(self, have: list[strays.Album]) -> list[dict]:
         """The folders of the source not imported yet, songs in separate folders under their album."""
-        if not self.source or not self.source.is_dir():
-            return []
-        folders = album_directories(self.source)
+        folders = self.source_folders()
         downloading = [folder for folder in folders if still_downloading(folder)]
         _, pending = pending_albums([f for f in folders if f not in downloading], self.library_db)
-        import_log = self.library_db.with_suffix(".import.log")
-        skipped = set(skipped_albums(import_log.read_text(encoding="utf-8", errors="replace"))
-                      if import_log.exists() else [])
+        skipped = set(self.skipped())
         plan = strays.plan([strays.read_folder(folder) for folder in pending], have)
         rows = {folder.path: self.waiting_row(folder, folder.path in skipped)
                 for folder in (*plan.normal, *plan.incomplete)}
@@ -168,24 +215,125 @@ class Site:
                         "search": qobuz_search_url(a.artist, a.name)} for a in old),
                       key=lambda a: (a["artist"].casefold(), a["album"].casefold()))
 
-    def start_import(self, folders: list[str]) -> None:
-        if not self.source:
-            raise ValueError("no source folder")
-        known = {str(folder) for folder in album_directories(self.source)}
-        if not folders or not set(folders) <= known:
-            raise ValueError("not a folder of the source")
-        command = [*TUNEDEX, "import", str(self.source), str(self.library), "--auto"]
-        for folder in folders:
-            command += ["--only", folder]
-
+    def run_commands(self, title: str, *commands: list[str]) -> None:
+        """Run tunedex commands one after the other as the job of the page."""
         def work(job: Job) -> int:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-                                       stderr=subprocess.STDOUT, errors="replace",
-                                       env={**os.environ, "PYTHONUNBUFFERED": "1"})
-            for line in process.stdout:
-                job.lines.append(line.rstrip())
-            return process.wait()
-        self.job.start("Import", work)
+            code = 0
+            for command in commands:
+                if job.stopping:
+                    return 1
+                # A session of its own: stop() can then interrupt beets and ffmpeg with it.
+                job.process = subprocess.Popen([*TUNEDEX, *command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                               stderr=subprocess.STDOUT, text=True, errors="replace",
+                                               start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                for line in job.process.stdout:
+                    job.lines.append(line.rstrip())
+                code = max(code, abs(job.process.wait()))
+            return code
+        self.job.start(title, work)
+
+    def source_folders(self) -> list[Path]:
+        """The album folders of the source, then those that imports from elsewhere skipped."""
+        folders = album_directories(self.source) if self.source and self.source.is_dir() else []
+        return [*folders, *(folder for folder in self.skipped() if folder not in folders)]
+
+    def skipped(self) -> list[Path]:
+        import_log = self.library_db.with_suffix(".import.log")
+        return skipped_albums(import_log.read_text(encoding="utf-8", errors="replace")) if import_log.exists() else []
+
+    def check_folders(self, folders: list[str]) -> list[str]:
+        if not folders or not set(folders) <= {str(folder) for folder in self.source_folders()}:
+            raise ValueError("not a folder of the source")
+        return folders
+
+    def start_import(self, body: dict) -> None:
+        folders = self.check_folders([str(folder) for folder in body["folders"]])
+        options = flags(body, IMPORT_FLAGS) + ["--auto"]
+        if jobs := body.get("lyrics-jobs"):
+            options.append(f"--lyrics-jobs={int(jobs)}")
+        release = str(body.get("release") or "")
+        inside = [folder for folder in folders if self.source and Path(folder).is_relative_to(self.source)]
+        commands = []
+        if inside:
+            commands.append([str(self.source), str(self.library), *options, *(f"--only={folder}" for folder in inside)])
+        # Skipped folders from elsewhere: each one is its own source.
+        commands += [[folder, str(self.library), *options] for folder in folders if folder not in inside]
+        if release:  # For the album itself; the songs that join it follow.
+            commands.sort(key=lambda command: not (command[0] == folders[0] or f"--only={folders[0]}" in command))
+            commands[0].append(f"--release={release}")
+        self.run_commands("Import", *(["import", *command] for command in commands))
+
+    def start_tool(self, body: dict) -> None:
+        """One of the other commands, with the options of its form."""
+        tool = body["tool"]
+        allowed_flags, choices = TOOLS[tool]
+        options = flags(body, allowed_flags)
+        for name, values in choices.items():
+            if value := body.get(name):
+                if value not in values:
+                    raise ValueError(f"{name}: {value}")
+                options.append(f"--{name}={value}")
+        library = str(self.library)
+        if tool == "lyrics" and body.get("lyrics-jobs"):
+            options.append(f"--lyrics-jobs={int(body['lyrics-jobs'])}")
+        if tool == "missing":
+            self.outputs.mkdir(exist_ok=True)
+            options.append(f"--output={self.outputs / ('missing.m3u8' if body.get('m3u') is True else 'missing.csv')}")
+        if tool == "diff":
+            other = Path(str(body.get("other") or "")).expanduser()
+            if not other.is_absolute() or not other.is_dir():
+                raise ValueError(f"no such folder: {other}")
+            return self.run_commands("diff", ["diff", library, str(other)])
+        if tool == "playlist":
+            name = Path(str(body["filename"])).name
+            if not name.lower().endswith(".csv"):
+                raise ValueError("choose the CSV file that Exportify made")
+            self.outputs.mkdir(exist_ok=True)
+            csv_path = self.outputs / name.lstrip(".")
+            csv_path.write_text(str(body["content"]), encoding="utf-8")
+            if title := str(body.get("name") or "").strip():
+                if "/" in title:
+                    raise ValueError("a playlist name cannot contain /")
+                options.append(f"--name={title}")
+            return self.run_commands("playlist", ["playlist", str(csv_path), library, *options])
+        self.run_commands(tool, [tool, library, *options])
+
+    def matches(self, body: dict) -> list[dict]:
+        """The releases that fit the folders, for the match picker."""
+        folders = self.check_folders([str(folder) for folder in body["folders"]])
+        request = {"folders": folders, "config": make_config(self.library, self.library_db, preview=True),
+                   **{key: str(body.get(key) or "").strip() for key in ("artist", "album", "release")}}
+        with self.matches_lock:  # MusicBrainz takes one request per second.
+            result = subprocess.run([sys.executable, "-m", "tunedex.matches"], input=json.dumps(request),
+                                    capture_output=True, text=True, timeout=180)
+        if result.returncode:
+            raise ValueError((result.stderr.strip().splitlines() or ["the search failed"])[-1])
+        found = json.loads(result.stdout.splitlines()[-1])
+        if not found and "Error" in result.stderr:  # A failed request is not "no such release".
+            raise ValueError("MusicBrainz did not answer (it may be busy). Try again in a minute.")
+        return found
+
+    def settings(self) -> dict:
+        values = {name: user_setting(name) for name in SETTINGS}
+        values["genius_token"] = bool(values["genius_token"])  # The page never gets the token itself.
+        return {"path": str(CONFIG_PATH), "values": values}
+
+    def save_settings(self, values: dict) -> None:
+        values = {name: str(value).strip() for name, value in values.items()}
+        for name, choices in (("keep", VERSIONS), ("prefer", dedupe.PREFERENCES)):
+            if values.get(name) and values[name] not in choices:
+                raise ValueError(f"{name} must be one of {', '.join(choices)}")
+        now = {name: values.get(name, user_setting(name)) for name in ("library", "source", "old")}
+        if not now["library"]:
+            raise ValueError("the library folder is needed")
+        if self.job.running:
+            raise Busy
+        folders = check_paths(**{name: Path(value) if value else None for name, value in now.items()})
+        save_user_settings(values)
+        self.use(*folders)
+
+    def files(self) -> list[str]:
+        return sorted(path.name for path in self.outputs.iterdir() if path.is_file()) if self.outputs.is_dir() else []
 
     def start_analysis(self) -> None:
         def work(job: Job) -> int:
@@ -289,6 +437,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.answer(200, PAGE.read_bytes(), "text/html; charset=utf-8")
                 if url.path == "/api/state":
                     return self.json(site.state())
+                if url.path == "/file" and query.get("name") in site.files():
+                    return self.answer(200, (site.outputs / query["name"]).read_bytes(), "application/octet-stream")
                 if url.path == "/api/job":
                     return self.json(site.job.state())
                 image = None
@@ -309,9 +459,22 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 if self.path == "/api/import":
-                    site.start_import([str(folder) for folder in body["folders"]])
+                    site.start_import(body)
                 elif self.path == "/api/analyze":
                     site.start_analysis()
+                elif self.path == "/api/run":
+                    site.start_tool(body)
+                elif self.path == "/api/stop":
+                    site.job.stop()
+                elif self.path == "/api/matches":
+                    return self.json(site.matches(body))
+                elif self.path == "/api/settings":
+                    site.save_settings(dict(body))
+                elif self.path == "/api/no-hires":
+                    if body["recorded"] is True:
+                        record_no_hires([str(body["name"])], set(recorded_no_hires()))
+                    else:
+                        forget_no_hires(str(body["name"]))
                 elif self.path == "/api/ok":
                     site.set_ok(str(body["path"]), body["ok"] is True)
                 else:
@@ -320,7 +483,11 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             except Busy:
                 self.json({"error": "Another task is running. Wait until it has finished."}, 409)
             except (ValueError, KeyError, TypeError) as exc:
-                self.json({"error": f"bad request: {exc}"}, 400)
+                self.json({"error": str(exc)}, 400)
+            except BrokenPipeError:
+                pass
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
         def log_message(self, *args) -> None:
             pass
@@ -338,15 +505,14 @@ def run(library: Path, source: Path | None, old: Path | None, port: int, open_br
     port = server.server_address[1]
     server.RequestHandlerClass = handler(site, port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Library: {library}\nSource:  {source or '(none: set `source` or use --source)'}\n"
+    print(f"Library: {library}\nSource:  {source or '(none: set it on the Settings tab)'}\n"
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
     if open_browser:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        # Ctrl+C also reaches a running import, which then stops on its own.
-        site.job.stopping = True
+        site.job.stop()
         if site.job.running:
             print("\nWaiting for the running task to stop...", flush=True)
             site.job.thread.join()

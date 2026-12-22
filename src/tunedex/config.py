@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -43,6 +44,7 @@ def make_config(
     destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
     partial: bool = False, incomplete: bool = False, genius_token: str = "",
+    chosen: bool = False, as_is: bool = False,
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -141,6 +143,10 @@ replaygain:
     # incomplete: an album with a few holes that other folders fill. They still count a little,
     # so an edition with even more missing tracks does not win.
     partial_yaml = "  max_rec:\n    missing_tracks: strong\n" if partial or incomplete else ""
+    # chosen: the user picked the release, so whatever differs is accepted.
+    if chosen:
+        partial_yaml = "  max_rec:\n    missing_tracks: strong\n    unmatched_tracks: strong\n"
+    strong_threshold = "1.0" if chosen else "0.10" if auto else "0.04"
     if partial:
         partial_yaml += "  distance_weights:\n    missing_tracks: 0.0\n"
     move_files = "yes" if move and not preview else "no"
@@ -159,7 +165,7 @@ quality_upgrade:
   verdicts: {verdicts_yaml}
 
 import:
-  autotag: yes
+  autotag: {"no" if as_is else "yes"}
   copy: no
   move: {move_files}
   reflink: {reflink}
@@ -193,7 +199,7 @@ musicbrainz:
 # Digital rips: rank digital/CD releases above vinyl or cassette editions.
 match:
   # --auto applies matches of 90%+ (default 96%): junk tags in downloads cost ~5-8%.
-  strong_rec_thresh: {"0.10" if auto else "0.04"}
+  strong_rec_thresh: {strong_threshold}
   preferred:
     media: ["Digital Media|File", CD]
 {partial_yaml}
@@ -270,6 +276,44 @@ def user_setting(name: str) -> str:
     if value is not None and not isinstance(value, str):
         raise ValueError(f"`{name}` in {CONFIG_PATH} must be a string")
     return value or ""
+
+
+SETTINGS = ("library", "source", "old", "genius_token", "keep", "prefer")
+
+
+def save_user_settings(values: dict[str, str]) -> None:
+    """Set settings in CONFIG_PATH ("" removes one). The other lines, comments included, stay."""
+    text = CONFIG_PATH.read_text(encoding="utf-8") if CONFIG_PATH.exists() else ""
+    before = tomllib.loads(text)
+    lines = text.splitlines()
+    for name, value in values.items():
+        if name not in SETTINGS:
+            raise ValueError(f"unknown setting {name!r}")
+        # Only the top of the file: below a [table] header the same name is another setting.
+        end = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
+        line_of = next((i for i, line in enumerate(lines[:end]) if re.match(rf"\s*{name}\s*=", line)), None)
+        new = [f"{name} = {json.dumps(value, ensure_ascii=False)}"] if value else []
+        if line_of is not None:
+            lines[line_of:line_of + 1] = new
+        else:
+            lines[end:end] = new
+    text = "\n".join(lines) + "\n"
+    # A file written by hand in an unusual way (a multi-line string): refuse rather than break it.
+    expected = {name: value for name, value in (before | values).items() if value or name not in values}
+    try:
+        written = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        written = None
+    if written != expected:
+        raise ValueError(f"cannot change {CONFIG_PATH} safely: edit it by hand")
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    target = CONFIG_PATH.resolve()  # It may be a link into a dotfiles folder.
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.touch(mode=0o600)  # It may hold the Genius token.
+    if target.exists() and "genius_token" not in expected:
+        temporary.chmod(target.stat().st_mode & 0o777)
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(target)
 
 
 def configured_library() -> Path | None:
