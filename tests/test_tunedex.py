@@ -82,6 +82,7 @@ def test_track_report_across_formats():
 
 
 def test_config_flags():
+    import yaml
     preview = config.make_config(Path("/d"), Path("/x.db"), preview=True)
     assert "copy: no" in preview and "move: no" in preview and "write: no" in preview
     normal = config.make_config(Path("/d"), Path("/x.db"))
@@ -95,6 +96,9 @@ def test_config_flags():
     partial = config.make_config(Path("/d"), Path("/x.db"), partial=True)
     assert "missing_tracks: strong" in partial and "missing_tracks: 0.0" in partial and "extra_tags: [year]\n" in partial
     assert "max_rec" not in normal and "extra_tags: [year, tracks]" in normal
+    # --fingerprint must not lower the score of a match.
+    weights = yaml.safe_load(config.make_config(Path("/d"), Path("/x.db"), fingerprint=True, partial=True))["match"]["distance_weights"]
+    assert weights == {"data_source": 0.0, "missing_tracks": 0.0}
     assert "sources: [lrclib, lrcmux]\n" in normal and "genius_api_key" not in normal
     genius = config.make_config(Path("/d"), Path("/x.db"), genius_token='a"b')
     assert "sources: [lrclib, lrcmux, genius]" in genius and 'genius_api_key: "a\\"b"' in genius

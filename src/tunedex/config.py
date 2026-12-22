@@ -146,13 +146,16 @@ replaygain:
     # search leaves out the track count, which would rank singles first.
     # incomplete: an album with a few holes that other folders fill. They still count a little,
     # so an edition with even more missing tracks does not win.
-    partial_yaml = "  max_rec:\n    missing_tracks: strong\n" if partial or incomplete else ""
+    match_yaml = "  max_rec:\n    missing_tracks: strong\n" if partial or incomplete else ""
     # chosen: the user picked the release, so whatever differs is accepted.
     if chosen:
-        partial_yaml = "  max_rec:\n    missing_tracks: strong\n    unmatched_tracks: strong\n"
+        match_yaml = "  max_rec:\n    missing_tracks: strong\n    unmatched_tracks: strong\n"
     strong_threshold = "1.0" if chosen else "0.10" if auto else "0.04"
+    # Every candidate comes from MusicBrainz, but beets counts chroma as a second source and
+    # then takes ~5% off each match for its "data source".
+    match_yaml += "  distance_weights:\n    data_source: 0.0\n"
     if partial:
-        partial_yaml += "  distance_weights:\n    missing_tracks: 0.0\n"
+        match_yaml += "    missing_tracks: 0.0\n"
     move_files = "yes" if move and not preview else "no"
     reflink = "auto" if not preview and not move else "no"
     return f'''directory: {destination_yaml}
@@ -207,7 +210,7 @@ match:
   strong_rec_thresh: {strong_threshold}
   preferred:
     media: ["Digital Media|File", CD]
-{partial_yaml}
+{match_yaml}
 # Number tracks independently on each disc (01-01, 02-01, ...).
 per_disc_numbering: yes
 
