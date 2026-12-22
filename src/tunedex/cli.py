@@ -7,7 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import auto, dedupe, diff, hires, importer, missing, playlist, ui
+from . import albums as album_commands
+from . import auto, backup, dedupe, diff, hires, importer, missing, playlist, ui
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -20,6 +21,7 @@ from .config import (
 )
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
+from .notify import import_and_notify
 from .scan import albums_of, audio_files, check_paths
 from .text import VERSIONS
 
@@ -109,6 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--as-is", action="store_true", help="Import with the tags of the files, without a MusicBrainz match",
     )
 
+    command.add_argument("--notify", action="store_true", help="Show the result as a desktop notification")
+
     command = commands.add_parser(
         "retry", parents=[import_options], help="Choose matches for the albums that imports skipped",
         description="Import again, with prompts, the albums that earlier imports into LIBRARY skipped.",
@@ -171,6 +175,48 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--prefer", choices=dedupe.PREFERENCES,
                          help="deluxe (default): remove the smaller album, so no track is lost; "
                               "standard: remove the deluxe edition, with its bonus tracks")
+
+    command = commands.add_parser(
+        "remove", help="Remove an album; its files are kept in the .replaced folder",
+        description="Remove the album in FOLDER from the library. Its files go to the .replaced folder, and "
+                    "`tunedex replaced --restore` puts them back. Later imports pass over its source folder.",
+    )
+    command.add_argument("album", type=Path, metavar="FOLDER", help="The album's folder in the library")
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("-y", "--yes", action="store_true", help="Remove without asking")
+
+    command = commands.add_parser(
+        "rematch", parents=[lyrics_jobs], help="Tag an album of the library again, as another release",
+        description="For an album that was matched to the wrong release: tag, name and move its files "
+                    "again, as the MusicBrainz release ID. Tracks that are not on it stay in the old album.",
+    )
+    command.add_argument("album", type=Path, metavar="FOLDER", help="The album's folder in the library")
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    command.add_argument("--release", required=True, metavar="ID", help="MusicBrainz release ID or link")
+
+    command = commands.add_parser(
+        "replaced", help="List, restore or delete the files that better copies replaced",
+        description="Without an option, list the files that upgrades, --force and removals took out of the library.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    replaced_action = command.add_mutually_exclusive_group()
+    replaced_action.add_argument("--restore", type=Path, action="append", default=[], metavar="PATH",
+                                 help="Put this file or folder of the list back; the copy that is there now "
+                                      "takes its place in the .replaced folder (repeatable)")
+    replaced_action.add_argument("--delete", type=Path, action="append", default=[], metavar="PATH",
+                                 help="Delete this file or folder of the list for good (repeatable)")
+    command.add_argument("-y", "--yes", action="store_true", help="Delete without asking")
+
+    command = commands.add_parser(
+        "backup", help="Save what tunedex knows about the library in a zip file",
+        description="Save the library's database, the import history and your marks. Not the music, and not "
+                    "the settings file, which may hold a Genius token.",
+    )
+    command.add_argument("library", type=Path, nargs="?", help=library_help)
+    backup_action = command.add_mutually_exclusive_group()
+    backup_action.add_argument("-o", "--output", type=Path, metavar="FILE", help="Where to write it (default: tunedex's data folder)")
+    backup_action.add_argument("--restore", type=Path, metavar="FILE",
+                               help="Put the data of a backup back, after saving the present one. Only use backups you made")
 
     command = commands.add_parser(
         "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
@@ -333,6 +379,25 @@ def run() -> int:
                                             fingerprint=not args.no_fingerprint,
                                             keep=args.keep or user_setting("keep") or None)
 
+    if args.command in ("remove", "rematch", "replaced"):
+        library, library_db = imported_library(args.library)
+        try:
+            if args.command == "remove":
+                return album_commands.remove(library, library_db, data_dir, args.album, args.yes)
+            if args.command == "rematch":
+                return album_commands.rematch(library, library_db, data_dir, args.album, args.release, args.lyrics_jobs)
+            return album_commands.manage_replaced(library, library_db, data_dir, args.restore, args.delete, args.yes)
+        except ValueError as exc:
+            parser.error(str(exc))
+
+    if args.command == "backup":
+        library = library_arg(args.library)
+        try:
+            return backup.run(library, organizer_library_db(library), args.output and args.output.expanduser(),
+                              args.restore and args.restore.expanduser())
+        except ValueError as exc:
+            parser.error(str(exc))
+
     if args.command == "dedupe":
         library, library_db = imported_library(args.library)
         return dedupe.run(library, library_db, data_dir, dry_run=args.dry_run, force=args.force, yes=args.yes,
@@ -396,4 +461,6 @@ def run() -> int:
         if args.release and len(albums) > 1 and not args.only:
             parser.error("--release needs one album: choose its folder with --only.")
 
+    if getattr(args, "notify", False):
+        return import_and_notify(sources, destination, albums, args, data_dir)
     return importer.run(sources, destination, albums, args, data_dir)

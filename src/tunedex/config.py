@@ -45,6 +45,7 @@ def make_config(
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
     partial: bool = False, incomplete: bool = False, genius_token: str = "",
     chosen: bool = False, as_is: bool = False, target: int = 0,
+    rematch: bool = False,
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -58,7 +59,8 @@ def make_config(
     # Without --force, a duplicate album replaces only the tracks it has in better
     # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
     # Either way, the replaced files go to replaced_dir, never deleted.
-    if not preview:
+    # rematch: the files are in the library already, so none is replaced.
+    if not preview and not rematch:
         plugin_names.append("quality_upgrade")
     if not preview:
         plugin_names += [
@@ -108,13 +110,15 @@ embedart:
 # ReplayGain 2.0 track and album gain, computed locally with ffmpeg, all tracks in
 # parallel. Sample peak: true peak resamples 4x and is ~2.5x slower at 96 kHz.
 replaygain:
-  auto: yes
+  auto: {gain}
   backend: ffmpeg
   parallel_on_import: yes
   peak: sample
   overwrite: {yaml_force}
 '''.format(
         yaml_force=yaml_force,
+        # A rematch moves the files while the gain is measured in parallel: albums.rematch does it afterwards.
+        gain="no" if rematch else "yes",
         # Genius, last: plain lyrics, often the only ones for small artists. beets' shared
         # Genius key is rate-limited, so it is used only with the user's own token.
         genius_source=", genius" if genius_token else "",
@@ -131,7 +135,7 @@ replaygain:
     # Idempotent default: skip albums already imported (quality_upgrade switches
     # this to a per-track upgrade once it is loaded); --force replaces them
     # (quality_upgrade keep_all then keeps the old files).
-    duplicate_action = "remove" if force else "skip"
+    duplicate_action = "keep" if rematch else "remove" if force else "skip"
     incremental = "no" if force else "yes"
     # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
     # Copies are reflinks (copy-on-write clones) where the filesystem allows it

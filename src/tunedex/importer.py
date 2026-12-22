@@ -145,8 +145,13 @@ def level_album_gain(config_path: Path, library_db: Path, destination: Path, sin
     it was measured on the new tracks alone."""
     library = Library(str(library_db), directory=str(destination))
     album_ids = {item.album_id for item in library.items(added_since(since)) if item.album_id}
+    level_albums(config_path, library, album_ids)
+
+
+def level_albums(config_path: Path, library: Library, album_ids: set[int]) -> None:
+    """Compute the album gain again for those of the albums whose tracks do not agree on it or lack it."""
     uneven = [album_id for album_id in sorted(album_ids)
-              if len({item.rg_album_gain for item in library.get_album(album_id).items()}) > 1]
+              if len(gains := {item.rg_album_gain for item in library.get_album(album_id).items()}) > 1 or None in gains]
     for album_id in uneven:
         run_beets([*BEET, "-c", str(config_path), "replaygain", "-a", "-f", "-w", f"id:{album_id}"])
 

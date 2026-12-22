@@ -1,0 +1,87 @@
+"""`tunedex backup`: what tunedex knows about a library, in one zip file. Not the music."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+import tempfile
+import time
+import zipfile
+from contextlib import closing
+from pathlib import Path
+
+from .config import NO_HIRES_PATH, organizer_data_dir
+from .importer import wait_for_lock
+
+DATABASE = "library.db"
+MANIFEST = "tunedex.json"
+# Beside the database. Not the .yaml: tunedex writes it again, and it may hold the Genius token.
+RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".audio.json", ".import.log")
+
+
+def output_dir(library_db: Path) -> Path:
+    """Where the page finds what the commands made for it."""
+    return library_db.with_suffix(".files")
+
+
+def _paths(library_db: Path) -> dict[str, Path]:
+    return {f"library{suffix}": library_db.with_suffix(suffix) for suffix in RECORDS} | {"no-hires.txt": NO_HIRES_PATH}
+
+
+def create(library: Path, library_db: Path, output: Path) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(output.name + ".tmp")
+    with tempfile.TemporaryDirectory(prefix="tunedex-backup-") as temp_name:
+        copy = Path(temp_name) / DATABASE
+        with closing(sqlite3.connect(library_db)) as source, closing(sqlite3.connect(copy)) as target:
+            source.backup(target)
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(MANIFEST, json.dumps({"library": str(library)}))
+            archive.write(copy, DATABASE)
+            for name, path in _paths(library_db).items():
+                if path.exists():
+                    archive.write(path, name)
+    temporary.replace(output)
+
+
+def restore(library: Path, library_db: Path, backup: Path) -> None:
+    """Put the data of `backup` in place of the present one."""
+    try:
+        with zipfile.ZipFile(backup) as archive, tempfile.TemporaryDirectory(prefix="tunedex-backup-") as temp_name:
+            names = set(archive.namelist())
+            if not {MANIFEST, DATABASE} <= names or archive.testzip():
+                raise ValueError(f"not a tunedex backup, or damaged: {backup}")
+            if (of := json.loads(archive.read(MANIFEST))["library"]) != str(library):
+                raise ValueError(f"that is the backup of another library: {of}")
+            with closing(sqlite3.connect(archive.extract(DATABASE, temp_name))) as source, \
+                    closing(sqlite3.connect(library_db)) as target:
+                source.backup(target)
+            for name, path in _paths(library_db).items():
+                if name in names:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(archive.read(name))
+                else:
+                    path.unlink(missing_ok=True)
+    except zipfile.BadZipFile as exc:
+        raise ValueError(f"not a tunedex backup: {backup}") from exc
+
+
+def run(library: Path, library_db: Path, output: Path | None, restored: Path | None) -> int:
+    lock = wait_for_lock(organizer_data_dir())  # noqa: F841 (held until this process exits)
+    stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    if restored:
+        safety = output_dir(library_db) / f"before-restore-{stamp}.zip"
+        if library_db.exists():
+            create(library, library_db, safety)
+        restore(library, library_db, restored)
+        print(f"Restored {restored}." + (f"\nWhat it replaced: {safety}" if safety.exists() else ""))
+        print("Run `tunedex check` if the library changed since that backup.")
+        return 0
+    if not library_db.exists():
+        print(f"Nothing to back up: {library} has no tunedex database.", file=sys.stderr)
+        return 1
+    output = output or output_dir(library_db) / f"tunedex-backup-{stamp}.zip"
+    create(library, library_db, output)
+    print(f"Backup: {output}\nKeep a copy on another disk. Your music and the settings file are not in it.")
+    return 0

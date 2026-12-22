@@ -883,3 +883,119 @@ def test_singles_wait_only_when_musicbrainz_gives_no_answer(monkeypatch):
     assert sort({7: [strays.Track(1, 2, 0, "Rapture", 205)]}) == ([(song, 7)], [other.path], [])
     assert sort({7: []}) == ([], [song.path, other.path], [])
     assert sort({}) == ([], [], [song.path, other.path])
+
+
+def flac(path: Path, rate: int, **tags) -> Path:
+    import subprocess
+
+    from mediafile import MediaFile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=r={rate}:d=0.2", str(path)], check=True)
+    media = MediaFile(path)
+    media.update({"albumartist": "Muse", "artist": "Muse", "album": "Drones", "disc": 1} | tags)
+    media.save()
+    return path
+
+
+def test_replaced_files_can_be_restored(tmp_path, monkeypatch):
+    from beets.library import Item, Library
+
+    from tunedex import replaced
+    from tunedex.spectrum import Verdicts
+    root, db = tmp_path / "lib", tmp_path / "beets-x.db"
+    folder = replaced.replaced_dir(db)
+    library = Library(str(db), directory=str(root))
+    path = root / "Muse/Drones/01-01 - Psycho.flac"
+    verdicts = Verdicts(config.verdicts_path(db))
+    verdicts.put(path, {"stamp": "old", "notes": ["fake"], "ok": True})
+    verdicts.save()
+    old = replaced.keep(flac(path, 44100, title="Psycho", track=1), root, folder, vinyl=True)
+    other = replaced.keep(flac(root / "Muse/Drones/01-02 - Mercy.flac", 44100, title="Mercy", track=2), root, folder)
+    assert not Verdicts(config.verdicts_path(db)).entries  # Another file takes the path.
+    album = library.add_album([Item.from_path(os.fsencode(flac(path, 96000, title="Psycho", track=1)))])
+
+    # A swap: the present copy goes to the replaced files, and what the file does not say comes back.
+    assert replaced.restore(library, root, folder, [old]) == {album.id}
+    item = library.items().get()
+    assert (item.filepath, item.samplerate, item.get("vinyl")) == (path, 44100, "yes")
+    assert Verdicts(config.verdicts_path(db)).entries[str(path)]["ok"]
+    (aside,) = [file for file in replaced.files(folder) if file != other]
+
+    # A failure leaves the files, the database and the records as they were.
+    record = replaced.read_record(folder)
+    with monkeypatch.context() as patch, pytest.raises(RuntimeError):
+        patch.setattr(Library, "add", lambda *a: (_ for _ in ()).throw(RuntimeError()))
+        replaced.restore(library, root, folder, [aside, other])
+    assert aside.exists() and other.exists() and replaced.read_record(folder) == record
+    assert Verdicts(config.verdicts_path(db)).entries[str(path)]["ok"]
+    (item,) = Library(str(db), directory=str(root)).items()
+    assert (item.samplerate, item.get("vinyl")) == (44100, "yes")
+
+    # A track that is gone from the library joins its album again.
+    assert replaced.restore(library, root, folder, [aside, other]) == {album.id}
+    assert sorted((i.title, i.samplerate, i.get("vinyl")) for i in library.items()) == [
+        ("Mercy", 44100, None), ("Psycho", 96000, None)]
+    # Several files of one folder, which is empty after the first.
+    album.load()
+    gone = [replaced.keep(item.filepath, root, folder) for item in album.items()]
+    album.remove()
+    replaced.restore(library, root, folder, gone)
+    assert len(library.albums().get().items()) == 2
+    replaced.delete(folder, list(replaced.files(folder)))
+    assert not list(folder.iterdir()) and not replaced.read_record(folder)
+
+
+def test_backup_round_trip(tmp_path, monkeypatch):
+    from beets.library import Library
+
+    from tunedex import backup
+    monkeypatch.setattr(backup, "NO_HIRES_PATH", tmp_path / "no-hires.txt")
+    root, db, history = tmp_path / "lib", tmp_path / "x.db", tmp_path / "x.folders.json"
+    Library(str(db), directory=str(root)).add_album([library_item(root, "a", album="Drones")])
+    history.write_text("{}")
+    db.with_suffix(".yaml").write_text("genius_api_key: secret")
+    backup.create(root, db, tmp_path / "b.zip")
+    Library(str(db), directory=str(root)).albums().get().remove()
+    history.write_text("changed")
+    backup.restore(root, db, tmp_path / "b.zip")
+    assert Library(str(db), directory=str(root)).albums().get().album == "Drones" and history.read_text() == "{}"
+    import zipfile
+    assert not any(name.endswith(".yaml") for name in zipfile.ZipFile(tmp_path / "b.zip").namelist())
+    with pytest.raises(ValueError, match="another library"):
+        backup.restore(tmp_path / "other", db, tmp_path / "b.zip")
+    with pytest.raises(ValueError, match="not a tunedex backup"):
+        backup.restore(root, db, history)
+
+
+def test_notification_text():
+    from tunedex.notify import message
+    assert message(0, 0, False) == ""
+    assert message(1, 0, False) == "Added music to 1 album"
+    assert "2 folders not imported" in message(0, 2, False) and "problems" in message(0, 0, True)
+
+
+def test_search_words():
+    from tunedex.playlist import search_words
+    assert search_words("Deftones", "Hearts/Wires") == "Deftones Hearts Wires"
+    assert search_words("Björk", "Song (feat. X) (2011 Remaster)") == "Björk Song"
+
+
+def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
+    from beets.library import Library
+
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    root = tmp_path / "lib"
+    site = ui.Site(root, [], None)
+    Library(str(site.library_db), directory=str(root)).add_album([library_item(root, "Muse/Drones/a", album="Drones")])
+    ran = []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands: ran.append(commands))
+    folder = str(root / "Muse/Drones")
+    site.start_tool({"tool": "remove", "folder": folder})
+    assert ran.pop() == (["remove", folder, str(root), "--yes"],)
+    for bad in ({"tool": "remove", "folder": str(root)}, {"tool": "rematch", "folder": "/etc", "release": "x"},
+                {"tool": "replaced", "action": "delete", "paths": ["../x"]}, {"tool": "replaced", "action": "delete", "paths": []},
+                {"tool": "backup", "restore": "../x.zip"}):
+        with pytest.raises(ValueError):
+            site.start_tool(bad)
