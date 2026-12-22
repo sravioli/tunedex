@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from beets.importer.state import ImportState
-from beets.library import Library
+from beets.library import Item, Library
 
 from . import discography, progress, strays
 from .check import run_check
@@ -155,6 +155,16 @@ def level_albums(config_path: Path, library: Library, album_ids: set[int]) -> No
               if len(gains := {item.rg_album_gain for item in library.get_album(album_id).items()}) > 1 or None in gains]
     for album_id in uneven:
         run_beets([*BEET, "-c", str(config_path), "replaygain", "-a", "-f", "-w", f"id:{album_id}"])
+
+
+def write_late_gain(config_path: Path, library: Library, since: float) -> None:
+    """beets measures the loudness while it goes on importing: a value that came after the file
+    was written is only in the database. Write it to the file too."""
+    late = [f"id:{item.id}" for item in library.items(added_since(since))
+            if item.rg_track_gain is not None and item.filepath.is_file()
+            and Item.from_path(item.path).rg_track_gain is None]
+    if late:
+        run_beets([*BEET, "-c", str(config_path), "write", *" , ".join(late).split()])
 
 
 def sort_singles(singles: list[strays.Album], library: list[strays.Album],
@@ -362,6 +372,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id,
                                      chosen=stray.path in known)
         level_album_gain(config_path, library_db, destination, import_started)
+        write_late_gain(config_path, Library(str(library_db), directory=str(destination)), import_started)
     except KeyboardInterrupt:
         interrupted, failures = True, 1
     finally:

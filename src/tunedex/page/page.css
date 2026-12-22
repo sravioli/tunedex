@@ -97,6 +97,8 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 .empty>header>p{text-wrap:pretty;line-height:20px}.empty>.actions{flex-direction:row;justify-content:center;width:auto}.empty figure{margin:0 0 10px}.empty figure svg.icon{width:20px;height:20px}
 
 dialog{color:var(--foreground);background:var(--background);border:1px solid var(--border)}
+#problems section{display:grid;gap:4px}#problems h3{font-weight:500}#problems ul{display:grid;gap:6px;margin-top:6px}#problems li{overflow-wrap:anywhere}#problems b{font-weight:400}
+#activity div:last-child{flex-wrap:wrap}
 dialog::backdrop{background:rgb(0 0 0/.65)}
 .box{margin:auto;width:820px;max-width:calc(100vw - 24px);padding:24px;border-radius:10px}
 .box[open]{display:grid;gap:16px}.box header{display:grid;gap:4px}

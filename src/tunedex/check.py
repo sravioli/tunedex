@@ -15,6 +15,7 @@ from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
 
+from . import progress
 from .config import BEET, organizer_library_db, verdicts_path, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
@@ -190,6 +191,10 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     # Missing lyrics, small covers, suspect audio and as-is albums are allowed, so they never fail the check.
     print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
           f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")
+    # Without the details that some entries carry after the name.
+    names = [str(path.relative_to(library)) for path in tracks]
+    progress.problems({problem: [name for name in names if any(entry == name or entry.startswith(f"{name}: ") for entry in entries)]
+                       for problem, entries in failures.items()})
     return 1 if any(failures.values()) else 0
 
 
@@ -313,6 +318,7 @@ def database_mismatches(config_path: Path, library: Path) -> int:
                          ("in the beets database but the file is gone", missing)):
         if paths:
             print(f"\nFAILED: {title} ({len(paths)}):")
+            progress.problems({title: [os.path.relpath(path, library) for path in paths]})
             for path in paths:
                 print(f"  {path}")
     print(f"\nDatabase: {len(known)} track(s); not in database {len(not_in_db)}; "

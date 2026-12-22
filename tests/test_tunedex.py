@@ -940,6 +940,7 @@ from pathlib import Path
 from tunedex import progress
 progress.report("/è", "lookup"); progress.report("/b", "skip"); progress.report("/c", "gain")
 progress.finish([Path("/è"), Path("/b")]); progress.finish([Path("/c")], failed=True); progress.report("", "check")
+progress.problems({"no cover": ["A/B/01 - è.flac"], "no track gain": []})
 print("finished", flush=True)
 """
     monkeypatch.setattr(ui, "TUNEDEX", [sys.executable, "-c", script])
@@ -963,11 +964,35 @@ print("finished", flush=True)
     assert {a["folder"]: a["step"] for a in last["albums"]} == {"/è": "unchanged", "/b": "skip", "/c": "failed", "/d": ""}
     assert last["after"] == "check" and not site.job.failed
     assert site.job.state()["albums"] == [] and site.job.progress is None
+    assert site.job.state()["problems"] == {"no cover": ["A/B/01 - è.flac"]}
     half = tmp_path / "steps"
     half.write_bytes(b'["/a", "gain"]\n["/a", "do')  # Read while a line is being written.
-    assert progress.read(half) == {"/a": "gain"}
+    assert progress.read(half) == ({"/a": "gain"}, {})
     monkeypatch.setenv(progress.VARIABLE, str(half))
     assert "album_progress" in config.make_config(Path("/d"), Path("/x.db"))
+
+
+def test_loudness_measured_too_late_reaches_the_file(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    from beets.library import Item, Library
+
+    from tunedex import importer
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    db = config.organizer_library_db(tmp_path)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    song = tmp_path / "1.flac"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1", str(song)], check=True)
+    library = Library(str(db), directory=str(tmp_path))
+    item = Item.from_path(os.fsencode(song))
+    library.add(item)
+    item.rg_track_gain = -3.0
+    item.store()
+    importer.write_late_gain(config.write_config(tmp_path, db), library, 0)
+    assert Item.from_path(os.fsencode(song)).rg_track_gain == -3.0
 
 
 def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):

@@ -113,6 +113,25 @@ const importRows = () => importing().map(({folder, step}) => {
   return item(`/cover?folder=${encodeURIComponent(folder)}`, title, e(ENDS[step] || STEPS[step]),
     step in ENDS && !['done', 'found'].includes(step) ? '' : `<div class="progress" role="progressbar" aria-label="${e(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${e(ENDS[step] || STEPS[step])}"><span style="width:${percent}%"></span></div>`, ['skip', 'failed'].includes(step) ? 'warn' : 'muted');
 });
+// What the check found, by the names of check.py. The two about loudness go together.
+const PROBLEMS = {
+  'no track gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'], 'no album gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'],
+  'no cover': ['No cover', 'They play, but your player shows no picture.'], 'decode errors': ['Damaged sound', 'The file is damaged. Get another copy.'], unreadable: ['Not readable', 'The file is damaged, or not a music file. Get another copy.'],
+  'missing tags': ['Missing details', 'The file lacks its title, artist, album or number.'], 'PMEDIA tags left': ['Leftover tags', 'The file still has advertising from where it was downloaded.'],
+  'not in the beets database': ['Not known to tunedex', 'The file is in the library folder, but was not imported.'], 'in the beets database but the file is gone': ['File is gone', 'tunedex knows the song, but the file is not there.']};
+const problemGroups = () => {
+  const groups = {};
+  for (const [key, files] of Object.entries(job.problems || {})) { const [title, about] = PROBLEMS[key] || [upper(key), '']; (groups[title] ||= {about, files: new Set()}); files.forEach(f => groups[title].files.add(f)); }
+  return Object.entries(groups);
+};
+const troubled = () => new Set(problemGroups().flatMap(([, g]) => [...g.files])).size;
+function openProblems() {
+  const line = file => { const parts = file.split('/'), name = parts.pop(); return `<li><b>${e(name.replace(/\.\w+$/, '').replace(/^[\d-]+ - /, ''))}</b> <span class="muted">${e(parts.join(' · '))}</span></li>`; };
+  $('problems').innerHTML = `<header><h2 id="problems-title">${plural(troubled(), 'song')} with a problem</h2><p class="muted">Found when tunedex checked the songs. They are in your library.</p></header>
+    ${problemGroups().map(([title, g]) => `<section><h3>${e(title)} <small class="muted">${g.files.size}</small></h3><p class="muted">${e(g.about)}</p><ul>${[...g.files].map(line).join('')}</ul></section>`).join('')}
+    <footer>${button('Close', 'outline', 'data-close')}</footer>`;
+  $('problems').showModal();
+}
 const AFTER = {lyrics: 'Getting better lyrics for the new songs', check: 'Checking the new songs'};
 const searchFor = url => url ? link('Search on Qobuz', url) : '';
 
@@ -445,8 +464,8 @@ function drawJob(now) {
   const who = job.request?.title || (doing.title === job.title && doing.who), albums = importing(),
     count = job.after ? AFTER[job.after] : albums.length ? `${albums.filter(a => a.step in ENDS).length} of ${plural(albums.length, 'album')}` : job.total ? `${job.done} of ${plural(job.total, 'song')}` : '';
   const html = !job.title || closed ? '' : `<div role="status"><p class="what">${e(what)}</p> ${who ? `<p class="who">${e(who)}</p>` : ''}
-    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : job.failed ? 'Finished with problems' : 'Finished'}</p></div>
-    <div>${job.running ? button(queue ? 'Stop all' : 'Stop', 'outline', 'data-stop', job.stopping) : ''}${button('Show log', !job.running && job.failed ? 'outline' : 'ghost', 'data-log')}${job.running ? '' : button('Close', 'ghost', 'data-done')}</div>`;
+    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : troubled() ? `${plural(troubled(), 'song')} with a problem` : job.failed ? 'Finished with problems, see the log' : 'Finished'}</p></div>
+    <div>${job.running ? button(queue ? 'Stop all' : 'Stop', 'outline', 'data-stop', job.stopping) : ''}${!job.running && troubled() ? button('Show problems', 'outline', 'data-problems') : ''}${button('Show log', !job.running && job.failed && !troubled() ? 'outline' : 'ghost', 'data-log')}${job.running ? '' : button('Close', 'ghost', 'data-done')}</div>`;
   const box = $('activity');
   box.hidden = !html; box.toggleAttribute('data-running', job.running);
   if (box.dataset.now !== html) keepFocus(() => { box.innerHTML = box.dataset.now = html; });
@@ -649,6 +668,7 @@ document.addEventListener('click', async event => {
   if ('close' in d) return b.closest('dialog').close();
   if ('yes' in d) b.closest('dialog').close('yes'); // "Import all" in the options goes on below.
   if ('log' in d) openLog();
+  else if ('problems' in d) openProblems();
   else if (d.autolog) { try { oldLog = await call(`/api/auto-log?id=${d.autolog}`) || 'systemd no longer keeps this log.'; drawJob(job); openLog(); } catch (error) { fail(error.message); } }
   else if ('done' in d) { closed = true; drawJob(job); }
   else if ('undo' in d) { $('notice').hidden = true; undoing?.(); }
