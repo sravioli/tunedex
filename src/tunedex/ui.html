@@ -123,7 +123,7 @@ const views = {
   }},
   artists: {name: 'Artists', count: () => '', html() {
     const d = disco || {}, key = state.settings.values.slskd_key;
-    const chooser = `<form id="artist" class="bar" style="margin:0"><input id="artist-name" type="search" placeholder="Artist" aria-label="Artist"> <button class="act main" ${d.loading ? 'disabled' : ''}>Show albums</button></form>`;
+    const chooser = `<form id="artist" class="bar" style="margin:0;flex-wrap:nowrap"><input id="artist-name" type="search" placeholder="Artist" aria-label="Artist"> <button class="act main" ${d.loading ? 'disabled' : ''}>Show albums</button></form>`;
     let html = `<div class="bar"><p>${d.artist ? `<b>${e(d.artist.name)}</b> <span class="soft">${e(d.artist.details.join(', '))}</span>` : 'See what an artist has made, and download the albums you want.'}</p>${chooser}</div>`;
     if (d.loading) return html + '<p class="soft">Asking MusicBrainz…</p>';
     if (d.error) return html + `<p class="hot">${e(d.error)}</p>`;
