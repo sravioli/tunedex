@@ -105,6 +105,7 @@ class Job:
         self.waiting: list[tuple[str, object, dict]] = []
         self.folders: list[str] = []  # Of the import that runs, with the file that says how far each one is.
         self.progress: Path | None = None
+        self.problems: dict[str, list[str]] = {}  # What the check of the last task found: files by problem.
         self.queue_file: Path | None = None  # Keeps the downloads that run or wait, for the next start.
 
     def start(self, title: str, work, request: dict | None = None) -> None:
@@ -118,7 +119,7 @@ class Job:
                     self.save_queue()
                 return
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
-            self.stopping, self.process, self.request = False, None, request
+            self.stopping, self.process, self.request, self.problems = False, None, request, {}
             self.save_queue()
 
         def run(work) -> None:
@@ -177,10 +178,10 @@ class Job:
 
     def state(self) -> dict:
         path, folders = self.progress, self.folders
-        steps = progress.read(path) if path else {}
+        steps = progress.read(path)[0] if path else {}
         return {"albums": [{"folder": folder, "step": steps.get(folder, "")} for folder in folders],
                 "after": steps.get("", ""),  # What the import does once all albums are in.
-                "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
+                "problems": self.problems, "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
                 "lines": self.lines[-LOG_LINES:], "done": self.done, "total": self.total,
                 "request": self.request, "waiting": [request for _, _, request in self.waiting]}
 
@@ -485,13 +486,13 @@ class Site:
         """Run tunedex commands one after the other as the job of the page. `request`: see Job.start.
         `folders`: the albums to import, whose progress the page shows."""
         def work(job: Job) -> int:
-            if not folders:
-                return run(job, {})
             with tempfile.TemporaryDirectory(prefix="tunedex-progress-") as temporary:
-                job.progress, job.folders = Path(temporary, "steps"), folders
+                job.progress, job.folders = Path(temporary, "steps"), folders or []
                 try:
                     return run(job, {progress.VARIABLE: str(job.progress)})
                 finally:
+                    for problem, names in progress.read(job.progress)[1].items():
+                        job.problems.setdefault(problem, []).extend(names)
                     job.progress, job.folders = None, []
 
         def run(job: Job, more: dict[str, str]) -> int:
