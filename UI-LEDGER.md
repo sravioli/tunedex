@@ -1,13 +1,16 @@
 # Where the page and the mockups differ
 
-All mockups are built: 1 to 14 are in the Figma file "tunedex redesign", 15 to 39 in
-`mockups/index.html` (open it in a browser).
+Mockups 1 to 14 are in the Figma file "tunedex redesign", 15 to 41 in `mockups/index.html` (open it
+in a browser). 1 to 39 are built.
 
-## Waits for a mockup
+## Drawn, not built
 
-| Feature | Until then |
-|---|---|
-| Turn the automatic import on and off, and see what it did | `tunedex auto` |
+| Feature | Mockup | Until then |
+|---|---|---|
+| The Inbox says that the automatic import is on, and when each folder is imported | 40 | The switch in Settings |
+| What the automatic import did, with its log | 41 | The desktop notification; `journalctl --user -u tunedex-auto` |
+
+Both need the server: the time of the last look, when each folder is due, and a record of each import.
 
 ## Differences
 
