@@ -1,0 +1,51 @@
+/* Only what the page does not have yet. The rest comes from the page's own styles. */
+@font-face{font-family:Geist;src:url(../src/tunedex/page/vendor/geist.woff2) format("woff2");font-weight:100 900}
+@font-face{font-family:"Geist Mono";src:url(../src/tunedex/page/vendor/geist-mono.woff2) format("woff2");font-weight:100 900}
+#root{display:contents}
+
+.menu{position:relative}
+.menu>div{position:absolute;z-index:3;top:calc(100% + 6px);left:0;width:240px;padding:4px;background:var(--card);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0/.35)}
+.menu.end-side>div{left:auto;right:0}
+.menu>div button{display:block;width:100%;padding:6px 8px;border-radius:6px;text-align:start}
+.menu>div button:hover{background:var(--muted)}.menu>div hr{border:0;border-top:1px solid var(--border);margin:4px 0}
+.menu [data-tone=danger]{color:var(--destructive)}
+.pick{display:flex;gap:14px;align-items:center}.pick>.item{flex:1;min-width:0}
+.box.small{width:480px}
+.checks{display:grid;gap:14px}.checks label{display:grid;grid-template-columns:16px 1fr;gap:2px 10px;align-items:start}
+.checks input{margin-top:2px}.checks b{font-weight:500}.checks span{grid-column:2}
+.face{width:56px;border-radius:50%;flex:none}.face svg{width:24px;height:24px}
+.head.artist>div:first-of-type{flex:1 1 240px}
+.release-card{display:grid;gap:6px;align-content:start;justify-items:start}
+.release-card>a{font-size:13px;color:var(--muted-foreground);text-decoration:underline;text-underline-offset:3px}
+.inner{display:grid;border-top:1px solid var(--border);margin:0 -16px -14px;padding:4px 16px;flex-basis:100%}
+.inner>div{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:8px 0 8px 62px}.inner>div+div{border-top:1px solid var(--border)}
+.inner b{font-weight:400;flex:1 1 200px}
+.item.open{flex-wrap:wrap}.item.open>.text{flex-basis:200px}
+details.more>summary{cursor:pointer;color:var(--muted-foreground);padding-top:8px}
+.pair{display:flex;flex-wrap:wrap;gap:14px;padding-top:12px}.pair>.field{flex:1 1 200px}
+.sub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:4px}.sub b{font-weight:500;flex:1}
+.states{display:grid;gap:32px}.states>section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.states h2{color:var(--muted-foreground);font-size:12px;line-height:16px;font-weight:500}
+.states .frame{border:1px dashed var(--border);border-radius:12px;padding:20px;display:grid;gap:16px}
+.states .empty{min-height:0}.row{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.act{width:240px;padding:14px;border:1px solid var(--border);border-radius:10px;display:grid;gap:4px}.act b{font-weight:500}.act div{display:flex;gap:8px;padding-top:8px}
+.msg{display:flex;gap:12px;align-items:center;width:400px;max-width:100%;padding:12px 16px;background:var(--card);border:1px solid var(--border);border-radius:10px}.msg span{flex:1}
+#notice.msg{width:auto}
+.ghosted{background:var(--muted);border-radius:8px;aspect-ratio:1}.line{height:12px;border-radius:6px;background:var(--muted);width:70%}
+@media(max-width:767px){
+  .title{flex-wrap:wrap}.title h2{flex:1}.title .muted{order:3;flex-basis:100%}
+  .menu>div,.menu.end-side>div{position:fixed;z-index:6;inset:auto 8px 8px;width:auto;padding:8px}.menu>div button{padding:12px}
+  .bar>.search,.bar>.actions{width:100%}
+  .pick{align-items:flex-start}.pick>.input{margin-top:30px}.inner>div{padding-left:0}.face{width:48px}}
+
+/* The overview */
+body.overview{display:block;background:var(--background)}
+.overview main{max-width:none;padding:32px;gap:56px}
+.overview .top-bar{position:sticky;top:0;z-index:9;display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin:-32px -32px 0;padding:14px 32px;background:var(--background);border-bottom:1px solid var(--border)}
+.overview .top-bar h1{flex:1}.overview article{display:grid;gap:14px;scroll-margin-top:80px}.overview article p{max-width:900px}
+.shots{display:flex;gap:24px;align-items:flex-start;overflow-x:auto}
+.shot{flex:none;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.shot.wide{width:936px;height:666px}.shot.wide iframe{width:1440px;height:1024px;transform:scale(.65)}
+.shot.phone{width:308px;height:666px}.shot.phone iframe{width:390px;height:844px;transform:scale(.79)}
+.shot iframe{border:0;transform-origin:0 0}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.box.middle{width:560px;max-height:calc(100dvh - 32px);overflow:auto}
