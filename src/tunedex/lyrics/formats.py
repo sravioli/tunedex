@@ -30,9 +30,9 @@ def parse_ttml_time(value: str | None) -> int | None:
         if len(parts) == 2:
             minutes, seconds = parts
             return int((float(minutes) * 60 + float(seconds)) * 1000)
+        return round(float(value) * 1000)  # Apple writes the first minute as plain seconds: "9.731".
     except ValueError:
         return None
-    return None
 
 
 def format_lrc_time(milliseconds: int) -> str:
@@ -59,7 +59,10 @@ def ttml_to_enhanced_lrc(ttml: str) -> tuple[str, bool] | None:
         # Background vocals nest timed spans inside a timed span: time only the
         # innermost ones, or the words are emitted twice.
         for child in node:
-            if local(child) == "span" and child.attrib.get("begin") and not timed_spans(child):
+            role = next((value for name, value in child.attrib.items() if name.rsplit("}", 1)[-1] == "role"), "")
+            if role in ("x-translation", "x-roman"):
+                pass  # Not sung.
+            elif local(child) == "span" and child.attrib.get("begin") and not timed_spans(child):
                 start = parse_ttml_time(child.attrib.get("begin"))
                 content = "".join(child.itertext())
                 if start is not None:
@@ -84,7 +87,7 @@ def ttml_to_enhanced_lrc(ttml: str) -> tuple[str, bool] | None:
         # One timed span can be a whole line; two or more means word/syllable timing.
         if len(starts) > 1:
             has_word_timing = True
-        content = "".join(pieces).strip()
+        content = re.sub(r"\s+", " ", "".join(pieces)).strip()  # An indented document has line breaks between words.
         if not content:
             continue
         if line_start is None and starts:
@@ -118,7 +121,7 @@ def qrc_to_enhanced_lrc(qrc: str, title: str, artist: str) -> str | None:
     normalized_artist = norm_match(artist)
     credit_prefixes = (
         "lyricsby", "composedby", "arrangedby", "producer:",
-        "作词", "作曲", "编曲", "制作人",
+        "作词", "作曲", "编曲", "制作人", "词：", "曲：", "词:", "曲:", "writtenby",
     )
     line_header = re.compile(r"^\[(\d+),(\d+)\](.*)$")
     word_token = re.compile(r"\((\d+),(\d+)\)")
@@ -149,7 +152,7 @@ def qrc_to_enhanced_lrc(qrc: str, title: str, artist: str) -> str | None:
             continue
         # Only before the first sung line: choruses often repeat the title.
         if not lines:
-            if normalized_line in {normalized_title, normalized_artist}:
+            if line_start == 0 and normalized_line in {normalized_title, normalized_artist}:
                 continue
             if normalized_title and normalized_artist and normalized_line.startswith(normalized_title + normalized_artist):
                 continue
@@ -165,7 +168,11 @@ def qrc_to_enhanced_lrc(qrc: str, title: str, artist: str) -> str | None:
 
 
 def is_word_synced(lyrics: str) -> bool:
-    return bool(WORD_TIMESTAMP_RE.search(lyrics or ""))
+    if not WORD_TIMESTAMP_RE.search(lyrics or ""):
+        return False
+    # Older versions of tunedex lost the times of the first minute: those files need the lyrics again.
+    first = next((line for line in lyrics.splitlines() if line.strip() and not re.match(r"\[[A-Za-z]+:", line)), "")
+    return first.startswith("[")
 
 
 def lrc_timestamp_to_ms(line: str) -> int | None:

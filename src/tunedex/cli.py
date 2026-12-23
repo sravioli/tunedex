@@ -31,6 +31,9 @@ from .text import VERSIONS
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")  # A file name may not be UTF-8.
     try:
         return run()
     except KeyboardInterrupt:
@@ -474,7 +477,8 @@ def run() -> int:
                      else soulseek.songs_of((args.csv or Path("missing.csv")).expanduser(), items))
             if args.only:
                 songs = [song for song in songs if soulseek.song_id(song) in args.only]
-            return soulseek.run(songs, again=bool(args.only))
+            with discography.locked(library_db):
+                return soulseek.run(songs, again=bool(args.only))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
 
@@ -500,9 +504,8 @@ def run() -> int:
         sync_db = library_db.exists()
         lock = importer.wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
         config_path = write_config(library, library_db)
-        lyrics_pass(config_path, sorted(audio_files(library)), args.lyrics_jobs, args.force,
-                    sync_db=sync_db)
-        return 0
+        return int(not lyrics_pass(config_path, sorted(audio_files(library)), args.lyrics_jobs, args.force,
+                                   sync_db=sync_db))
 
     if args.command == "retry":
         destination = library_arg(args.library)

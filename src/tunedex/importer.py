@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import re
+import shutil
 import sys
 import tempfile
 import time
@@ -12,13 +14,24 @@ from pathlib import Path
 
 from beets.importer.state import ImportState
 from beets.library import Item, Library
+from beets.library.exceptions import ReadError
+from reflink import ReflinkImpossibleError, reflink
 
 from . import discography, progress, strays
 from .check import run_check
-from .config import BEET, added_since, make_config, organizer_library_db, run_beets, user_setting, write_config
+from .config import (
+    BEET,
+    added_since,
+    make_config,
+    organizer_library_db,
+    run_beets,
+    user_setting,
+    user_sources,
+    write_config,
+)
 from .lyrics import lyrics_pass
 from .missing import missing_by_album, print_missing_tracks
-from .scan import still_downloading
+from .scan import audio_files, still_downloading
 
 
 def skipped_albums(log_text: str) -> list[Path]:
@@ -28,7 +41,7 @@ def skipped_albums(log_text: str) -> list[Path]:
         status, _, paths = line.partition(" ")
         if status == "skip" and paths:
             # A multi-disc album is logged as its disc folders: retry their album folder.
-            album = Path(os.path.commonpath(paths.split("; ")))
+            album = Path(os.path.commonpath(re.split(r"; (?=/)", paths)))
             if album.is_dir():
                 albums[album] = None
     return list(albums)
@@ -40,9 +53,13 @@ def not_imported(albums: list[Path], statefile: Path) -> list[Path]:
         return albums
     history = ImportState(readonly=True, path=os.fsencode(statefile)).taghistory
     imported = {Path(os.fsdecode(path)) for paths in history for path in paths}
-    # A multi-disc album is recorded as its disc folders.
-    return [album for album in albums
-            if album not in imported and not any(path.parent == album for path in imported)]
+    imported |= {path.resolve() for path in imported}
+
+    def done(album: Path) -> bool:
+        """All of it: an album is recorded by disc, and a folder may hold several albums."""
+        folders = {file.parent for file in audio_files(album)}
+        return folders <= imported if folders else album in imported or any(path.parent == album for path in imported)
+    return [album for album in albums if not done(album)]
 
 
 def contents_path(library_db: Path) -> Path:
@@ -58,6 +75,27 @@ def pending_albums(albums: list[Path], library_db: Path) -> tuple[list[Path], li
     return more_songs, [album for album in albums if album in new or album in more_songs]
 
 
+def clones(file: Path, destination: Path) -> bool:
+    """Whether a copy of `file` in `destination` takes no space there (a reflink). Found out by making one."""
+    with tempfile.TemporaryDirectory(prefix=".tunedex-", dir=destination) as folder:
+        try:
+            reflink(str(file), str(Path(folder, "copy")))
+        except (OSError, ReflinkImpossibleError):
+            return False
+    return True
+
+
+def lacks_space(folders: list[Path], destination: Path, move: bool) -> str:
+    """Why the folders do not fit in `destination`, or "": beets would stop halfway through an album."""
+    files = [file for folder in folders for file in audio_files(folder)]
+    needed, free = sum(file.stat().st_size for file in files), shutil.disk_usage(destination).free
+    if needed < free or not files:
+        return ""
+    if move and all(folder.stat().st_dev == destination.stat().st_dev for folder in folders) or not move and clones(files[0], destination):
+        return ""
+    return f"Not enough space in {destination}: the files take {needed / 1e9:.1f} GB, and {free / 1e9:.1f} GB are free."
+
+
 def beet_import_command(config_path: Path, album_dirs: list[Path],
                         log: Path | None = None, release: str = "") -> list[str]:
     return [
@@ -71,6 +109,7 @@ def beet_import_command(config_path: Path, album_dirs: list[Path],
 
 def preview_albums(album_dirs: list[Path], final_destination: Path,
     auto: bool = False, fingerprint: bool = False, partial: bool = False, incomplete: bool = False, release: str = "",
+    as_is: bool = False,
 ) -> int:
     """Match albums into a throwaway DB, in place, and print beets' planned paths.
 
@@ -82,7 +121,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
             make_config(final_destination, temp_root / "library.db", preview=True, auto=auto,
-                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release)),
+                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release), as_is=as_is),
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
@@ -127,7 +166,7 @@ def import_log_summary(log_text: str, *sources: Path) -> list[str]:
     for line in log_text.splitlines():
         status, _, paths = line.partition(" ")
         if status in IMPORT_LOG_GROUPS and paths:
-            path = Path(paths.split("; ")[0])
+            path = Path(re.split(r"; (?=/)", paths)[0])
             groups.setdefault(status, []).append(
                 # Importing one album folder: its relative path would be ".".
                 next((str(path.relative_to(source)) for source in sources if source in path.parents), str(path))
@@ -139,6 +178,15 @@ def import_log_summary(log_text: str, *sources: Path) -> list[str]:
             lines.extend(f"  {name}" for name in groups[status])
     return lines
 
+
+
+def gather_albums(config_path: Path, library_db: Path, destination: Path, since: float) -> None:
+    """Move the tracks of each album into one folder: two folders of one album, imported at the same
+    time, start as two albums, and beets then gives the second one a folder "Album [1]"."""
+    library = Library(str(library_db), directory=str(destination))
+    for album_id in sorted({item.album_id for item in library.items(added_since(since)) if item.album_id}):
+        if len({item.filepath.parent for item in library.get_album(album_id).items()}) > 1:
+            run_beets([*BEET, "-c", str(config_path), "move", f"album_id:{album_id}"])
 
 
 def level_album_gain(config_path: Path, library_db: Path, destination: Path, since: float) -> None:
@@ -160,9 +208,13 @@ def level_albums(config_path: Path, library: Library, album_ids: set[int]) -> No
 def write_late_gain(config_path: Path, library: Library, since: float) -> None:
     """beets measures the loudness while it goes on importing: a value that came after the file
     was written is only in the database. Write it to the file too."""
+    def lacks_gain(item: Item) -> bool:
+        try:
+            return Item.from_path(item.path).rg_track_gain is None
+        except ReadError:  # The check reports it.
+            return False
     late = [f"id:{item.id}" for item in library.items(added_since(since))
-            if item.rg_track_gain is not None and item.filepath.is_file()
-            and Item.from_path(item.path).rg_track_gain is None]
+            if item.rg_track_gain is not None and item.filepath.is_file() and lacks_gain(item)]
     if late:
         run_beets([*BEET, "-c", str(config_path), "write", *" , ".join(late).split()])
 
@@ -239,6 +291,18 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
     library_db = organizer_library_db(destination)
     statefile = library_db.with_suffix(".state.pickle")
     lock = None if args.dry_run else wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    if user_setting("slskd_key"):  # After the wait for the lock: more may have started since.
+        try:
+            coming = discography.arriving([strays.read_folder(album) for album in albums], destination, library_db, user_sources())
+        except ValueError as exc:  # slskd may be off: the user asked for the import.
+            print(f"Cannot ask slskd what is still downloading: {exc}", file=sys.stderr)
+            coming = set()
+        downloading += [album for album in albums if album in coming]
+        albums = [album for album in albums if album not in coming]
+        if coming:
+            print(f"Skipping {len(coming)} album(s) that slskd still downloads or that are in the virus check.", flush=True)
+        if not albums:
+            return 1
     # Listed before the import: a file that arrives during it is new to the next run.
     contents = {str(album): strays.folder_files(album) for album in albums}
     more_songs, pending = ([], albums) if args.force else pending_albums(albums, library_db)
@@ -288,7 +352,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             "Lyrics, artwork and ReplayGain are skipped, and so are the songs imported last."
         )
         try:
-            result_code = max([preview_albums(folders, destination, args.auto, args.fingerprint, args.partial, incomplete, match)
+            result_code = max([preview_albums(folders, destination, args.auto, args.fingerprint, args.partial, incomplete, match, as_is)
                                for folders, incomplete, match in batches], default=0)
         except KeyboardInterrupt:
             print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
@@ -320,6 +384,10 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
     def beets_import(folders: list[Path], release: str = "", **options) -> int:
         """One beets run: its threaded pipeline reads, fingerprints and looks up the next
         albums while you answer the prompt for the current one."""
+        if problem := lacks_space(folders, destination, args.move):
+            print(problem, file=sys.stderr)
+            progress.finish(folders, True)
+            return 1
         options = {"force": args.force, "partial": args.partial, "as_is": as_is} | options
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
@@ -359,20 +427,30 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             failures |= beets_import([single.path], album.release, chosen=True, target=album.id)
         for stray in plan.strays:
             # Read again: the album may have been imported just now.
-            album = strays.album_for(stray, strays.library_albums(library_db, destination))
+            albums_now = strays.library_albums(library_db, destination)
+            album = (next((one for one in albums_now if one.release == release), None) if release
+                     else strays.album_for(stray, albums_now))
             if album is None:
                 homeless.append(stray.path)
                 progress.report(stray.path, "skip")
-                with import_log.open("a", encoding="utf-8") as log:
+                with import_log.open("a", encoding="utf-8", errors="surrogateescape") as log:
                     log.write(f"skip {stray.path}\n")  # `tunedex retry` offers it again.
                 continue
             print(f"\n{stray.path.name}: for {album.artist} - {album.name}", flush=True)
             # Never with force: it would replace the whole album by these songs.
             strays.forget(statefile, [stray.path])
+            # An album that was imported as-is has no release to match: its songs join it as they are.
             failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id,
-                                     chosen=stray.path in known)
+                                     chosen=stray.path in known, as_is=as_is or not album.release)
+        gather_albums(config_path, library_db, destination, import_started)
         level_album_gain(config_path, library_db, destination, import_started)
         write_late_gain(config_path, Library(str(library_db), directory=str(destination)), import_started)
+        if args.force and not failures and import_log.exists():
+            with import_log.open(encoding="utf-8", errors="surrogateescape") as log:
+                log.seek(log_start)
+                skipped = skipped_albums(log.read())
+            strays.remember(statefile, [album for album in pending if album not in skipped
+                                        and not any(album in path.parents for path in skipped)])
     except KeyboardInterrupt:
         interrupted, failures = True, 1
     finally:

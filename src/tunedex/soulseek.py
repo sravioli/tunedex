@@ -6,15 +6,18 @@ tunedex, which imports them from its source folders like any other song.
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
@@ -31,6 +34,7 @@ SEARCH_INTERVAL = 8.0  # Seconds: the Soulseek server bans for a while who searc
 SEARCH_LIMIT = 90.0  # Seconds until a search that does not end is given up.
 LIVE_MARK = re.compile(r"\s*[(\[]live\b.*", re.IGNORECASE)
 SHORT_QUEUE = 10
+PATIENCE = 24 * 60 * 60  # Seconds in the queue of another person until someone else is asked.
 HOPELESS = (0, 401, 403, 409)  # No answer, no access or not connected: nothing else will work either.
 
 
@@ -114,11 +118,19 @@ class Slskd:
                  for directory in user["directories"] for file in directory["files"]]
         return sorted(found, key=lambda file: file.get("requestedAt") or "")
 
+    def cancel(self, files: list[dict]) -> None:
+        """Leave the queues of other people, once someone else was asked: or both copies would arrive."""
+        for file in files:
+            try:
+                self.call("DELETE", f"transfers/downloads/{urllib.parse.quote(file['username'], safe='')}/{file['id']}")
+            except SlskdError as exc:  # It may have ended since.
+                print(f"    could not cancel the copy from {printable(file['username'])}: {printable(str(exc))}")
+
     def download(self, copies: list[Copy], folder: str, batch: str | None = None) -> None:
         """Queue files of one person. Raises if slskd took none of them."""
         answer = self.call("POST", "transfers/downloads/batches", {
             "id": batch, "username": copies[0].user, "files": [{"filename": copy.filename, "size": copy.size} for copy in copies],
-            "options": {"destination": folder}})
+            "options": {"destination": folder}}, timeout=120)  # It connects to the other person first.
         failures = answer.get("failures") or []  # Also with a status that means success.
         if len(failures) == len(copies):
             raise SlskdError(failures[0].get("message") or "the download was refused", 400)
@@ -127,7 +139,7 @@ class Slskd:
 def connect() -> Slskd:
     if not (key := user_setting("slskd_key")):
         raise SlskdError("set `slskd_key` first: an API key of slskd (see the README)")
-    return Slskd(user_setting("slskd_url") or DEFAULT_URL, key)
+    return Slskd(user_setting("slskd_url") or DEFAULT_URL, key.strip())
 
 
 def copies(responses: list[dict]) -> list[Copy]:
@@ -139,18 +151,24 @@ def copies(responses: list[dict]) -> list[Copy]:
 
 
 def names(song: Wanted, filename: str, live: bool = False) -> bool:
-    """Whether a file of this name is that version of `song`: "Artist - Album - 09 - Title (2011 Remaster).flac".
+    """`_names`, remembered: the page asks for every song and transfer every few seconds."""
+    return _names(song.title, song.album, tuple(song.artists), filename, live)
+
+
+@lru_cache(maxsize=100_000)
+def _names(song_title: str, album: str, artists: tuple[str, ...], filename: str, live: bool) -> bool:
+    """Whether a file of this name is that version of the song: "Artist - Album - 09 - Title (2011 Remaster).flac".
     `live`: for a live album, whose files say so or not."""
     path = PureWindowsPath(filename.replace("/", "\\"))
     title, folder = path.stem, path.parent.name
     plain = (lambda value: title_key(LIVE_MARK.sub("", value))) if live else title_key
-    wanted = plain(song.title)
+    wanted = plain(song_title)
     around = norm_match(str(path.parent) + title)
     return (path.suffix.lower() in LOSSLESS and bool(wanted) and plain(title).endswith(wanted)
-            and any(name and norm_match(name) in around for name in (*song.artists, song.album))
-            and version_kind(title) == version_kind(song.title)
+            and any(name and norm_match(name) in around for name in (*artists, album))
+            and version_kind(title) == version_kind(song_title)
             and (live or (is_live(title) or bool(LIVE_WORD.search(folder)))
-                 == (is_live(song.title) or bool(LIVE_WORD.search(song.album)))))
+                 == (is_live(song_title) or bool(LIVE_WORD.search(album)))))
 
 
 def is_vinyl(filename: str) -> bool:
@@ -159,11 +177,20 @@ def is_vinyl(filename: str) -> bool:
 
 def choose(song: Wanted, found: list[Copy], tried: set[tuple[str, str]]) -> list[Copy]:
     """The lossless copies that are `song` for sure, best first. No guess: without a length nothing is sure."""
-    album = title_key(song.album)
+    album, title = title_key(song.album), title_key(song.title)
+    around = {norm_match(name) for name in (*song.artists, song.album) if name}
+
+    def exact(copy: Copy) -> bool:
+        """Nothing but number, artist and album before the title: "Thinking of You" also ends in "You"."""
+        before = title_key(PureWindowsPath(copy.filename.replace("/", "\\")).stem).removesuffix(title)
+        for name in sorted(around, key=len, reverse=True):
+            before = before.replace(name, "")
+        return not before or before.isdigit()
     fitting = [copy for copy in found
                if (copy.user, copy.filename) not in tried and names(song, copy.filename)
                and copy.seconds and song.duration and abs(copy.seconds - song.duration) <= LENGTH_GAP + 1]  # Whole seconds.
     return sorted(fitting, reverse=True, key=lambda copy: (
+        exact(copy),
         # The same fake is often shared by many: another format first.
         not is_vinyl(copy.filename), (copy.bits, copy.rate) != song.suspect, bool(album) and album in norm_match(copy.filename), copy.ready,
         copy.bits, copy.rate, copy.speed))
@@ -178,23 +205,34 @@ def when(file: dict, event: str) -> float:
     return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)).timestamp()
 
 
+def stuck(file: dict) -> bool:
+    """Whether a transfer has waited too long in the queue of another person, and never started."""
+    asked = when(file, "requestedAt")
+    return {"Queued", "Remotely"} <= set(file["state"].split(", ")) and 0 < asked < time.time() - PATIENCE
+
+
+def coming(file: dict) -> bool:
+    """Whether a transfer is on its way."""
+    return "Completed" not in file["state"] and not stuck(file)
+
+
 def progress(song: Wanted, transfers: list[dict]) -> dict | None:
     """The newest download of `song`: {"state": "active" | "done" | "failed", "percent", "file": the one that is done}."""
     mine = [file for file in transfers if names(song, file["filename"]) and when(file, "requestedAt") >= song.since]
     if not mine:
         return None
-    states = [set(file["state"].split(", ")) for file in mine]
-    if any("Completed" not in state for state in states):
-        return {"state": "active", "percent": int(max(file.get("percentComplete") or 0 for file, state in zip(mine, states, strict=True)
-                                                      if "Completed" not in state))}
-    return {"state": "done", "percent": 0, "file": mine[-1]} if "Succeeded" in states[-1] else {"state": "failed", "percent": 0}
+    if active := [file for file in mine if coming(file)]:
+        return {"state": "active", "percent": int(max(file.get("percentComplete") or 0 for file in active))}
+    return {"state": "done", "percent": 0, "file": mine[-1]} if "Succeeded" in mine[-1]["state"] else {"state": "failed", "percent": 0}
 
 
 def folder_for(song: Wanted, copy: Copy) -> str:
     """A folder of its own for the song, so that a wrong file cannot spoil others. The name of the
     other person's folder is lost, so it says "vinyl" if that did: imports go by it."""
     # Letters, digits and spaces only, and short: a file name takes 255 bytes at most.
-    name = search_words(next(iter(song.artists), ""), song.album, song.title)[:60].strip() or "song"
+    name = search_words(next(iter(song.artists), ""), song.album, song.title) or "song"
+    if len(name) > 60:  # Cut, songs of one album could end up with the same name.
+        name = f"{name[:51].strip()} {hashlib.sha1(name.encode()).hexdigest()[:8]}"
     return f"{name} vinyl" if is_vinyl(copy.filename) else name
 
 
@@ -235,7 +273,8 @@ def run(songs: list[Wanted], again: bool = False) -> int:
             print("    already downloading" if state["state"] == "active" else "    already downloaded: import it")
             continue
         try:
-            got = fetch(slskd, song, transfers)
+            if got := fetch(slskd, song, transfers):
+                slskd.cancel([file for file in transfers if stuck(file) and names(song, file["filename"])])
         except SlskdError as exc:
             if exc.status in HOPELESS:
                 raise

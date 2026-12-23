@@ -14,11 +14,24 @@ const key = (artist, album) => `${artist}\n${album}`.toLowerCase();
 
 let state = null, job = {waiting: [], lines: []}, downloads = {}, asked = false, recent = [], disco = null, match = null, group = null;
 const form = {};           // What the person typed, by input id: a redraw puts it back.
+const edited = new Set();  // The settings that the person changed and has not saved.
 const later = new Set();   // Folders skipped until the page is reloaded.
 const lost = new Set();    // Pictures that do not exist.
 const unfolded = new Set(); // What the person opened: "More options" of a tool, the songs of an album.
 const ticks = new Map();   // Duplicate albums ticked or unticked by hand, by folder.
 let away = false;          // tunedex does not answer.
+let starting = false;      // A task was asked for, and tunedex has not answered yet.
+let sending = [];          // The same for downloads.
+// The repair that tunedex starts by itself gives way to what the person asks for.
+const busy = () => job.running && job.title !== 'Repair' || starting;
+// Two requests for the same thing: their title and picture do not count.
+const core = ({title, art, ...body}) => body;
+const like = (a, b) => !!a && !!b && same(core(a), core(b));
+// The downloads that wait, with those just asked for: the page shows them at once.
+const queued = () => [...job.waiting, ...sending.filter(s => !like(s, job.request) && !job.waiting.some(w => like(w, s)))];
+const requested = id => like(job.request, job.request) && job.request.albums?.includes(id) ? 'Searching…' : queued().some(w => w.albums?.includes(id)) ? 'Queued' : '';
+const waitNote = () => busy() ? '<p class="muted">Some buttons are grey: tunedex does one task at a time. Downloads can still join the queue.</p>' : '';
+const columns = (...names) => `<thead><tr>${names.map(name => `<th scope="col"><span class="sr-only">${name}</span></th>`).join('')}</tr></thead>`;
 
 // ---- Parts
 const button = (label, variant, data, off = false) => `<button type="button" class="btn" data-variant="${variant}" ${data} ${off ? 'disabled' : ''}>${label}</button>`;
@@ -63,8 +76,11 @@ const stops = notes => notes.join(' ').match(/stops at ([\d.]+) kHz/)?.[1];
 const why = s => stops(s.notes) ? `the sound stops at ${stops(s.notes)} kHz` : s.notes.join('; ');
 
 // ---- Downloads. The page sends a title and a picture along, so that the queue can show them.
+// Whether the download `all` also gets the songs of `body`: "Download all" asks for no song by name.
+const includes = (all, body) => like(all, body) || all?.tool === 'download' && body.tool === 'download' && !!body.songs?.length && body.songs.every(id =>
+  all.suspects ? state.suspects.some(s => s.id === id && !s.ok) : all.songs?.length ? all.songs.includes(id) : state.wanted.some(s => s.id === id));
 const ask = (body, label, variant = 'primary') => {
-  const now = same(job.request, body) ? 'Searching…' : job.waiting.some(w => same(w, body)) ? 'Queued' : '';
+  const now = like(job.request, body) ? 'Searching…' : [job.request, ...queued()].some(w => includes(w, body)) ? 'Queued' : '';
   return button(now || label, variant, `data-ask="${e(JSON.stringify(body))}"`, now);
 };
 const failed = d => ['held', 'partial', 'failed'].includes(d?.state);
@@ -118,7 +134,8 @@ const PROBLEMS = {
   'no track gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'], 'no album gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'],
   'no cover': ['No cover', 'They play, but your player shows no picture.'], 'decode errors': ['Damaged sound', 'The file is damaged. Get another copy.'], unreadable: ['Not readable', 'The file is damaged, or not a music file. Get another copy.'],
   'missing tags': ['Missing details', 'The file lacks its title, artist, album or number.'], 'PMEDIA tags left': ['Leftover tags', 'The file still has advertising from where it was downloaded.'],
-  'not in the beets database': ['Not known to tunedex', 'The file is in the library folder, but was not imported.'], 'in the beets database but the file is gone': ['File is gone', 'tunedex knows the song, but the file is not there.']};
+  'not in the beets database': ['Not known to tunedex', 'The file is in the library folder, but was not imported.'], 'in the beets database but the file is gone': ['File is gone', 'tunedex knows the song, but the file is not there.'],
+  'never copied to the library, import the album again': ['Not in the library folder', 'An import was cut off before it copied the song. Import the album again.']};
 const problemGroups = () => {
   const groups = {};
   for (const [key, files] of Object.entries(job.problems || {})) { const [title, about] = PROBLEMS[key] || [upper(key), '']; (groups[title] ||= {about, files: new Set()}); files.forEach(f => groups[title].files.add(f)); }
@@ -173,20 +190,20 @@ const pages = {
     const gaps = a.holes.map((hole, i) => ({at: hole.includes('-') ? hole.split('-').map(Number) : [1, Number(hole)], title: row?.songs.length === a.holes.length ? row.songs[i].title : 'Missing song'}));
     const lines = [...a.songs.map(s => ({at: [s.disc, s.number], html: `<td>${place(s.disc, s.number)}</td><td>${e(s.title)}${s.artist ? ` <span class="muted">${e(s.artist)}</span>` : ''}</td><td>${s.notes.length ? `<span class="badge warn" data-variant="outline" title="${e(s.notes.join('; '))}">Suspect</span>` : ''}</td><td>${e(s.quality)}</td><td>${clock(s.seconds)}</td>`})),
       ...gaps.map(({at, title}) => ({at, html: `<td>${place(...at)}</td><td class="muted">${e(title)}</td><td></td><td class="warn">Missing</td><td></td>`}))].sort((p, q) => p.at[0] - q.at[0] || p.at[1] - q.at[1]);
-    return `<a class="back" href="#library">${icon('back')}Library</a><header class="top">${art(cover(a))}<div><h1>${e(a.album)}</h1><p class="artist">${e(a.artist)}</p>
+    return `<a class="back" href="${e(from)}">${icon('back')}Library</a><header class="top">${art(cover(a))}<div><h1>${e(a.album)}</h1><p class="artist">${e(a.artist)}</p>
       <p class="muted">${[a.year || '', plural(a.tracks, 'song'), `${Math.round(a.songs.reduce((n, s) => n + s.seconds, 0) / 60)} min`].filter(Boolean).join(' · ')}</p>
       <div class="badges">${[...a.quality.split(', '), a.vinyl ? 'Vinyl rip' : '', x.media, upper(a.genres[0] || '')].filter(Boolean).map(v => `<span class="badge" data-variant="secondary">${e(v)}</span>`).join('')}</div>
-      <div class="actions">${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${menu('More', [`<a href="#rematch/${a.id}">Wrong match?</a>`, `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${job.running ? 'disabled' : ''}>Remove album</button>`])}</div></div></header>`
+      <div class="actions">${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${menu('More', [`<a href="#rematch/${a.id}">Wrong match?</a>`, `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
       + fakes.map(s => note(`“${e(s.title)}” is probably not real ${e(s.quality)}`, downloads[s.id] ? e(progress(downloads[s.id])) : stops(s.notes) ? `The sound stops at ${stops(s.notes)} kHz, so it was likely made from a lower-quality file.` : `${e(upper(why(s)))}.`,
         button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (hasKey() ? copyOf(s) : searchFor(s.search)))).join('')
       + (row ? note(lacks(row) === 1 ? '1 song is missing' : `${lacks(row)} songs are missing`, e(titles(row)), searchFor(row.search) + (hasKey() && row.songs.length ? songsOf(row) : '')) : '')
-      + `<div class="columns"><table class="songs"><tbody>${lines.map(line => `<tr>${line.html}</tr>`).join('')}</tbody></table>
+      + `<div class="columns"><table class="songs">${columns('Number', 'Title', 'Note', 'Quality', 'Length')}<tbody>${lines.map(line => `<tr>${line.html}</tr>`).join('')}</tbody></table>
       ${facts.length ? `<aside class="panel"><h2>About this edition</h2><dl>${facts.map(([name, v]) => `<div><dt>${name}</dt><dd>${e(v)}</dd></div>`).join('')}</dl></aside>` : ''}</div>`;
   },
 
   inbox(tab = '') {
     const all = toImport(), coming = onTheWay(), bad = broken(), now = importRows();
-    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
+    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab)) + waitNote();
     if (tab === 'automatic') return top + imports();
     if (tab === 'replaced') return top + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
@@ -206,15 +223,15 @@ const pages = {
     };
     const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, by(w.joins && w.extra.length === 1 ? w.extra[0] : w.album || w.name, w.artist), e(status(w)), actions);
     const pick = (w, variant) => link('Choose a match', `#match/${encodeURIComponent(w.folders[0])}`, variant);
-    const take = (some, label, variant) => button(label, variant, `data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`, job.running);
+    const take = (some, label, variant, full = '') => button(label, variant, `${full && `aria-label="${e(full)}"`} data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`, busy());
     const many = n => n === 2 ? 'both' : `all ${n}`;
     const artists = Object.entries(Object.groupBy(sure, w => w.artist || 'Unknown artist')).sort(([a], [b]) => a.localeCompare(b));
     const broke = bad.map(([id, d]) => [id, d, shownDownload(id, d)]).filter(([, , shown]) => fits(shown.title));
-    const shown = (words ? '' : section('Importing', AFTER[job.after] || 'You can close this page, the import goes on', now)) + section('Did not arrive', 'The other person went offline, or the virus check stopped the file', broke.map(([id, d, {title, words, art}]) => item(art, title, e(progress(d)),
+    const shown = (words ? '' : section('Importing', AFTER[job.after] || 'You can close this page, the import goes on', now)) + section('Did not arrive', 'The other person went offline or kept you waiting for a day, or the virus check stopped the file', broke.map(([id, d, {title, words, art}]) => item(art, title, e(progress(d)),
         menu(dots, [`<button type="button" data-copy="${e(words)}" data-said="Search words copied">Copy the search words</button>`, `<button type="button" data-hide="${e(id)}" data-tone="danger">Remove from the list</button>`], 'end-side') + ask(retryOf([id, d]), 'Try another copy', 'outline'), 'warn')),
         broke.length > 1 ? button(`Try ${many(broke.length)} again`, 'outline', 'data-retryall') : '')
       + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, button('Skip', 'outline', `data-later="${e(w.folders[0])}"`) + pick(w, 'primary'))))
-      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)} by ${e(artist)}`, 'ghost') : ''}</div>` : '') + some.map(w => row(w, pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
+      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
         sure.length > 1 ? take(sure, `Import ${many(sure.length)}${sure.every(w => w.auto) ? ' now' : ''}`, 'outline') : '')
       + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming));
     const set = Object.values(options('import')).filter(Boolean).length;
@@ -225,7 +242,7 @@ const pages = {
     const w = state.waiting.find(w => w.folders?.[0] === folder);
     if (!w) return pages.inbox();
     if (match?.folder !== folder) startMatch(w.folders, w.artist, w.album);
-    const off = job.running;
+    const off = busy();
     return releases({back: ['Inbox', '#inbox'], title: 'Which release is this?', about: `${by(w.album || w.name, w.artist)} · ${plural(w.tracks, 'song')} in the folder`,
       take: (x, variant) => button('Import as this', variant, `data-release="${e(x.release)}"`, off), extra: 'not on it, so not imported',
       aside: `<b>Import it as it is</b><p class="muted">Keeps the tags of the files, without MusicBrainz.</p>${button('Import as it is', 'outline', 'data-asis', off)}`});
@@ -238,11 +255,13 @@ const pages = {
     const x = a.edition, page = `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`;
     return releases({back: [e(a.album), `#album/${a.id}`], title: 'Which release is this album?', about: `${by(a.album, a.artist)} · ${plural(a.tracks, 'song')} in your library`, current: a.release,
       first: item(cover(a), a.album, e(['In use now', a.year || '', [x.media, x.country && country(x.country)].filter(Boolean).join(', '), plural(a.tracks, 'song')].filter(Boolean).join(' · ')), a.release ? link('MusicBrainz', page) : ''),
-      take: (x, variant) => button('Use this release', variant, `data-rematch="${e(x.release)}"`, job.running), extra: 'not on it, so they stay in the old album',
+      take: (x, variant) => button('Use this release', variant, `data-rematch="${e(x.release)}"`, busy()), extra: 'not on it, so they stay in the old album',
       aside: '<b>What happens</b><p class="muted">The songs get the names, tags and folder of the release you choose. Songs that are not on it stay in the old album.</p>'});
   },
 
-  discover(tab = '') {
+  discover(rest = '') {
+    const [who, ...kindPath] = rest.split('/'), tab = kindPath.join('/'), known = who && disco?.artist?.id !== who && !disco?.loading && recent.find(a => a.id === who);
+    if (known) loadDiscography(known); // A bookmark, or the way back in the browser.
     const d = disco || {}, get = hasKey();
     let html = head('Discover', 'Find what an artist has made and get the albums you lack', `<form id="artist">${finder('artist-name', 'Search for an artist')}</form>`)
       + (recent.length ? `<div class="actions"><span class="muted">Recent</span>${recent.slice(0, 8).map(a => button(e(a.name), 'outline', `data-artist="${e(a.id)}" title="${e(a.details.join(', '))}"`)).join('')}</div>` : '') + noKey();
@@ -259,20 +278,20 @@ const pages = {
     const word = new Set(chosen.map(g => g.kind)).size > 1 ? 'release' : NOUNS[chosen[0]?.kind || kind];
     const marks = {have: 'In library', incomplete: 'Incomplete in library', waiting: 'In the Inbox'};
     const card = g => {
-      const now = downloads[g.id] && g.mark !== 'have' && downloads[g.id].state !== 'done' ? progress(downloads[g.id]) : '', on = d.chosen.has(g.id) && g.mark !== 'have';
-      return `<div class="release-card"><button type="button" class="album" data-choose="${e(g.id)}" ${get && g.mark !== 'have' ? `aria-pressed="${on}"` : 'disabled'}>${art(front(g.id))}<span><b>${e(g.title)}</b><span class="${!on && !now && g.mark === 'incomplete' ? 'warn' : 'muted'}">${e([g.date.slice(0, 4), on ? 'Selected' : now || marks[g.mark]].filter(Boolean).join(' · '))}</span></span></button>
+      const now = g.mark === 'have' ? '' : requested(g.id) || (downloads[g.id] && downloads[g.id].state !== 'done' ? progress(downloads[g.id]) : ''), on = d.chosen.has(g.id) && g.mark !== 'have';
+      return `<div class="release-card"><button type="button" class="album" data-choose="${e(g.id)}" ${get && g.mark !== 'have' && !requested(g.id) ? `aria-pressed="${on}"` : 'disabled'}>${art(front(g.id))}<span><b>${e(g.title)}</b><span class="${!on && !now && g.mark === 'incomplete' ? 'warn' : 'muted'}">${e([g.date.slice(0, 4), on ? 'Selected' : now || marks[g.mark]].filter(Boolean).join(' · '))}</span></span></button>
         <button type="button" class="songs-link" data-group="${e(g.id)}" aria-label="See the songs of ${e(g.title)}">See songs</button></div>`;
     };
     const shown = form.which === 'lacking' ? some.filter(g => g.mark !== 'have') : some;
     return html + `<div class="head artist"><span class="art face">${icon('discover')}${d.picture && !lost.has(d.picture) ? `<img alt="" src="${e(d.picture)}">` : ''}</span><div><h2>${e(d.artist.name)}</h2><p class="muted">${e([about(d.artist), d.time ? `list of ${day(d.time)}` : ''].filter(Boolean).join(' · '))} · <button type="button" class="inline" data-fresh>Check MusicBrainz again</button></p></div>
       ${get && lacking.length ? button(every ? 'Select none' : lacking.length === 1 ? 'Select the one you lack' : `Select all ${lacking.length} you lack`, 'outline', 'data-selectall') : ''}${get && kind ? button(chosen.length ? `Download ${plural(chosen.length, word)}` : `Choose ${word}s to download`, 'primary', 'data-getmany', !chosen.length) : ''}</div>`
-      + (kind ? `<div class="bar">${tabs('Kinds of releases', kinds.map(name => [name, `#discover/${name}`, name, d.groups.filter(g => g.kind === name).length]), kind)}<select class="select" id="which" aria-label="Which ones"><option value="all">All</option><option value="lacking">Not in library</option></select></div>
+      + (kind ? `<div class="bar">${tabs('Kinds of releases', kinds.map(name => [name, `#discover/${d.artist.id}/${name}`, name, d.groups.filter(g => g.kind === name).length]), kind)}<select class="select" id="which" aria-label="Which ones"><option value="all">All</option><option value="lacking">Not in library</option></select></div>
       ${shown.length ? `<div class="covers">${shown.map(card).join('')}</div>` : '<p class="muted">You have all of these.</p>'}` : '<p class="muted">MusicBrainz lists no releases of this artist.</p>');
   },
 
   settings(tab = '') {
     if (tab === 'duplicates') return duplicates();
-    const top = head('Settings', '', tabs('Settings', [['', '#settings', 'General'], ['tools', '#settings/tools', 'Tools'], ['files', '#settings/files', 'Files made here']], tab));
+    const top = head('Settings', '', tabs('Settings', [['', '#settings', 'General'], ['tools', '#settings/tools', 'Tools'], ['files', '#settings/files', 'Files made here']], tab)) + waitNote();
     return top + (tab === 'tools' ? tools() : tab === 'files' ? files() : general());
   },
 };
@@ -281,7 +300,7 @@ const NOUNS = {Albums: 'album', EPs: 'EP', Singles: 'single', Live: 'live album'
 const about = artist => artist.details.map(v => /^X?[A-Z]{2}$/.test(v) ? country(v) : v).join(', ');
 const chosenGroups = () => disco.groups.filter(g => disco.chosen.has(g.id) && g.mark !== 'have');
 // Neither in the library, nor in the Inbox, nor on their way.
-const lackingGroups = kind => disco.groups.filter(g => g.kind === kind && !g.mark && !['active', 'checking'].includes(downloads[g.id]?.state));
+const lackingGroups = kind => disco.groups.filter(g => g.kind === kind && !g.mark && !requested(g.id) && !['active', 'checking'].includes(downloads[g.id]?.state));
 
 // The releases that MusicBrainz offers for a folder of the Inbox, or for an album of the library.
 function releases({back: [from, href], title, about, take, extra, aside, first = '', current}) {
@@ -294,13 +313,13 @@ function releases({back: [from, href], title, about, take, extra, aside, first =
     return `<article class="release"><div>${art(picture(x))}<div class="text"><h2>${e(x.album)}</h2><span class="muted">${e([x.artist, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(' · '))}</span>
       <span class="${flaws.length ? 'warn' : ''}">${e([`${Math.round(x.score)}% match`, ...flaws].join(', '))}</span></div>
       ${best ? '' : button('Close', 'ghost', `data-compare="${e(x.release)}"`)}${/^https:\/\//.test(x.url) ? link('MusicBrainz', x.url, 'ghost') : ''}${take(x, best ? 'primary' : 'outline')}</div>
-      <table class="songs names"><tbody>${[...songs, ...x.extra.map(t => ['', t, upper(extra), true])].map(([number, title, about, bad]) => `<tr><td>${e(number)}</td><td>${e(title)}</td><td class="${bad ? 'warn' : ''}">${e(about)}</td></tr>`).join('')}</tbody></table></article>`;
+      <table class="songs names">${columns('Number', 'Title', 'Your file')}<tbody>${[...songs, ...x.extra.map(t => ['', t, upper(extra), true])].map(([number, title, about, bad]) => `<tr><td>${e(number)}</td><td>${e(title)}</td><td class="${bad ? 'warn' : ''}">${e(about)}</td></tr>`).join('')}</tbody></table></article>`;
   };
   const found = m.list.filter(x => x.release !== current);
   const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? '<p class="muted">Searching MusicBrainz…</p>' : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
     : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'))).join('');
-  return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}
-    <div class="columns match"><div class="section" aria-live="polite">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
+  return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${waitNote()}
+    <div class="columns match"><div class="section">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
     ${field('match-artist', 'Artist')}${field('match-album', 'Album')}${field('match-release', 'or MusicBrainz link', '', 'placeholder="https://musicbrainz.org/…"')}
     <button class="btn" data-variant="outline" ${m.loading ? 'disabled' : ''}>Search again</button><hr>${aside}</form></div>`;
 }
@@ -312,7 +331,7 @@ function attention() {
   const hidden = section('Hidden by you', 'tunedex no longer reports these', [
     ...state.suspects.filter(s => s.ok).map(s => item(`/cover?id=${s.album_id}`, by(s.title, s.artist), 'You said that the sound is fine', button('See spectrum', 'ghost', `data-spectrum="${e(s.path)}"`) + button('Show again', 'outline', `data-notok="${e(s.path)}"`))),
     ...state.albums.filter(a => under(a) && state.noHires.includes(nameOf(a))).map(a => item(cover(a), by(a.album, a.artist), 'You said that no better version exists', button('Show again', 'outline', `data-hires="${e(nameOf(a))}"`)))]);
-  if (!fakes.length && !rows.length && !poor.length) return empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', job.running)) + hidden;
+  if (!fakes.length && !rows.length && !poor.length) return empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', busy())) + waitNote() + hidden;
   return noKey() + section('Suspect songs', 'The sound does not match the quality of the file', fakes.map(s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
       button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (get ? copyOf(s) : searchFor(s.search)))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
     + section('Missing songs', 'On the release, but not in your library', rows.map(row => item(row.of ? cover(row.of) : '', by(row.album, row.artist), e(titles(row)), searchFor(row.search) + (get && row.songs.length ? songsOf(row) : ''))),
@@ -323,13 +342,13 @@ function attention() {
 function replaced() {
   const all = state.replaced, count = all.reduce((n, r) => n + r.files.length, 0);
   const paths = files => e(JSON.stringify(files.map(f => f.path))), n = files => files.length > 1 ? ` all ${files.length}` : '';
-  const actions = (files, what, some = '') => button(some ? 'Delete' : 'Delete for good', 'ghost', `data-tone="danger" data-delete="${paths(files)}" data-what="${e(what)}"`, job.running) + button(`Restore${n(files)}`, 'outline', `data-restore="${paths(files)}"`, job.running);
+  const actions = (files, what, some = '') => button(some ? 'Delete' : 'Delete for good', 'ghost', `data-tone="danger" data-delete="${paths(files)}" data-what="${e(what)}"`, busy()) + button(`Restore${n(files)}`, 'outline', `data-restore="${paths(files)}"`, busy());
   return section('Replaced files', `${plural(all.length, 'album')}, ${size(all.reduce((n, r) => n + r.size, 0))}. Nothing is deleted until you say so.`, all.map(r => {
     const open = unfolded.has(r.folder), of = albumOf(r.artist, r.album), several = r.files.length > 1;
     return `<div class="item open">${art(of ? cover(of) : '')}<div class="text"><b>${e(by(r.album, r.artist))}</b><span class="muted">${plural(r.files.length, 'old file')} · ${size(r.size)} · ${day(r.when)}</span></div>
       <div class="actions">${several ? button(open ? 'Hide songs' : 'Show songs', 'ghost', `data-unfold="${e(r.folder)}" aria-expanded="${open}"`) : ''}${actions(r.files, `${plural(r.files.length, 'old file')} of ${r.album}`)}</div>
       ${several && open ? `<div class="inner">${r.files.map(f => `<div><b>${e(f.title)}</b><span class="muted">${e([f.quality, size(f.size)].join(' · '))}</span>${actions([f], `the old file of “${f.title}”`, 'one')}</div>`).join('')}</div>` : ''}</div>`;
-  }), count > 1 ? button('Delete all for good', 'ghost', `data-tone="danger" data-deleteall`, job.running) : '')
+  }), count > 1 ? button('Delete all for good', 'ghost', `data-tone="danger" data-deleteall`, busy()) : '')
     || empty('inbox', 'No replaced files', 'When a better copy replaces a song, or you remove an album, the old files show up here.');
 }
 
@@ -346,11 +365,11 @@ function imports() {
 const ticked = row => ticks.get(row.folder) ?? !row.reasons.length;
 function duplicates() {
   const rows = state.duplicates, chosen = (rows || []).filter(ticked), looking = job.running && job.title === 'dedupe';
-  const top = `<a class="back" href="#settings/tools">${icon('back')}Tools</a>` + head('Duplicate albums', 'All songs of these albums are also in a larger album', rows?.length && !looking ? button(chosen.length ? `Remove ${plural(chosen.length, 'album')}` : 'Choose albums to remove', 'primary', 'data-dedupe', !chosen.length || job.running) : '');
+  const top = `<a class="back" href="#settings/tools">${icon('back')}Tools</a>` + head('Duplicate albums', 'All songs of these albums are also in a larger album', rows?.length && !looking ? button(chosen.length ? `Remove ${plural(chosen.length, 'album')}` : 'Choose albums to remove', 'primary', 'data-dedupe', !chosen.length || busy()) : '');
   if (looking) return top + '<p class="muted" role="status">Comparing the albums. This can take some minutes.</p>';
   if (!rows) return top + empty('library', 'Not looked for yet', '“Find duplicate albums” in Tools fills this list.', link('Open Tools', '#settings/tools'));
   if (!rows.length) return top + empty('check', 'No duplicate albums', 'No album has all its songs in a larger album.', link('Open Tools', '#settings/tools'));
-  return top + `<div class="section">${rows.map(row => {
+  return top + waitNote() + `<div class="section">${rows.map(row => {
     const id = `dup ${row.folder}`, open = unfolded.has(id), name = by(row.album, row.artist);
     const line = [row.year || '', plural(row.tracks, 'song'), row.lost.length ? `in place of it: ${row.kept.album}, ${plural(row.kept.tracks, 'song')}` : `all are also in ${row.kept.album}, ${plural(row.kept.tracks, 'song')}`].filter(Boolean).join(' · ');
     const songs = row.songs.map(s => `<div><b>${e(s.title)}</b><span class="${s.kept ? 'muted' : 'warn'}">${e(s.kept ? `${s.quality} here, ${s.kept} there` : `${s.quality}, only here`)}</span></div>`).join('');
@@ -364,7 +383,7 @@ function onTheWay() {
   const asked = (request, status, actions) => item(request.art || '', request.title || 'Download', status, actions);
   const send = request => `data-stop="${e(JSON.stringify(request))}"`;
   const searches = [...(job.request ? [asked(job.request, `Searching Soulseek${job.request.tool === 'better' ? ' for a better copy' : ''}`, button('Stop', 'outline', send(job.request), job.stopping))] : []),
-    ...job.waiting.map(request => asked(request, 'In the queue', button('Remove from queue', 'outline', send(request))))];
+    ...queued().map(request => asked(request, 'In the queue', button('Remove from queue', 'outline', send(request))))];
   return [...(downloads.error ? [] : Object.entries(downloads)).filter(([, d]) => ['active', 'checking'].includes(d.state)).map(([id, d]) => { const {title, art} = shownDownload(id, d); return item(art, title, e(progress(d)),
       d.state === 'active' ? `<div class="progress" role="progressbar" aria-label="${e(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.percent}"><span style="width:${d.percent}%"></span></div>` : ''); }), ...searches,
     ...state.waiting.filter(w => w.downloading).map(w => item('', w.name, 'Still downloading'))];
@@ -393,12 +412,12 @@ function general() {
     ${part('Connections', 'Optional services. Saved keys are never shown.', secret('set-slskd_key', 'slskd API key', slskd, 'A key is saved. Type a new one to replace it.', 'Downloads from Soulseek. The README tells how to make one.')
       + field('set-slskd_url', 'slskd address', 'Leave it as it is if slskd runs on this computer.', 'placeholder="http://127.0.0.1:5030"')
       + secret('set-genius_token', 'Genius token', token, 'A token is saved. Genius is the last source of lyrics.', 'Adds Genius as the last source of lyrics.')
-      + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', job.running) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', job.running) : ''}</div>` : ''))}
-    <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${job.running ? 'disabled' : ''}>Save</button></div></form>`;
+      + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
+    <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
 function tools() {
   const tool = (id, title, about, options, label, more = '') => `<form class="tool" data-tool="${id}"><div><h2>${title}</h2><p class="muted">${about}</p>${options.length ? `<div class="options">${options.map(([name, text]) => `<label><input class="input" type="checkbox" id="${id}-${name}"> ${text}</label>`).join('')}</div>` : ''}${more}</div>
-    <button class="btn" data-variant="outline" ${job.running ? 'disabled' : ''}>${label}</button></form>`;
+    <button class="btn" data-variant="outline" ${busy() ? 'disabled' : ''}>${label}</button></form>`;
   const rare = (id, ...fields) => `<details class="more" data-fold="${id}" ${unfolded.has(id) ? 'open' : ''}><summary>More options</summary><div class="pair">${fields.join('')}</div></details>`;
   const versions = [['', 'As in Settings'], ['explicit', 'Explicit'], ['clean', 'Clean'], ['radio', 'Radio edit']];
   return `<div class="section">${tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check')}
@@ -410,83 +429,115 @@ function tools() {
     + tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up') + '</div>';
 }
 const files = () => stack(state.files.map(({name, when}) => { const backup = name.endsWith('.zip'); return item(null, backup ? `Backup of ${day(when)}` : name, e(backup ? `Library database, import history and your marks · ${name}` : /\.m3u8?$/.test(name) ? 'Playlist' : name === 'missing.csv' ? 'List of missing songs' : 'List of songs'),
-    (backup ? button('Restore', 'outline', `data-unzip="${e(name)}"`, job.running) : '') + `<a class="btn" data-variant="outline" download="${e(name)}" href="/file?name=${encodeURIComponent(name)}">Download</a>`); }))
+    (backup ? button('Restore', 'outline', `data-unzip="${e(name)}"`, busy()) : '') + `<a class="btn" data-variant="outline" download="${e(name)}" href="/file?name=${encodeURIComponent(name)}">Download</a>`); }))
   || empty('settings', 'No files yet', 'Backups, playlists and lists of missing songs show up here.', link('Open Tools', '#settings/tools'));
 
 // ---- Drawing
 const route = () => { const [page, ...rest] = (location.hash.slice(1) || 'library').split('/'); return [Object.hasOwn(pages, page) ? page : 'library', rest.length ? decodeURIComponent(rest.join('/')) : undefined]; };
-let shown = '', place = '';
+let shown = '', place = '', from = '#library';
+const seen = {};  // How far each page was scrolled.
+// A redraw replaces the elements: not while the person presses a button, or has a menu or a list of choices open.
+let pressed = false, choosing = 0, late = false;
+const holding = () => pressed || document.querySelector('#view .menu[open]') || (document.activeElement?.tagName === 'SELECT' && $('view').contains(document.activeElement) && Date.now() < choosing);
+function release() { if (late && !holding()) { late = false; draw(); } }
 function draw() {
   if (away) {
-    const html = empty('alert', 'tunedex is not running', 'Start it again with “tunedex ui”. This page comes back by itself.', button('Try again', 'outline', 'data-refresh'));
+    $('activity').hidden = true;
+    const html = '<h1 class="sr-only">tunedex</h1>' + empty('alert', 'tunedex is not running', 'Start it again with “tunedex ui”. This page comes back by itself.', button('Try again', 'outline', 'data-refresh'));
     if (shown !== html) $('view').innerHTML = shown = html;
     return;
   }
   if (!state) return;
-  const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== location.hash;
-  const inbox = toImport().length + onTheWay().length + broken().length;
+  const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== (location.hash || '#library');
+  const inbox = toImport().length + onTheWay().length + broken().length + importing().length;
   const nav = [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
   if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
-  // An open list of choices would close: the next redraw does it.
-  if (!moved && document.activeElement?.tagName === 'SELECT' && $('view').contains(document.activeElement)) return;
-  if (page === 'settings') { form['set-auto'] ??= state.settings.auto; for (const [k, v] of Object.entries(state.settings.values)) if (!['genius_token', 'slskd_key'].includes(k)) form[`set-${k}`] ??= v; }
+  if (!moved && holding()) { late = true; return; }
+  if (moved) {
+    seen[place] = scrollY;
+    if (location.hash === '' || location.hash.startsWith('#library')) from = location.hash || '#library';
+  }
+  if (page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!['genius_token', 'slskd_key'].includes(k) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
   form.group ??= 'artist'; form.which ??= 'all'; form['check-unchecked'] ??= true;
   const html = pages[page](rest);
   if (html !== shown || moved) keepFocus(() => {
     $('view').innerHTML = shown = html;
     for (const [id, value] of Object.entries(form)) { const input = $(id); if (input?.type === 'checkbox') input.checked = value; else if (input) input.value = value; }
+    $('view').querySelectorAll('.tabs [aria-current]').forEach(tab => { tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 40; });
   });
   if (moved) {
-    const first = !place;
-    place = location.hash;
+    const first = !place, deeper = /^#(album|rematch|match)\b/.test(place), top = deeper && seen[location.hash || '#library'] || 0;
+    place = location.hash || '#library';
     document.title = `${$('view').querySelector('h1')?.textContent || 'tunedex'} · tunedex`;
-    if (!first) { scrollTo(0, 0); $('view').focus({preventScroll: true}); }
+    if (!first) { scrollTo(0, top); $('view').focus({preventScroll: true}); }
   }
 }
 // A redraw makes new elements: give the focus back to the one that stands for the old one.
+const sign = el => el.id || JSON.stringify([{...el.dataset, now: ''}, el.getAttribute('href')]);
+const twin = (tag, signed) => [...document.querySelectorAll(tag)].find(el => sign(el) === signed);
 function keepFocus(change) {
-  const old = document.activeElement, mark = el => el.id || JSON.stringify([{...el.dataset, now: ''}, el.getAttribute('href')]), before = old && mark(old), at = old?.selectionStart;
+  const old = document.activeElement, before = old && sign(old), at = old?.selectionStart;
   change();
   if (!old || old === document.body || old.isConnected) return;
-  const now = [...document.querySelectorAll(old.tagName)].find(el => mark(el) === before);
-  now?.focus({preventScroll: true});
-  if (at != null && now?.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
+  const now = twin(old.tagName, before);
+  if (!now) return $('view').focus({preventScroll: true}); // It is gone: go on from the page, not from its start.
+  now.focus({preventScroll: true});
+  if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
 }
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', playlist: 'Making a playlist',
   diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
+let told = '';
+// tunedex sends only the new lines of a log that the page has. `end`: how many lines that log has.
+function takeJob(now) {
+  const start = job.end - job.lines.length, more = now.number === job.number && now.first >= start && now.first <= job.end;
+  now.end = now.first + now.lines.length;
+  if (more) now.lines = [...job.lines.slice(0, now.first - start), ...now.lines].slice(-2000);
+  drawJob(now);
+}
 function drawJob(now) {
   job = now;
   if (job.running) closed = false;
-  const what = DOING[job.title] || (job.request || /download|better|repair/i.test(job.title) ? 'Searching Soulseek' : job.title), queue = job.waiting.length;
+  const what = DOING[job.title] || (job.request || /download|better|repair/i.test(job.title) ? 'Searching Soulseek' : job.title), queue = queued().length;
   const who = job.request?.title || (doing.title === job.title && doing.who), albums = importing(),
     count = job.after ? AFTER[job.after] : albums.length ? `${albums.filter(a => a.step in ENDS).length} of ${plural(albums.length, 'album')}` : job.total ? `${job.done} of ${plural(job.total, 'song')}` : '';
-  const html = !job.title || closed ? '' : `<div role="status"><p class="what">${e(what)}</p> ${who ? `<p class="who">${e(who)}</p>` : ''}
-    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : troubled() ? `${plural(troubled(), 'song')} with a problem` : job.failed ? 'Finished with problems, see the log' : 'Finished'}</p></div>
+  const end = job.running ? '' : job.stopping ? 'Stopped' : troubled() ? `${plural(troubled(), 'song')} with a problem` : job.failed ? 'Finished with problems, see the log' : 'Finished';
+  const news = job.title && !closed ? `${what}${who ? `, ${who}` : ''}: ${end || 'started'}` : '';
+  if (news && news !== told) $('live').textContent = told = news;
+  const html = starting && !job.running ? `<div><p class="what">Starting…</p></div><div></div>` : !job.title || closed ? '' : `<div><p class="what">${e(what)}</p> ${who ? `<p class="who">${e(who)}</p>` : ''}
+    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : end}</p></div>
     <div>${job.running ? button(queue ? 'Stop all' : 'Stop', 'outline', 'data-stop', job.stopping) : ''}${!job.running && troubled() ? button('Show problems', 'outline', 'data-problems') : ''}${button('Show log', !job.running && job.failed && !troubled() ? 'outline' : 'ghost', 'data-log')}${job.running ? '' : button('Close', 'ghost', 'data-done')}</div>`;
   const box = $('activity');
-  box.hidden = !html; box.toggleAttribute('data-running', job.running);
+  box.hidden = !html || away; box.toggleAttribute('data-running', job.running);
   if (box.dataset.now !== html) keepFocus(() => { box.innerHTML = box.dataset.now = html; });
   const stop = $('log').querySelector('[data-stop]');
   stop.hidden = !job.running || oldLog != null; stop.disabled = job.stopping; stop.textContent = queue ? 'Stop all' : 'Stop';
+  if ($('log').open) drawLog();
+}
+function drawLog() {
   const log = oldLog ?? job.lines.join('\n'), lines = $('lines');
   $('log-about').textContent = oldLog == null ? 'What tunedex is doing, line by line' : 'What this automatic import did';
   if (shownLog === log) return;
-  const end = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 40;
-  lines.replaceChildren(...colored(shownLog = log));
+  const end = lines.scrollHeight - lines.scrollTop - lines.clientHeight < 40, picked = getSelection();
+  // Only the new lines are added: a selection in the others stays.
+  if (shownLog && log.startsWith(shownLog)) lines.append(...colored((shownLog.match(/\x1b\[[\d;]*m/g)?.at(-1) || '') + log.slice(shownLog.length)));
+  else if (!picked.isCollapsed && lines.contains(picked.anchorNode) && job.running && oldLog == null) return; // Old lines were dropped: draw it once nothing is selected.
+  else lines.replaceChildren(...colored(log));
+  shownLog = log;
   if (end) lines.scrollTop = lines.scrollHeight;
 }
 // Terminal colors as spans: the codes of "\x1b[1;32m" become the classes a1 and a32. A reset has no style.
 const colored = text => text.split(/\x1b\[([\d;]*)m/).reduce((spans, part, i, parts) => {
-  if (i % 2 || !part) return spans;
+  if (i % 2 || !part) return spans; // A code, or nothing between two.
   const span = document.createElement('span');
   span.className = (parts[i - 1] ?? '').split(';').map(code => `a${+code}`).join(' ');
   span.textContent = part;
-  return [...spans, span];
+  spans.push(span);
+  return spans;
 }, []);
-function openLog() { if (!$('log').open) $('log').showModal(); $('lines').scrollTop = $('lines').scrollHeight; }
+function openLog() { if (!$('log').open) $('log').showModal(); drawLog(); $('lines').scrollTop = $('lines').scrollHeight; }
 function openSpectrum(path) {
   const s = state.suspects.find(s => s.path === path);
   if (!s) return;
@@ -515,7 +566,7 @@ function setImport(values) {
 function openOptions() {
   const box = $('options'), before = options('import'), all = ready();
   box.innerHTML = `<header><h2 id="options-title">Import options</h2><p class="muted">For the next import only</p></header><div class="checks">${IMPORT.map(([id, title, about]) => `<label><input class="input" type="checkbox" id="import-${id}" ${before[id] ? 'checked' : ''}><b>${title}</b>${about && `<span class="muted">${about}</span>`}</label>`).join('')}</div>
-    <footer>${button('Cancel', 'ghost', 'data-close')}${button('Keep for the next import', all.length ? 'outline' : 'primary', 'data-yes')}${all.length ? button(all.length === 1 ? 'Import 1 album' : `Import all ${all.length}`, 'primary', `data-yes data-import="${e(JSON.stringify(all.flatMap(w => w.folders)))}"`, job.running) : ''}</footer>`;
+    <footer>${button('Cancel', 'ghost', 'data-close')}${button('Keep for the next import', all.length ? 'outline' : 'primary', 'data-yes')}${all.length ? button(all.length === 1 ? 'Import 1 album' : `Import all ${all.length}`, 'primary', `data-yes data-import="${e(JSON.stringify(all.flatMap(w => w.folders)))}"`, busy()) : ''}</footer>`;
   box.returnValue = '';
   box.showModal();
   box.addEventListener('close', () => { if (box.returnValue !== 'yes') setImport(before); draw(); }, {once: true});
@@ -529,7 +580,7 @@ async function openSongs(id) {
 function drawSongs(at = 0) {
   const {g, artist, list, error} = group, x = list?.[at], total = x?.tracks.reduce((n, t) => n + (t[3] || 0), 0), discs = x?.tracks.at(-1)[0] > 1;
   const body = error ? `<p class="bad">${e(error)}</p>` : !list ? '<p class="muted" role="status">Asking MusicBrainz…</p>' : !x ? '<p class="muted">MusicBrainz has no list of songs for it.</p>'
-    : `<table class="songs plain"><tbody>${x.tracks.map(([disc, number, title, seconds]) => `<tr><td>${discs ? `${disc}-` : ''}${number}</td><td>${e(title)}</td><td>${clock(seconds)}</td></tr>`).join('')}</tbody></table>
+    : `<table class="songs plain">${columns('Number', 'Title', 'Length')}<tbody>${x.tracks.map(([disc, number, title, seconds]) => `<tr><td>${discs ? `${disc}-` : ''}${number}</td><td>${e(title)}</td><td>${clock(seconds)}</td></tr>`).join('')}</tbody></table>
       ${list.length > 1 ? `<div class="field"><label for="edition">Edition</label><select id="edition">${list.map((o, i) => `<option value="${i}" ${i === at ? 'selected' : ''}>${e([[o.media, o.year].filter(Boolean).join(', '), plural(o.tracks.length, 'song'), plural(o.releases, 'release')].join(' · '))}</option>`).join('')}</select></div>` : ''}`;
   $('songs').innerHTML = `<header><h2 id="songs-title">${e(g.title)}</h2><p class="muted">${e([artist, g.date.slice(0, 4), x ? `${plural(x.tracks.length, 'song')}${total ? `, ${Math.round(total / 60)} min` : ''}` : ''].filter(Boolean).join(' · '))}</p></header>${body}
     <footer>${button('Close', 'ghost', 'data-close')}${button('Copy the search words', 'ghost', `data-copy="${e(`${artist} ${g.title}`)}" data-said="Search words copied"`)}${link('Open in MusicBrainz', x ? `https://musicbrainz.org/release/${encodeURIComponent(x.release)}` : `https://musicbrainz.org/release-group/${encodeURIComponent(g.id)}`)}
@@ -541,43 +592,59 @@ let hush, undoing;
 function say(message, undo, bad = false) {
   const box = $('notice');
   undoing = undo;
-  box.hidden = false; box.setAttribute('role', bad ? 'alert' : 'status');
-  box.innerHTML = `${bad ? '' : icon('done')}<span class="${bad ? 'bad' : ''}">${e(message)}</span>${undo ? button('Undo', 'outline', 'data-undo') : ''}`;
-  clearTimeout(hush); hush = setTimeout(() => { box.hidden = true; }, 8000);
+  $(bad ? 'alarm' : 'live').textContent = ''; $(bad ? 'alarm' : 'live').textContent = message;
+  box.innerHTML = `${bad ? '' : icon('done')}<span class="${bad ? 'bad' : ''}">${e(message)}</span>${undo ? button('Undo', 'outline', 'data-undo') : ''}${bad ? button('Close', 'ghost', 'data-hush') : ''}`;
+  box.hidePopover(); box.showPopover(); // On top, also of an open dialog.
+  lasting = bad; quiet();
+  // What was pressed is gone: Undo would be far away for the keyboard.
+  if (undo && typed && [document.body, $('view')].includes(document.activeElement)) box.querySelector('[data-undo]').focus();
 }
+// A message leaves after a while, but not an error, nor while the person is on it.
+let lasting = false;
+function quiet() { clearTimeout(hush); if (!lasting) hush = setTimeout(() => $('notice').hidePopover(), 8000); }
 const fail = message => { if (!away) say(message, null, true); }; // While tunedex is away, the page says so already.
 async function call(path, body) {
   let response;
-  try { response = await fetch(path, body && {method: 'POST', headers: {'X-Tunedex': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+  try { response = await fetch(path, body ? {method: 'POST', headers: {'X-Tunedex': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {cache: 'no-store'}); } // Or Chromium waits for the same request before it.
   catch { away = true; draw(); throw Error('tunedex is not running'); }
-  away = false;
+  if (away) { away = false; shown = ''; drawJob(job); draw(); }
   const answer = await response.json();
   if (!response.ok) throw Error(answer.error);
   return answer;
 }
-let polling = false;
+let polling = false, loads = 0;
+const follow = () => { if (job.running && !polling) { polling = true; setTimeout(poll, 1000); } };
+const have = () => `number=${job.number ?? -1}&known=${job.end || 0}`;
+const getJob = () => call(`/api/job?${have()}`);
+// True if it worked. Only the newest answer counts: an older one may arrive after it.
 async function load() {
+  const mine = ++loads;
   try {
-    state = await call('/api/state');
-    for (const w of state.waiting) w.folders.forEach((folder, i) => { names[folder] = i ? folder.split('/').pop() : by(w.album || w.name, w.artist); });
-    drawJob(state.job); draw(); loadDownloads();
-    if (job.running && !polling) { polling = true; setTimeout(poll, 1000); }
-  } catch (error) { fail(`Cannot read the library: ${error.message}`); }
+    const now = await call(`/api/state?${have()}`);
+    if (mine !== loads) return true;
+    state = now;
+    for (const w of state.waiting) w.folders?.forEach((folder, i) => { names[folder] = i ? folder.split('/').pop() : by(w.album || w.name, w.artist); });
+    takeJob(state.job); draw(); loadDownloads(); follow();
+    return true;
+  } catch (error) { fail(`Cannot read the library: ${error.message}`); return false; }
 }
 async function poll() {
   try {
     const before = [job.request, job.waiting, job.stopping], albums = [job.albums, job.after];
-    drawJob(await call('/api/job'));
+    takeJob(await getJob());
     if (!job.running) { polling = false; await load(); return refreshMarks(); }
     if (!same([job.albums, job.after], albums)) draw();
     setTimeout(poll, 1000);
-    if (!same([job.request, job.waiting, job.stopping], before)) load(); // The next one of the queue started: show what the last one did.
+    if (!same([job.request, job.waiting, job.stopping], before)) { draw(); load(); if (!same(job.request, before[0])) refreshMarks(); } // The next one of the queue started: show what the last one did.
   } catch (error) { fail(`tunedex does not answer: ${error.message}`); setTimeout(poll, 5000); }
 }
+let looking = false, idle = 0;
 async function loadDownloads() {
-  if (!state?.settings.values.slskd_key || document.hidden || route()[0] === 'settings') return;
+  if (looking || !state?.settings.values.slskd_key || document.hidden || route()[0] === 'settings') return;
+  looking = true;
   let now;
   try { now = await call('/api/downloads'); } catch (error) { now = {error: error.message}; }
+  looking = false; idle = 0;
   const first = !asked;
   asked = true;
   if (same(now, downloads)) { if (first) draw(); return; }
@@ -586,21 +653,54 @@ async function loadDownloads() {
   draw();
   if (changed && !job.running) load();
 }
+// Every 5 seconds. With no download on its way, slskd is asked every 30 seconds.
+async function look() {
+  if (away || !state) return load();
+  if (document.hidden) return;
+  if (!polling && !starting) try { // Another window, or the repair of the downloads, may have started a task.
+    const now = await getJob();
+    if (!polling && now.number !== job.number) { takeJob(now); draw(); follow(); if (!job.running) load(); }
+  } catch {} // The next look tells.
+  if (job.running || ++idle >= 6 || downloads.error || Object.values(downloads).some(d => ['active', 'checking'].includes(d.state))) loadDownloads();
+}
+// Something small, that the page shows before tunedex has answered. If it fails, the page gets the truth.
 async function act(path, body) {
-  try { await call(path, body); await load(); return true; } catch (error) { fail(error.message); return false; }
+  try { await call(path, body); load(); return true; } catch (error) { await load(); fail(error.message); return false; }
+}
+// A task: the buttons turn grey at once.
+async function start(path, body) {
+  if (starting) return false;
+  starting = true; drawJob(job); draw();
+  let problem = '';
+  try { await call(path, body); takeJob(await getJob()); } catch (error) { problem = error.message; }
+  starting = false; drawJob(job); draw(); follow(); load();
+  if (problem) fail(problem);
+  return !problem;
 }
 async function run(body, who = '') {
   if (who) doing = {title: body.tool, who};
-  return act('/api/run', body);
+  return start('/api/run', body);
 }
+// Downloads. They show as queued at once. Returns those that tunedex refused.
 async function askFor(requests) {
-  const behind = job.running;
-  // One request each: each one can then be stopped, or taken out of the queue.
+  const behind = job.running, mine = requests.filter(r => !like(r, job.request) && !queued().some(w => like(w, r))), refused = [];
+  if (!mine.length) return refused;
+  sending = [...sending, ...mine]; drawJob(job); draw();
   let problem = '';
-  for (const request of requests) try { await call('/api/run', request); } catch (error) { problem = error.message; }
+  try { for (const r of (await call('/api/queue', {requests: mine})).refused) { problem = r.error; refused.push(r.request); } } catch (error) { problem = error.message; refused.push(...mine); }
+  try { takeJob(await getJob()); } catch {} // The next look tells.
+  sending = sending.filter(s => !mine.includes(s)); drawJob(job); draw(); follow(); load();
   if (problem) fail(problem); else if (behind) say('Added to the queue');
-  await load();
+  return refused;
 }
+async function stop(request) {
+  if (!request && queued().length && !await sure('Stop everything?', `The task that runs stops, and ${plural(queued().length, 'download')} in the queue ${queued().length === 1 ? 'is' : 'are'} dropped.`, 'Stop all', 'danger')) return;
+  if (!request || like(request, job.request)) job.stopping = true;
+  job.waiting = request ? job.waiting.filter(w => !like(w, request)) : [];
+  drawJob(job); draw();
+  act('/api/stop', request ? {request} : {});
+}
+const mark = (path, ok) => { const s = state.suspects.find(s => s.path === path); if (s) s.ok = ok; draw(); };
 async function hide(path, on, off, name) { if (await act(path, on)) say(`${name} is hidden`, () => act(path, off)); }
 async function startMatch(folders, artist, album, library = false) {
   Object.assign(form, {'match-artist': artist, 'match-album': album, 'match-release': ''});
@@ -613,23 +713,25 @@ async function loadMatches(folders, library) {
   draw();
   try { mine.list = await call('/api/matches', wanted); } catch (error) { mine.error = error.message; }
   mine.loading = false;
-  if (match === mine) draw();
+  if (match === mine) { $('live').textContent = mine.error || `${plural(mine.list.length, 'release')} found`; draw(); }
 }
 async function startImport(folders, more = {}) {
   const chosen = options('import'), rows = state.waiting.filter(w => folders.includes(w.folders?.[0]));
   doing = {title: 'Import', who: rows.length === 1 ? by(rows[0].album || rows[0].name, rows[0].artist) : plural(rows.length, 'album')};
-  if (!await act('/api/import', {folders, ...chosen, ...more})) return;
+  if (!await start('/api/import', {folders, ...chosen, ...more})) return;
   setImport({}); draw();
   if (chosen['dry-run']) openLog();
   else if (route()[0] === 'match') location.hash = '#inbox';
 }
 async function loadRecent() { try { recent = await call('/api/recent'); draw(); } catch {} } // Only a shortcut.
 async function loadDiscography(artist, fresh = false) {
-  const mine = disco = {loading: true, chosen: new Set()};
-  if (!fresh && location.hash !== '#discover') location.hash = '#discover';
+  const mine = disco = {loading: true, artist, chosen: new Set()};
+  const goal = artist ? `#discover/${artist.id}` : '#discover';
+  if (!fresh && (artist ? !location.hash.startsWith(goal) : location.hash !== goal)) location.hash = goal;
   draw();
   try {
     if (!artist) { mine.artists = await call('/api/artists', {name: form['artist-name'] || ''}); const exact = mine.artists.filter(a => a.exact); if (exact.length === 1) artist = exact[0]; }
+    if (artist && !location.hash.startsWith(`#discover/${artist.id}`)) { mine.artist = artist; if (route()[0] === 'discover') history.replaceState(null, '', `#discover/${artist.id}`); }
     if (artist) Object.assign(mine, {artist}, await call('/api/discography', {artist, fresh}));
   } catch (error) { mine.error = error.message; }
   mine.loading = false;
@@ -644,49 +746,81 @@ async function refreshMarks() {
 }
 async function getAlbums() {
   const albums = chosenGroups(), artist = disco.artist;
-  disco.chosen.clear();
-  await askFor(albums.map(g => ({tool: 'discography', artist: artist.id, albums: [g.id], title: by(g.title, artist.name), art: front(g.id)})));
+  const mine = disco;
+  mine.chosen.clear();
+  const refused = await askFor(albums.map(g => ({tool: 'discography', artist: artist.id, albums: [g.id], title: by(g.title, artist.name), art: front(g.id)})));
+  for (const request of refused) mine.chosen.add(request.albums[0]);
+  if (refused.length) draw();
 }
 
 const options = prefix => Object.fromEntries(Object.entries(form).filter(([k]) => k.startsWith(prefix + '-')).map(([k, v]) => [k.slice(prefix.length + 1), v]));
 async function saveSettings(values) {
+  const save = document.querySelector('#settings button:not([type])');
+  if (save) save.disabled = true;
   try {
     await call('/api/settings', values);
-    Object.keys(form).filter(k => k.startsWith('set-')).forEach(k => delete form[k]);
+    Object.keys(values).forEach(k => { delete form[`set-${k}`]; edited.delete(`set-${k}`); }); // Not what was typed in other fields.
     shown = ''; // The fields go back to what is saved.
     await load(); say('Settings saved');
   } catch (error) { fail(error.message); }
+  finally { if (save) save.disabled = false; }
 }
 
 // ---- Events
+const outside = (dialog, {clientX: x, clientY: y}) => { const box = dialog.getBoundingClientRect(); return x < box.left || x > box.right || y < box.top || y > box.bottom; };
+let downOutside = false;  // A text selection that ends outside does not close a dialog.
+document.addEventListener('pointerdown', event => {
+  pressed = true; typed = false;
+  downOutside = event.target.tagName === 'DIALOG' && outside(event.target, event);
+  if (event.target.tagName === 'SELECT') choosing = Date.now() + 15000;
+}, true);
+for (const name of ['pointerup', 'pointercancel']) document.addEventListener(name, () => setTimeout(() => { pressed = false; release(); }), true); // After the click.
+addEventListener('blur', () => { pressed = false; release(); });
+document.addEventListener('toggle', event => { if (event.target.matches?.('.menu') && !event.target.open) release(); }, true);
+document.addEventListener('focusout', event => {
+  if (event.target.tagName === 'SELECT') { choosing = 0; setTimeout(release); }
+  const menu = event.target.closest('.menu[open]');
+  if (menu && event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+  if ($('notice').contains(event.target)) quiet();
+});
+$('notice').addEventListener('focusin', () => clearTimeout(hush));
+$('notice').addEventListener('pointerenter', () => clearTimeout(hush));
+$('notice').addEventListener('pointerleave', () => quiet());
+document.addEventListener('invalid', event => { const fold = event.target.closest('details'); if (fold) fold.open = true; }, true);
+// A closed dialog gives the focus back by itself, unless a redraw replaced the button that opened it.
+let opener = '', typed = false;  // `typed`: the last action came from the keyboard.
+document.addEventListener('close', () => setTimeout(() => { if (document.activeElement === document.body || document.activeElement.closest('dialog:not([open])')) (twin('button', opener) || $('view')).focus({preventScroll: true}); }), true);
 document.addEventListener('click', async event => {
-  if (event.target.tagName === 'DIALOG') return event.target.close(); // Outside the box: on the backdrop.
+  pressed = false; choosing = 0; // What the click does is drawn at once.
+  if (event.target.tagName === 'DIALOG') { if (downOutside && outside(event.target, event)) event.target.close(); return; }
   const b = event.target.closest('button');
   for (const menu of document.querySelectorAll('.menu[open]')) if (b || event.target.closest('.menu a') || !menu.contains(event.target)) menu.open = false;
   if (!b) return;
   const d = b.dataset;
+  if (!b.closest('dialog')) opener = sign(b);
   if ('close' in d) return b.closest('dialog').close();
   if ('yes' in d) b.closest('dialog').close('yes'); // "Import all" in the options goes on below.
   if ('log' in d) openLog();
   else if ('problems' in d) openProblems();
   else if (d.autolog) { try { oldLog = await call(`/api/auto-log?id=${d.autolog}`) || 'systemd no longer keeps this log.'; drawJob(job); openLog(); } catch (error) { fail(error.message); } }
   else if ('done' in d) { closed = true; drawJob(job); }
-  else if ('undo' in d) { $('notice').hidden = true; undoing?.(); }
-  else if ('refresh' in d) { await load(); if (!away) say('The list is up to date'); }
+  else if ('undo' in d) { $('notice').hidePopover(); undoing?.(); }
+  else if ('hush' in d) $('notice').hidePopover();
+  else if ('refresh' in d) { b.disabled = true; if (await load()) say('The list is up to date'); b.disabled = false; }
   else if ('options' in d) openOptions();
   else if (d.copy) { try { await navigator.clipboard.writeText(d.copy); say(d.said); } catch { fail('The browser did not allow copying'); } }
   else if (d.clear) { form[d.clear] = ''; draw(); $(d.clear)?.focus(); }
   else if (d.find) { form['artist-name'] = d.find; loadDiscography(); }
   else if (d.unfold) { if (!unfolded.delete(d.unfold)) unfolded.add(d.unfold); draw(); }
-  else if ('stop' in d) { b.disabled = true; act('/api/stop', d.stop ? {request: JSON.parse(d.stop)} : {}); }
+  else if ('stop' in d) stop(d.stop && JSON.parse(d.stop));
   else if (d.ask) { $('spectrum').close(); askFor([JSON.parse(d.ask)]); }
   else if ('retryall' in d) askFor(broken().map(retryOf));
-  else if (d.hide) { if (await act('/api/hide-download', {id: d.hide})) { await loadDownloads(); say('Removed from the list'); } }
+  else if (d.hide) { delete downloads[d.hide]; draw(); if (await act('/api/hide-download', {id: d.hide})) say('Removed from the list'); }
   else if (d.spectrum) openSpectrum(d.spectrum);
-  else if (d.ok) { $('spectrum').close(); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
-  else if (d.notok) act('/api/ok', {path: d.notok, ok: false});
-  else if (d.nohires) hide('/api/no-hires', {name: d.nohires, recorded: true}, {name: d.nohires, recorded: false}, `“${d.nohires}”`);
-  else if (d.hires) act('/api/no-hires', {name: d.hires, recorded: false});
+  else if (d.ok) { $('spectrum').close(); mark(d.ok, true); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
+  else if (d.notok) { mark(d.notok, false); act('/api/ok', {path: d.notok, ok: false}); }
+  else if (d.nohires) { state.noHires.push(d.nohires); draw(); hide('/api/no-hires', {name: d.nohires, recorded: true}, {name: d.nohires, recorded: false}, `“${d.nohires}”`); }
+  else if (d.hires) { state.noHires = state.noHires.filter(name => name !== d.hires); draw(); act('/api/no-hires', {name: d.hires, recorded: false}); }
   else if (d.remove) { if (await sure('Remove this album?', `${d.what}. Its files go to Replaced files in the Inbox, so you can restore them.`, 'Remove album') && await run({tool: 'remove', folder: d.remove}, d.what)) location.hash = '#library'; }
   else if ('dedupe' in d) {
     const rows = state.duplicates.filter(ticked), gone = rows.flatMap(row => row.lost);
@@ -719,7 +853,7 @@ document.addEventListener('click', async event => {
   else if ('check' in d) { if (await run({tool: 'check'}, plural(state.albums.length, 'album'))) openLog(); }
   else if (d.forget) { const key = d.forget === 'slskd_key'; if (await sure(key ? 'Delete the slskd key?' : 'Delete the Genius token?', key ? 'Downloads from Soulseek stop working until you add a key.' : 'Genius is then no longer a source of lyrics.', 'Delete', 'danger')) saveSettings({[d.forget]: ''}); }
 });
-document.addEventListener('keydown', event => { const menu = event.key === 'Escape' && document.querySelector('.menu[open]'); if (menu) { menu.open = false; menu.querySelector('summary').focus(); } });
+document.addEventListener('keydown', event => { typed = true; const menu = event.key === 'Escape' && document.querySelector('.menu[open]'); if (menu) { menu.open = false; menu.querySelector('summary').focus(); } });
 document.addEventListener('toggle', event => { const id = event.target.dataset?.fold; if (id) unfolded[event.target.open ? 'add' : 'delete'](id); }, true);
 document.addEventListener('submit', async event => {
   event.preventDefault();
@@ -732,7 +866,7 @@ document.addEventListener('submit', async event => {
     saveSettings(values);
   }
   else if (f.dataset.tool === 'playlist') $('csv').click();
-  else if (f.dataset.tool === 'check' && form['check-unchecked'] && !form['check-fast'] && state.unchecked) { if (await act('/api/analyze', {})) openLog(); }
+  else if (f.dataset.tool === 'check' && form['check-unchecked'] && !form['check-fast'] && state.unchecked) { if (await start('/api/analyze', {})) openLog(); }
   else if (f.dataset.tool) {
     const tool = f.dataset.tool;
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
@@ -742,24 +876,30 @@ document.addEventListener('submit', async event => {
 document.addEventListener('change', async event => {
   if (event.target.dataset.tick) { ticks.set(event.target.dataset.tick, event.target.checked); draw(); }
   const file = event.target.id === 'csv' && event.target.files[0];
-  if (file && await run({tool: 'playlist', ...options('playlist'), filename: file.name, content: await file.text()})) openLog();
+  if (!file) return;
+  const content = await file.text();
+  event.target.value = ''; // The same file can be chosen again.
+  if (await run({tool: 'playlist', ...options('playlist'), filename: file.name, content})) openLog();
 });
+let typing;
+document.addEventListener('compositionend', event => { if (['find', 'inbox'].includes(event.target.id)) { form[event.target.id] = event.target.value; draw(); } });
 document.addEventListener('input', event => {
   const input = event.target;
   if (!input.id || input.type === 'file') return;
   if (input.id === 'edition') { drawSongs(Number(input.value)); return $('edition').focus(); }
   form[input.id] = input.type === 'checkbox' ? input.checked : input.value;
+  if (input.id.startsWith('set-')) edited.add(input.id);
   if (['group', 'which'].includes(input.id)) { input.blur(); draw(); $(input.id).focus(); }
-  else if (['find', 'inbox'].includes(input.id)) draw();
+  else if (['find', 'inbox'].includes(input.id)) { clearTimeout(typing); if (!event.isComposing) typing = setTimeout(draw, 120); }
   // These two exclude each other.
   else if (input.checked && ['check-fast', 'check-unchecked'].includes(input.id)) { const other = input.id === 'check-fast' ? 'check-unchecked' : 'check-fast'; form[other] = false; if ($(other)) $(other).checked = false; }
 });
 document.addEventListener('error', event => { if (event.target.tagName === 'IMG' && event.target.closest('.art')) { lost.add(event.target.getAttribute('src')); event.target.remove(); } }, true);
-addEventListener('hashchange', () => { draw(); loadDownloads(); });
-addEventListener('focus', () => { if (state && !job.running) load(); });
+addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]').forEach(box => box.close()); draw(); loadDownloads(); });
+addEventListener('focus', () => { if (state && !busy()) load(); });
 $('log').addEventListener('close', () => { oldLog = null; drawJob(job); });
-setInterval(() => away ? load() : loadDownloads(), 5000);
-setInterval(() => { if (state?.automatic && !document.hidden && !job.running) load(); }, 60000); // The timer imports without this page.
+setInterval(look, 5000);
+setInterval(() => { if (state?.automatic && !document.hidden && !busy()) load(); }, 60000); // The timer imports without this page.
 $('view').innerHTML = LOADING;
 load();
 loadRecent();

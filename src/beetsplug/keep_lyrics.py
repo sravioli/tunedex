@@ -1,10 +1,10 @@
-"""Keep lyrics that are stored in a tag beets does not read.
+"""Keep the lyrics of a file if no better ones are found.
 
-For FLAC and Ogg, beets reads lyrics only from LYRICS. Some taggers write
-UNSYNCEDLYRICS instead: beets never sees it, and the scrub plugin then
-deletes it as an unknown tag. After a match is applied (from_scratch clears
-the item's fields) and before the files are copied and scrubbed, this plugin
-copies such lyrics into the item, so beets keeps them and writes them as LYRICS.
+from_scratch clears the item's fields when a match is applied, so the lyrics in the
+file would be lost if the lyrics plugin finds none. And for FLAC and Ogg, beets reads
+only LYRICS: some taggers write UNSYNCEDLYRICS instead, which the scrub plugin deletes.
+This plugin is loaded after the lyrics plugin: it fills in the lyrics of the source file
+where that one found nothing, before the files are copied and scrubbed.
 """
 
 from __future__ import annotations
@@ -12,10 +12,18 @@ from __future__ import annotations
 import os
 
 from beets.plugins import BeetsPlugin
+from mediafile import MediaFile
 from mutagen import File as MutagenFile
 
 # Vorbis comment names, as mutagen gives them (case does not matter).
 OTHER_LYRICS_TAGS = ("UNSYNCEDLYRICS", "UNSYNCED LYRICS")
+
+
+def own_lyrics(path: str) -> str:
+    try:
+        return (MediaFile(path).lyrics or "").strip() or other_lyrics(path)
+    except Exception:  # An unreadable file: beets reports it itself.
+        return ""
 
 
 def other_lyrics(path: str) -> str:
@@ -39,12 +47,13 @@ def other_lyrics(path: str) -> str:
 class KeepLyricsPlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
-        self.register_listener("import_task_apply", self.import_task_apply)
+        self.import_stages = [self.fill]
 
-    def import_task_apply(self, session, task) -> None:
-        for item in getattr(task, "items", None) or []:  # Sentinel and archive tasks have no items.
+    def fill(self, session, task) -> None:
+        for item in task.imported_items():
             if not item.get("lyrics"):
-                text = other_lyrics(os.fsdecode(item.path))
+                text = own_lyrics(os.fsdecode(item.path))
                 if text:
                     item["lyrics"] = text
-                    self._log.debug("kept lyrics from another tag in {}", item.path)
+                    item.store()
+                    self._log.debug("kept the lyrics of {}", item.path)

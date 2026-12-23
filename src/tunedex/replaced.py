@@ -10,7 +10,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from contextlib import contextmanager
+from collections.abc import Iterable
+from contextlib import contextmanager, suppress
 from functools import lru_cache
 from pathlib import Path
 
@@ -73,18 +74,22 @@ def _tags(path: Path, mtime: float) -> Item | None:  # mtime: a changed file is 
 
 def files(folder: Path) -> dict[Path, Item]:
     """The files in `folder` with their tags. One that cannot be read is left out."""
-    found = ((path, _tags(path, path.stat().st_mtime)) for path in sorted(audio_files(folder)))
-    return {path: item for path, item in found if item}
+    found = {}
+    for path in sorted(audio_files(folder)):
+        with suppress(FileNotFoundError):  # It may be on its way back to the library.
+            if item := _tags(path, path.stat().st_mtime):
+                found[path] = item
+    return found
 
 
 class Tracks:
     """The tracks of a library, to find the one that took the place of a replaced file."""
 
-    def __init__(self, library: Library) -> None:
+    def __init__(self, items: Iterable[Item]) -> None:
         self.by_song: dict[tuple, list[Item]] = {}
         self.album_at: dict[Path, int] = {}
         self.album_of: dict[str, int] = {}
-        for item in library.items():
+        for item in items:
             self.by_song.setdefault(self.song(item), []).append(item)
             if item.album_id:
                 self.album_at[item.filepath.parent] = item.album_id
@@ -128,7 +133,7 @@ def restore(library: Library, root: Path, folder: Path, paths: list[Path]) -> se
 
     The copy that took the place of a file goes to `folder` in turn. All files are restored or none.
     """
-    record, tracks = read_record(folder), Tracks(library)
+    record, tracks = read_record(folder), Tracks(library.items())
     moves: list[tuple[Path, Item, Path, Item | None]] = []
     targets: set[tuple] = set()
     for path in paths:

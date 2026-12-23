@@ -72,7 +72,7 @@ def title_key(title: str) -> str:
 def search_words(*values: str) -> str:
     """The words to search a file-sharing network for: it matches them against file names, which
     rarely have the guests, the edition or the same punctuation ("Hearts/Wires")."""
-    return " ".join(re.sub(r"[\W_]+", " ", strip_edition(FEATURING.sub("", value))) for value in values).strip()
+    return " ".join(re.sub(r"[\W_]+", " ", strip_edition(FEATURING.sub("", VERSION_SUFFIX.sub("", value)))) for value in values).strip()
 
 
 def read_exportify(path: Path) -> list[Wanted]:

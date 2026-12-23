@@ -68,10 +68,10 @@ def make_config(
         plugin_names += [
             # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
             # keeping embedded art, before beets writes its own tags.
-            # keep_lyrics first: it saves UNSYNCEDLYRICS from scrub.
+            # clean_stop: replaygain would swallow Ctrl+C. keep_lyrics after lyrics: for songs without a result.
             # exact_art: no iTunes cover of another album when iTunes lacks this one.
             # deezer_art: a Deezer source, which fetchart only sees if loaded first.
-            "keep_lyrics", "scrub", "replaygain", *(["genius_clean", "lyrics"] if lyrics else []), "exact_art", "deezer_art", "fetchart", "embedart",
+            "scrub", "replaygain", "clean_stop", *(["genius_clean", "lyrics"] if lyrics else []), "keep_lyrics", "exact_art", "deezer_art", "fetchart", "embedart",
         ]
     if progress.VARIABLE in os.environ:
         plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
@@ -129,13 +129,13 @@ replaygain:
         genius_key=f"  genius_api_key: {json.dumps(genius_token)}\n" if genius_token else "",
     )
 
-    destination_yaml = json.dumps(str(destination))
+    destination_yaml = json.dumps(str(destination), ensure_ascii=False)  # YAML has no pairs of \\u for an emoji.
     # Lower-quality tracks replaced by an upgrade; delete them yourself when sure.
-    replaced_dir_yaml = json.dumps(str(library_db.with_suffix(".replaced")))
-    verdicts_yaml = json.dumps(str(verdicts_path(library_db)))
-    library_yaml = json.dumps(str(library_db))
+    replaced_dir_yaml = json.dumps(str(library_db.with_suffix(".replaced")), ensure_ascii=False)
+    verdicts_yaml = json.dumps(str(verdicts_path(library_db)), ensure_ascii=False)
+    library_yaml = json.dumps(str(library_db), ensure_ascii=False)
     # Per-library state file: the global one would let dry runs mark albums as imported.
-    statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")))
+    statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")), ensure_ascii=False)
     # Idempotent default: skip albums already imported (quality_upgrade switches
     # this to a per-track upgrade once it is loaded); --force replaces them
     # (quality_upgrade keep_all then keeps the old files).
@@ -244,7 +244,7 @@ def organizer_data_dir() -> Path:
     data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
     database_dir = data_home / "tunedex"
     database_dir.mkdir(parents=True, exist_ok=True)
-    return database_dir
+    return database_dir.resolve()  # The file lists hold resolved paths.
 
 
 def organizer_library_db(destination: Path) -> Path:

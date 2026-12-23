@@ -3,7 +3,10 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -11,7 +14,7 @@ import pytest
 from PIL import Image
 
 from beetsplug.quality_upgrade import quality
-from tunedex import check, config, diff, hires, importer, missing, scan
+from tunedex import check, config, diff, hires, importer, missing, scan, strays
 from tunedex.lyrics import formats, tags
 from tunedex.text import strip_edition
 
@@ -865,7 +868,7 @@ def test_auto_waits_and_does_not_repeat(tmp_path, monkeypatch):
     assert auto.due([album], db, now) == []  # Still arriving.
     later = now + auto.QUIET + 5
     assert auto.due([album], db, later) == [album]
-    auto.remember([album], db)
+    auto.strays.write_contents(auto.record_path(db), auto.contents([album]))
     assert auto.due([album], db, later) == []  # Tried, and no sure match.
     assert auto.due([album], db, now + auto.RETRY + 5) == [album]
     (album / "2.flac").touch()
@@ -1570,8 +1573,11 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     assert discography.progress([last()], transfers)["state"] == "done"
 
     # The virus check held one back: slskd has it, the source does not.
-    for name in ("01 Hexagram", "02 Minerva"):
-        (source / f"{name}.flac").write_bytes(b"")
+    for name in ("Deftones Deftones 2003/CD1/01 Hexagram", "Deftones Deftones Minerva/02 Minerva", "Other/01 Lucky You"):
+        (source / name).parent.mkdir(parents=True)
+        (source / f"{name}.flac").write_bytes(b"")  # The last is a song of another album.
+    lucky_file = source / "Deftones Deftones 2003" / "CD2" / "01 Lucky You.flac"
+    lucky_file.parent.mkdir()
     an_hour_later()
     discography.repair(library, library_db, [source])
     assert len(asked) == 3  # It may still be in the check.
@@ -1586,9 +1592,10 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     assert len(asked) == 3  # Without all sources nobody knows.
     assert status(tmp_path / "unplugged")["state"] == "done"
     assert (status()["state"], status()["left"], status()["checking"]) == ("held", 1, 0)
-    (source / "01 Lucky You.flac").write_bytes(b"")
+    lucky_file.write_bytes(b"")
     assert status()["state"] == "done"
-    (source / "01 Lucky You.flac").unlink()
+    lucky_file.unlink()
+    (source / "Other" / "01 Lucky You.flac").unlink()
     lucky = next(file for file in transfers if "Lucky" in file["filename"])
     assert discography.Downloads(library, library_db, [source]).song_status({"state": "done", "percent": 0, "file": lucky}) == {"state": "held", "percent": 0}
     discography.repair(library, library_db, [source])
@@ -1613,7 +1620,7 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     with pytest.raises(ValueError, match="not downloaded before"):
         discography.retry(["x"], library, library_db, [source])
     del people["fourth"]
-    (source / "01 Lucky You.flac").write_bytes(b"")
+    lucky_file.write_bytes(b"")
 
     # All of it fails: the whole album from the next person, in a folder of its own.
     discography.record_path(library_db).unlink()
@@ -1625,6 +1632,9 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     assert [(user, folder) for user, folder, _ in asked[2:]] == [("next", "Deftones Deftones 2003 copy 2/CD1"), ("next", "Deftones Deftones 2003 copy 2/CD2")]
     for file in transfers:
         file.update(state=ok, endedAt="2026-01-01T00:00:00.1234567Z") if file["state"] == "InProgress" else None
+    for name in ("CD1/01 Hexagram", "CD1/02 Minerva", "CD2/01 Lucky You"):
+        (source / "Deftones Deftones 2003 copy 2" / name).parent.mkdir(parents=True, exist_ok=True)
+        (source / "Deftones Deftones 2003 copy 2" / f"{name}.flac").touch()
     discography.repair(library, library_db, [source])
     assert len(asked) == 4 and last()["settled"]
 
@@ -1637,6 +1647,56 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     del people["offline"]
     assert not downloads.album("j", "Deftones", False, [1, 1, 1, 24, 48000])
     assert "nobody shares a better copy" in capsys.readouterr().out
+
+
+def test_downloads_know_their_own_folders(tmp_path, monkeypatch):
+    from tunedex import discography, soulseek, strays
+    from tunedex.soulseek import Copy, SlskdError
+    monkeypatch.setattr(discography, "editions", lambda group: (discography.Edition("Showbiz", "Muse", "1999", "CD", 1, (
+        discography.Track(1, 1, "Intro", 200.0), discography.Track(1, 2, "Uno", 200.0))),))
+    transfers, answers = [], []
+
+    class Fake(soulseek.Slskd):
+        find = staticmethod(lambda artist, words: [
+            Copy(user, rf"m\Muse\Showbiz\0{n} {t}.flac", 1, 16, 44100, 200, True, 1) for user in "ab" for n, t in ((1, "Intro"), (2, "Uno"))])
+
+        def transfers(self):
+            return list(transfers)
+
+        def download(self, copies, folder, batch=None):
+            transfers.extend({"username": c.user, "filename": c.filename, "batchId": batch, "state": "Completed, Succeeded",
+                              "endedAt": "2020-01-01T00:00:00Z"} for c in copies)
+            if answers:
+                raise answers.pop()
+    monkeypatch.setattr(soulseek, "connect", lambda: Fake("", ""))
+    source, library, db = tmp_path / "source", tmp_path / "library", tmp_path / "x.db"
+    downloads = discography.Downloads(library, db, [source])
+    assert downloads.album("11111111-a", "Showbiz", False) and downloads.album("22222222-b", "Showbiz", False)
+    record = discography.read_record(db)
+    assert [record[group][-1]["folders"] for group in record] == [["Muse Showbiz 1999"], ["Muse Showbiz 1999 22222222"]]
+
+    # Known by the folder, however the uploader writes the artist.
+    folder = source / "Muse Showbiz 1999"
+    folder.mkdir(parents=True)
+    for name in ("01 Intro", "02 Uno"):
+        (folder / f"{name}.flac").touch()
+    read = [strays.Album("MUSE (UK)", "Showbiz", [], folder)]
+    assert discography.downloads_of(read, db) == {folder: "11111111-a"}
+    downloads = discography.Downloads(library, db, [source])
+    assert downloads.status("11111111-a", transfers)["state"] == "done" and downloads.status("22222222-b", transfers)["state"] == "held"
+    # One transfer was cleared from slskd's list after its song came: it is not lost.
+    assert downloads.lost("11111111-a", record["11111111-a"][-1], transfers[1:]) == []
+    assert discography.unsettled(read, db) == {folder}
+
+    # Without an answer slskd may have the album: the record stays. After a refusal it goes.
+    answers[:] = [SlskdError("timed out")]
+    with pytest.raises(SlskdError):
+        downloads.album("33333333-c", "Showbiz", False)
+    assert discography.read_record(db)["33333333-c"][-1]["batches"]
+    transfers.clear()
+    answers[:] = [SlskdError("offline", 404), SlskdError("offline", 404)]
+    assert not downloads.album("44444444-d", "Showbiz", False)
+    assert "44444444-d" not in discography.read_record(db)
 
 
 def test_soulseek_blocked_artist(monkeypatch):
@@ -1724,3 +1784,542 @@ def test_downloaded_album_knows_its_release(tmp_path, monkeypatch):
     assert (plan.strays, plan.incomplete) == ([song], [album])
     album.artist = "Someone Else"
     assert discography.releases_of([album, song], library_db) == {}
+
+
+def test_ttml_times_and_roles():
+    from tunedex.lyrics.formats import is_word_synced, parse_ttml_time, ttml_to_enhanced_lrc
+    assert [parse_ttml_time(value) for value in ("9.731", "1:02.345", "1.5s", "250ms", "x")] == [9731, 62345, 1500, 250, None]
+    ttml = """<tt xmlns:ttm="t"><body><p begin="9.731"><span begin="9.731">Hello</span>
+        <span begin="10.2">world</span><span ttm:role="x-translation">Ciao</span></p></body></tt>"""
+    lyrics, words = ttml_to_enhanced_lrc(ttml)
+    assert words and lyrics == "[00:09.73]<00:09.73>Hello <00:10.20>world"
+    assert is_word_synced(lyrics) and is_word_synced(f"[ti:X]\n{lyrics}")
+    assert not is_word_synced(f"Hello there\n{lyrics}")  # Written by an older version: to be fetched again.
+
+
+def test_lyrics_of_another_song_are_refused(monkeypatch):
+    from tunedex.lyrics import providers, same_song
+    first, second = "[00:01.00]Hello darkness my old friend I've come to talk", "[00:09.00]Never gonna give you up never gonna let you down"
+    assert same_song(first, "[00:01.10]<00:01.10>Hello <00:01.50>darkness, my old friend\n[00:05.00]I've come to talk with you")
+    assert not same_song(first, second) and same_song("", second)
+
+    def itunes(*songs):
+        rows = [{"trackId": i, "trackName": name, "artistName": "Pink Floyd", "trackTimeMillis": seconds * 1000} for i, (name, seconds) in enumerate(songs, 1)]
+        monkeypatch.setattr(providers, "http_get", lambda *args, **options: (json.dumps({"results": rows}).encode(), {}))
+        return providers.lookup_apple_track_id("Another Brick in the Wall, Pt. 1", "Pink Floyd", "", 190)
+    assert itunes(("Another Brick in the Wall, Pt. 2", 190)) is None
+    assert itunes(("Another Brick in the Wall, Pt. 1", 460), ("Another Brick in the Wall, Pt. 1", 191)) == "2"
+
+
+def test_lyrics_sync_touches_only_changed_files(tmp_path, monkeypatch):
+    from tunedex import lyrics
+    calls = []
+    monkeypatch.setattr(lyrics, "run_beets", lambda command, **options: calls.append(command) or 0)
+    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda path, *rest: ("upgraded" if path.stem == "a" else "miss", []))
+    for name in "ab":
+        (tmp_path / f"{name}.flac").touch()
+    assert lyrics.lyrics_pass(tmp_path / "c.yaml", [tmp_path / "a.flac", tmp_path / "b.flac"], 1, False)
+    assert [command[-1] for command in calls] == [f"path:{tmp_path}/a.flac"]
+    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda *args: ("miss", []))
+    assert lyrics.lyrics_pass(tmp_path / "c.yaml", [tmp_path / "a.flac"], 1, False) and len(calls) == 1  # Never the whole library.
+
+
+def test_other_recordings_are_not_editions():
+    from tunedex.text import is_live, norm_match, strip_edition
+    assert strip_edition("1989 (Taylor's Version)") == "1989 (Taylor's Version)" and strip_edition("Help! (2009 Version) [Deluxe]") == "Help!"
+    assert norm_match("÷") != norm_match("×") and norm_match("かき") != norm_match("かぎ") and norm_match("Beyoncé") == "beyonce"
+    for title in ("X (Live)", "X (Live at Wembley)", "X [Live 1993]", "X - Live", "X (Acoustic, Live)", "X (2011 Live Version)"):
+        assert is_live(title), title
+    for title in ("Song (Where We Live)", "Alive (Live Your Life)", "Live Forever"):
+        assert not is_live(title), title
+
+
+def test_verdict_needs_a_working_ffmpeg_and_follows_the_audio(tmp_path, monkeypatch):
+    import subprocess
+
+    from mutagen.flac import FLAC
+
+    from tunedex import spectrum
+    track, record = tmp_path / "a.flac", tmp_path / "v.json"
+
+    def noise(seed):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"anoisesrc=d=2:r=44100:seed={seed}", str(track)], check=True)
+    noise(1)
+    results = [None, ["fake"], []]
+    monkeypatch.setattr(spectrum, "analyze", lambda *args: results.pop(0))
+    verdicts = spectrum.Verdicts(record)
+    assert verdicts.notes(track) == [] and not verdicts.entries  # ffmpeg failed: look again.
+    assert verdicts.notes(track) == ["fake"]
+    audio = FLAC(track)
+    audio["title"] = "New tag"
+    audio.save()
+    assert verdicts.notes(track) == ["fake"] and len(results) == 1
+    noise(2)  # As long as the first.
+    assert verdicts.notes(track) == [] and not results
+
+
+def test_check_survives_an_odd_file(tmp_path, monkeypatch, capsys):
+    import subprocess
+
+    from mutagen.oggopus import OggOpus
+
+    from tunedex import check
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    library = tmp_path / "library"
+    library.mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", str(library / "a.opus")], check=True)
+    audio = OggOpus(library / "a.opus")
+    audio["metadata_block_picture"] = "no base64!"
+    audio.save()
+    (tmp_path / "out.flac").write_bytes(b"x")
+    (library / "b.flac").symlink_to(tmp_path / "out.flac")
+    assert check.check_tracks(library, decode=False) == 1
+    out = capsys.readouterr().out
+    assert "unreadable: 2" in out and "decode errors: not checked" in out
+
+
+def noise(path: Path, bits: int = 16, seconds: int = 1, **tags) -> None:
+    from mediafile import MediaFile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"anoisesrc=d={seconds}:r=44100:a=0.3",
+                    "-sample_fmt", "s32" if bits == 24 else "s16", str(path)], check=True)
+    media = MediaFile(path)
+    for name, value in ({"artist": "Art", "albumartist": "Art", "album": "Alb", "year": 2001} | tags).items():
+        setattr(media, name, value)
+    media.save()
+
+
+def real_import(tmp_path: Path, *folders: Path, plugins: str = "quality_upgrade,inline", **options) -> subprocess.Popen:
+    """beets itself, with the settings of tunedex, but without network."""
+    from tunedex.config import BEET, make_config
+    settings = tmp_path / "run.yaml"
+    settings.write_text(make_config(tmp_path / "lib", tmp_path / "b.db", as_is=True, auto=True, **options))
+    return subprocess.Popen([*BEET, "-c", str(settings), "-p", plugins, "import", *map(str, folders)],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            env={**os.environ, "BEETSDIR": str(tmp_path)})
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("force", [False, True])
+def test_two_copies_in_one_import_leave_the_sources_alone(tmp_path, force):
+    from beets.library import Library
+    for name, bits in (("A", 16), ("B", 24)):
+        for number, title in enumerate(("One", "Two"), 1):
+            noise(tmp_path / name / f"{number}.flac", bits, title=title, track=number)
+    run = real_import(tmp_path, tmp_path / "A", tmp_path / "B", force=force)
+    assert run.wait(60) == 0, run.stdout.read()
+    assert len(list((tmp_path / "A").iterdir())) == len(list((tmp_path / "B").iterdir())) == 2
+    items = list(Library(str(tmp_path / "b.db"), directory=str(tmp_path / "lib")).items())
+    assert [item.bitdepth for item in items] == [24, 24] and all(item.filepath.is_relative_to(tmp_path / "lib") for item in items)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_better_copy_of_one_intro_keeps_the_other(tmp_path):
+    from beets.library import Library
+    for number, title in enumerate(("Intro", "Song", "Intro"), 1):
+        noise(tmp_path / "A" / f"{number}.flac", title=title, track=number)
+    noise(tmp_path / "B" / "1.flac", 24, title="Intro", track=1)
+    for folder in "AB":
+        assert real_import(tmp_path, tmp_path / folder).wait(60) == 0
+    items = Library(str(tmp_path / "b.db"), directory=str(tmp_path / "lib")).items()
+    assert sorted((item.track, item.bitdepth) for item in items) == [(1, 24), (2, 16), (3, 16)]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_import_goes_on_after_a_failed_copy(tmp_path):
+    from beets.library import Library
+    noise(tmp_path / "A" / "1.flac", title="One", track=1)
+    noise(tmp_path / "A" / "2.flac", title="Two", track=2)
+    noise(tmp_path / "B" / "1.flac", 24, title="One", track=1)
+    assert real_import(tmp_path, tmp_path / "A").wait(60) == 0
+    database = tmp_path / "b.db"
+    # As if the import of B had stopped between the database and the copy.
+    library = Library(str(database), directory=str(tmp_path / "lib"))
+    item = next(item for item in library.items() if item.track == 1)
+    item.filepath.unlink()
+    item.path = os.fsencode(tmp_path / "B" / "1.flac")
+    item.store()
+    assert [track.number for track in strays.library_albums(database, tmp_path / "lib")[0].tracks] == [2]
+    assert real_import(tmp_path, tmp_path / "B").wait(60) == 0
+    items = list(Library(str(database), directory=str(tmp_path / "lib")).items())
+    assert sorted((item.track, item.bitdepth) for item in items) == [(1, 24), (2, 16)]
+    assert all(item.filepath.is_file() and item.filepath.is_relative_to(tmp_path / "lib") for item in items)
+    assert (tmp_path / "B" / "1.flac").is_file()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_stop_ends_an_import_that_measures_the_loudness(tmp_path):
+    import signal
+    for number in range(8):
+        noise(tmp_path / f"A{number}" / "1.flac", seconds=60, title="One", track=1, album=f"Alb{number}")
+    run = real_import(tmp_path, *(tmp_path / f"A{number}" for number in range(8)),
+                      plugins="quality_upgrade,inline,replaygain,clean_stop")
+    deadline = time.time() + 30
+    while not list((tmp_path / "lib").rglob("*.flac")) and time.time() < deadline:
+        time.sleep(0.02)
+    run.send_signal(signal.SIGINT)
+    try:
+        run.communicate(timeout=20)
+    finally:
+        run.kill()
+    assert len(list((tmp_path / "lib").rglob("*.flac"))) < 8
+
+
+def test_job_sends_only_new_lines_and_a_stop_is_no_failure():
+    from tunedex import ui
+    job, gate = ui.Job(), threading.Event()
+
+    def work(job):
+        job.lines.append("one")
+        gate.wait(5)
+        return 1
+    job.start("Download", work, {"songs": ["a"], "title": "A"})
+    while not job.lines:
+        time.sleep(0.01)
+    state = job.state()
+    job.lines.append("two")
+    assert job.state(state["number"], 1)["lines"] == ["two"] and job.state(99, 1)["lines"] == ["one", "two"]
+    job.start("Download", work, {"songs": ["a"], "title": "Another title"})  # The same download.
+    assert not job.waiting
+    job.stop()
+    job.start("Download", lambda job: 0, {"songs": ["b"]})  # Asked for while the other one stops.
+    gate.set()
+    job.thread.join(5)
+    assert not job.failed and not job.running
+    job.close()
+    with pytest.raises(ui.Busy):
+        job.start("Import", work)
+
+
+def test_strays_and_history(tmp_path):
+    import pickle
+    track = strays.Track
+    lone = strays.Album("Art", "Alb", [track(1, 1, 0, "One")], Path("/a"))
+    single = strays.Album("Art", "One", [track(1, 1, 0, "One")], Path("/b"))
+    plan = strays.plan([lone, single], [strays.Album("Art", "Alb", [track(1, i, 3, str(i)) for i in (2, 3)], release="x", id=1)])
+    assert plan.strays == [lone] and plan.normal == [single]
+    for name in ("Box/A", "Box/B"):
+        (tmp_path / name).mkdir(parents=True)
+        (tmp_path / name / "1.flac").touch()
+    history = tmp_path / "s.pickle"
+    history.write_bytes(pickle.dumps({"taghistory": {(os.fsencode(tmp_path / "Box/A"),)}}))
+    assert importer.not_imported([tmp_path / "Box"], history) == [tmp_path / "Box"]  # B is not in yet.
+    strays.remember(history, [tmp_path / "Box"])
+    assert importer.not_imported([tmp_path / "Box"], history) == []
+    (tmp_path / "Foo; Bar").mkdir()
+    assert importer.skipped_albums(f"skip {tmp_path}/Foo; Bar\n") == [tmp_path / "Foo; Bar"]
+
+
+def test_a_download_stuck_in_a_queue_is_given_up(tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from tunedex import discography, soulseek
+    from tunedex.playlist import Wanted
+    monkeypatch.setattr(discography, "editions", lambda group: (discography.Edition("Showbiz", "Muse", "1999", "CD", 1, (
+        discography.Track(1, 1, "Sunburn", 200.0), discography.Track(1, 2, "Uno", 200.0))),))
+    transfers, cancelled, people = [], [], ["a"]
+
+    def copy(user, n, t):
+        return soulseek.Copy(user, rf"m\Muse\Showbiz\0{n} {t}.flac", 1, 16, 44100, 200, True, 1)
+
+    class Fake(soulseek.Slskd):
+        find = staticmethod(lambda artist, words: [copy(user, n, t) for user in people for n, t in ((1, "Sunburn"), (2, "Uno"))])
+
+        def transfers(self):
+            return list(transfers)
+
+        def download(self, copies, folder, batch=None):
+            transfers.extend({"id": f"{c.user}{len(transfers)}", "username": c.user, "filename": c.filename, "batchId": batch,
+                              "state": "Queued, Remotely", "requestedAt": datetime.now(UTC).isoformat()} for c in copies)
+
+        def call(self, method, path, *args, **kwargs):
+            assert method == "DELETE"
+            cancelled.append(path)
+            if len(cancelled) == 1:
+                raise soulseek.SlskdError("gone", 404)
+    monkeypatch.setattr(soulseek, "connect", lambda: Fake("", ""))
+    source, library, db = tmp_path / "source", tmp_path / "library", tmp_path / "x.db"
+    source.mkdir()
+
+    def age(file, hours):
+        file["requestedAt"] = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+    assert discography.Downloads(library, db, [source]).album("g", "Showbiz", False)
+    age(transfers[0], 23)
+    assert not soulseek.stuck(transfers[0]) and not soulseek.stuck({"state": "Queued, Remotely"})
+    age(transfers[0], 25)
+    assert soulseek.stuck(transfers[0]) and not soulseek.stuck(transfers[0] | {"state": "InProgress"})
+    assert not soulseek.stuck(transfers[0] | {"state": "Queued, Locally"})  # slskd itself holds it back.
+
+    discography.repair(library, db, [source])
+    assert len(transfers) == 2 and not cancelled  # Nobody else has it: the place in the queue stays.
+    people.append("b c/")
+    record = discography.read_record(db)
+    record["g"][-1]["repaired"] = 0
+    discography.record_path(db).write_text(json.dumps(record))
+    discography.repair(library, db, [source])
+    assert [file["username"] for file in transfers] == ["a", "a", "b c/"]
+    assert cancelled == ["transfers/downloads/a/a0"]  # That slskd no longer knows it is no problem.
+
+    # The same for a single song.
+    transfers[:] = transfers[1:2]
+    age(transfers[0], 30)
+    transfers[0]["username"] = "x y/"
+    assert soulseek.progress(Wanted("Uno", ["Muse"], "Showbiz", 200.0, ""), transfers) == {"state": "failed", "percent": 0}
+    soulseek.run([Wanted("Uno", ["Muse"], "Showbiz", 200.0, "")])
+    assert len(transfers) == 2 and cancelled[1:] == ["transfers/downloads/x%20y%2F/a1"]
+
+
+def test_import_needs_space(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    folder, library = tmp_path / "a", tmp_path / "lib"
+    folder.mkdir()
+    library.mkdir()
+    (folder / "1.flac").write_bytes(b"x" * 1000)
+    assert importer.lacks_space([folder], library, False) == ""
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=10))
+    monkeypatch.setattr(importer, "clones", lambda *args: False)
+    assert "Not enough space" in importer.lacks_space([folder], library, False)
+    assert importer.lacks_space([folder], library, True) == ""  # A move on the same disk.
+    monkeypatch.setattr(importer, "clones", lambda *args: True)
+    assert importer.lacks_space([folder], library, False) == ""
+
+
+def test_the_page_reads_the_library_once_and_again_after_a_change(tmp_path, monkeypatch):
+    from beets.library import Item, Library
+
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    site = ui.Site(tmp_path / "lib", [], None)
+    assert site.read() == ([], [], ([], [], 0))
+    site.library_db.parent.mkdir(parents=True, exist_ok=True)
+
+    def add(title):
+        Library(str(site.library_db), directory=str(tmp_path / "lib")).add_album(
+            [Item(title=title, album=title, albumartist="B", path=os.fsencode(tmp_path / "lib" / f"{title}.flac"))])
+        os.utime(site.library_db, (time.time() - 60, time.time() - 60 + len(title)))
+    add("One")
+    first = site.read()
+    assert [item.title for item in first[1]] == ["One"] and site.read() is first
+    add("Three")
+    assert {item.title for item in site.read()[1]} == {"One", "Three"}
+    changed = site.read()
+    site.verdicts_record.write_text("{}")  # Just now: it may change again within the same tick.
+    assert site.read() is not changed and site.read() is not site.read()
+
+
+def test_repair_gives_way_to_an_import():
+    from tunedex import ui
+    job, ran = ui.Job(), []
+
+    def repair(job):
+        ran.append("repair")
+        while not job.stopping:
+            time.sleep(0.01)
+        return 1
+    gate = threading.Event()
+    job.start(ui.REPAIR, repair)
+    assert not job.occupied()
+    job.start("Download", lambda job: ran.append("download"), {"songs": ["a"]})
+    job.start("Import", lambda job: ran.append("import") or not gate.wait(5))
+    with pytest.raises(ui.Busy, match="Another task is running"):
+        job.start("Import", repair)
+    assert job.asked() == [{"songs": ["a"]}] and job.state()["waiting"] == [{"songs": ["a"]}]
+    gate.set()
+    job.thread.join(5)
+    assert ran == ["repair", "import", "download"] and not job.running and not job.failed
+
+
+def test_long_log_is_shortened_between_tasks(monkeypatch):
+    from tunedex import ui
+    monkeypatch.setattr(ui, "LOG_LINES", 3)
+    job, gates = ui.Job(), [threading.Event(), threading.Event()]
+
+    def work(name, gate):
+        def run(job):
+            job.lines.extend(f"{name}{i}" for i in range(4))
+            gate.wait(5)
+        return run
+    job.start("Download", work("a", gates[0]), {"songs": ["a"]})
+    job.start("Download", work("b", gates[1]), {"songs": ["b"]})
+    while len(job.lines) < 4:
+        time.sleep(0.01)
+    seen = job.state()
+    assert (seen["first"], seen["lines"]) == (1, ["a1", "a2", "a3"])
+    gates[0].set()
+    while "b3" not in job.lines:
+        time.sleep(0.01)
+    assert job.lines == ["a2", "a3", "", "b0", "b1", "b2", "b3"]
+    assert job.state(seen["number"], 4)["lines"] == ["b1", "b2", "b3"]  # Never more than the limit.
+    assert job.state(seen["number"], 8)["lines"] == ["b3"] and job.state(seen["number"], 9)["lines"] == []
+    gates[1].set()
+    job.thread.join(5)
+
+
+def test_several_downloads_are_queued_at_once(tmp_path, monkeypatch):
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    started = []
+    monkeypatch.setattr(ui.Site, "run_commands", lambda site, title, *commands, request=None, **k: started.append(request))
+    site = ui.Site(tmp_path / "lib", [], None)
+    good = {"tool": "repair", "albums": ["1c9f1380-2516-4fc9-a3e6-f9f61941d090"]}
+    bad = [{"tool": "backup"}, {"tool": "repair", "albums": ["x"]}, {}]
+    refused = site.queue_downloads([good, *bad, good])
+    assert started == [good, good] and [entry["request"] for entry in refused] == bad and all(entry["error"] for entry in refused)
+
+
+def test_song_made_from_a_lossy_file():
+    import numpy as np
+
+    from tunedex.spectrum import judge
+
+    def pcm(rate, drop):
+        spectrum = np.fft.rfft(np.random.default_rng(1).normal(0, 0.1, rate * 4))
+        spectrum[np.fft.rfftfreq(rate * 4, 1 / rate) > 20000] *= 10 ** (-drop / 20)
+        signal = np.fft.irfft(spectrum)
+        return (np.stack([signal, signal], axis=1) * 2**31).astype("<i4")
+    assert "made from a lossy file: the sound stops at 20" in judge(pcm(44100, 30), 44100, 16)[0]
+    assert judge(pcm(44100, 20), 44100, 16) == [] and judge(pcm(96000, 30), 96000, 24) == []
+    assert "upsampled" in judge(pcm(96000, 60), 96000, 24)[0]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_analyze_reads_real_files(tmp_path, monkeypatch):
+    from mutagen.flac import FLAC
+
+    from tunedex import spectrum
+    real, lossy, fake = tmp_path / "real.flac", tmp_path / "a.mp3", tmp_path / "fake.flac"
+    noise(real, seconds=6)
+    for old, new, options in ((real, lossy, ["-b:a", "320k"]), (lossy, fake, ["-sample_fmt", "s16"])):
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(old), *options, str(new)], check=True)
+    assert spectrum.analyze(real, FLAC(real).info) == []
+    assert "made from a lossy file" in spectrum.analyze(fake, FLAC(fake).info)[0]
+
+    # A song that passed with the old limit is looked at again, once.
+    verdicts = spectrum.Verdicts(tmp_path / "v.json")
+    assert verdicts.notes(fake)
+    entry = verdicts.entries[str(fake)]
+    verdicts.entries[str(fake)] = {"stamp": entry["stamp"], "notes": [], "ok": False}
+    assert verdicts.notes(fake) and verdicts.entries[str(fake)] == entry
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert spectrum.analyze(real, FLAC(real).info) is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_lyrics_reach_the_files(tmp_path, monkeypatch):
+    from mutagen.flac import FLAC
+    from mutagen.id3 import ID3
+
+    from tunedex import lyrics
+    words = "[00:01.00]<00:01.00>One <00:01.50>two\n[00:03.20]Line only"
+    flac, mp3 = tmp_path / "a.flac", tmp_path / "a.mp3"
+    noise(flac, title="Song")
+    noise(mp3, title="Song")
+    assert tags.write_embedded_lyrics(flac, words, "Test") and tags.write_embedded_lyrics(mp3, words, "Test")
+    assert FLAC(flac)["lyrics"] == [words] and FLAC(flac)["lyrics_source"] == ["Test"] and FLAC(flac)["title"] == ["Song"]
+    [timed] = ID3(mp3).getall("SYLT")
+    assert timed.text == [("One ", 1000), ("two", 1500), ("Line only", 3200)]
+    assert str(ID3(mp3)["USLT::eng"]) == words
+
+    def no_network(*args):
+        raise AssertionError("asked for lyrics")
+    monkeypatch.setattr(lyrics, "lookup_apple_track_id", no_network)
+    for path in (flac, mp3):  # Word for word already: nothing is better.
+        assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "kept"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_lyrics_pass_keeps_the_entries_of_missing_files(tmp_path, monkeypatch):
+    from beets.library import Library
+
+    from tunedex import lyrics
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    folder, library = tmp_path / "A", tmp_path / "lib"
+    for number, title in enumerate(("One", "Two"), 1):
+        noise(folder / f"{number}.flac", title=title, track=number)
+    assert real_import(tmp_path, folder).wait(60) == 0
+    db = config.organizer_library_db(library)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(tmp_path / "b.db", db)
+    songs = sorted(library.rglob("*.flac"))
+
+    def worker(paths, jobs, force, upgraded):
+        tags.write_embedded_lyrics(songs[0], "[00:01.00]New", "Test")
+        os.utime(songs[0], (time.time() + 5,) * 2)  # beets compares whole seconds.
+        songs[1].unlink()
+        upgraded.extend(songs)
+    monkeypatch.setattr(lyrics, "lyrics_worker", worker)
+    lyrics.lyrics_pass(config.write_config(library, db), songs, 1, False)
+    items = sorted(Library(str(db), directory=str(library)).items(), key=lambda item: item.track)
+    assert [item.title for item in items] == ["One", "Two"] and items[0].lyrics == "[00:01.00]New"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("flac"), reason="needs ffmpeg and flac")
+def test_check_tells_a_good_library_from_a_bad_one(tmp_path, monkeypatch, capsys):
+    from beets.library import Library
+    from mediafile import Image as Cover
+    from mediafile import MediaFile
+
+    from tunedex import cli
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    picture = io.BytesIO()
+    Image.new("RGB", (1000, 1000)).save(picture, "JPEG")
+    for number, title in enumerate(("One", "Two"), 1):
+        song = tmp_path / "A" / f"{number}.flac"
+        noise(song, title=title, track=number, rg_track_gain=-3.0, rg_album_gain=-3.0, rg_track_peak=0.5, rg_album_peak=0.5)
+        media = MediaFile(song)
+        media.images = [Cover(picture.getvalue())]
+        media.save()
+    assert real_import(tmp_path, tmp_path / "A").wait(60) == 0
+    library = tmp_path / "lib"
+    db = config.organizer_library_db(library)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(tmp_path / "b.db", db)
+
+    def run(*options):
+        monkeypatch.setattr(sys, "argv", ["tunedex", "check", str(library), *options])
+        code = cli.main()
+        return code, capsys.readouterr().out
+    code, out = run()
+    assert code == 0, out
+    assert "decode errors: 0" in out
+
+    # Damaged in the middle: only decoding tells.
+    song = sorted(library.rglob("*.flac"))[0]
+    good = song.read_bytes()
+    song.write_bytes(good[:-20000] + bytes(5000) + good[-15000:])
+    code, out = run()
+    assert code == 1 and "decode errors (1)" in out
+    code, out = run("--fast")
+    assert code == 0 and "decode errors: not checked" in out
+    song.write_bytes(good)
+
+    entries = Library(str(db), directory=str(library))
+    item = next(iter(entries.items()))
+    old = item.path
+    item.path = os.fsencode(tmp_path / "A" / "1.flac")  # An import that stopped before the copy.
+    item.store()
+    code, out = run("--fast")
+    assert code == 1 and "never copied to the library, import the album again (1)" in out and "not in the beets database (1)" in out
+    item.path = old
+    item.store()
+    song.unlink()
+    code, out = run("--fast")
+    assert code == 1 and "the file is gone (1)" in out
+
+
+def test_ctrl_c_drops_the_waiting_tasks():
+    from tunedex.pool import thread_pool
+    ran, gate = [], threading.Event()
+
+    def work(number):
+        ran.append(number)
+        gate.wait(5)
+        ran.append("ended")
+    with pytest.raises(KeyboardInterrupt), thread_pool(1) as pool:
+        futures = [pool.submit(work, number) for number in range(3)]
+        while not ran:
+            time.sleep(0.01)
+        threading.Timer(0.2, gate.set).start()
+        raise KeyboardInterrupt
+    assert ran == [0, "ended"] and all(future.cancelled() for future in futures[1:])

@@ -5,9 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from mutagen import File as MutagenFile
+from mediafile import MediaFile
 
-from .lyrics.tags import get_easy_tag
 from .scan import audio_files
 from .text import norm_match, strip_edition
 
@@ -66,21 +65,20 @@ def library_index(root: Path) -> dict:
     index: dict = {}
     for path in sorted(audio_files(root)):
         try:
-            audio = MutagenFile(path, easy=True)
+            tags = MediaFile(path)  # Unlike mutagen's easy tags, also for WAV, AIFF and WMA.
         except Exception:
-            audio = None
-        if audio is None:
+            tags = None
+        if tags is None:
             print(f"Unreadable, skipped: {path}", file=sys.stderr)
             continue
-        tags = audio.tags or {}
-        artist = get_easy_tag(tags, "albumartist", "artist") or path.parent.parent.name
-        album = get_easy_tag(tags, "album") or path.parent.name
-        title = get_easy_tag(tags, "title") or path.stem
+        artist = tags.albumartist or tags.artist or path.parent.parent.name
+        album = tags.album or path.parent.name
+        title = tags.title or path.stem
         # Edition suffixes differ between sources ("(Remastered 2021)"), so names match without them.
         key = (norm_match(artist), norm_match(strip_edition(album) or album))
         entry = index.setdefault(key, {"name": f"{artist} - {album}", "tracks": {}, "quality": (0, 0, 0, 0)})
         entry["tracks"][norm_match(strip_edition(title) or title)] = title
-        entry["quality"] = max(entry["quality"], track_quality(path, audio.info))
+        entry["quality"] = max(entry["quality"], track_quality(path, tags.mgfile.info))
     return index
 
 
