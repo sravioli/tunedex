@@ -29,7 +29,6 @@ from .strays import LENGTH_GAP
 from .text import LIVE_WORD, is_live, norm_match, version_kind
 
 DEFAULT_URL = "http://127.0.0.1:5030"
-LOSSLESS = {".flac", ".wv", ".ape", ".wav", ".aif", ".aiff"}
 SEARCH_INTERVAL = 8.0  # Seconds: the Soulseek server bans for a while who searches too often.
 SEARCH_LIMIT = 90.0  # Seconds until a search that does not end is given up.
 LIVE_MARK = re.compile(r"\s*[(\[]live\b.*", re.IGNORECASE)
@@ -164,7 +163,7 @@ def _names(song_title: str, album: str, artists: tuple[str, ...], filename: str,
     plain = (lambda value: title_key(LIVE_MARK.sub("", value))) if live else title_key
     wanted = plain(song_title)
     around = norm_match(str(path.parent) + title)
-    return (path.suffix.lower() in LOSSLESS and bool(wanted) and plain(title).endswith(wanted)
+    return (path.suffix.lower() == ".flac" and bool(wanted) and plain(title).endswith(wanted)
             and any(name and norm_match(name) in around for name in (*artists, album))
             and version_kind(title) == version_kind(song_title)
             and (live or (is_live(title) or bool(LIVE_WORD.search(folder)))

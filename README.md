@@ -127,7 +127,7 @@ Folders imported by a tunedex older than this feature are recorded as they are n
 ### Missing songs from Soulseek
 
 `tunedex download`, or Library, Needs attention on the page, asks a running
-[slskd](https://github.com/slskd/slskd) for each missing song. It takes only a lossless file
+[slskd](https://github.com/slskd/slskd) for each missing song. It takes only a FLAC file
 with the same title, version and length, and prefers a digital copy from the same album, then
 24-bit. Without such a file it takes none. The song lands in a folder of its own where slskd puts
 its downloads; make that folder, or the one where your checks release it, a `source`.
@@ -137,7 +137,7 @@ suspect. It prefers a copy in another format than the suspect one, as the same f
 The import replaces the track only if the new copy is genuine.
 
 `tunedex discography ARTIST`, or Discover on the page, does the same for whole albums: it takes an album
-from one person, complete and lossless, in any of its editions. If the best copy lacks one or two
+from one person, complete and in FLAC, in any of its editions. If the best copy lacks one or two
 songs, it looks for those one by one; if every copy lacks more, it takes none.
 
 If a song of the album then fails, or a check between slskd and the source folder holds it back,

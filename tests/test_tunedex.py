@@ -2474,3 +2474,12 @@ def test_folders_leave_the_list(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="other albums"):
         alone.trash([c])
     assert (source / "C" / "1.flac").exists()
+
+
+def test_only_flac_is_downloaded():
+    from tunedex import soulseek
+    from tunedex.playlist import Wanted
+    song = Wanted("Tinfoil", ["Linkin Park"], "Living Things", 71.0, "")
+    flac, *others = (soulseek.Copy("u", rf"m\Linkin Park\Living Things\11. Tinfoil.{kind}", 1, bits, rate, 71, True, 1)
+                     for kind, bits, rate in (("FLAC", 16, 44100), ("wav", 32, 192000), ("ape", 24, 96000), ("mp3", 0, 44100)))
+    assert soulseek.choose(song, [*others, flac], set()) == [flac] and soulseek.choose(song, others, set()) == []
