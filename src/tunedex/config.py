@@ -160,6 +160,9 @@ replaygain:
     match_yaml += "  distance_weights:\n    data_source: 0.0\n"
     if partial:
         match_yaml += "    missing_tracks: 0.0\n"
+    if target:
+        # The songs join the release of that album, though their tags may name another edition of it.
+        match_yaml += "    album_id: 0.0\n    track_id: 0.0\n"
     move_files = "yes" if move and not preview else "no"
     reflink = "auto" if not preview and not move else "no"
     return f'''directory: {destination_yaml}

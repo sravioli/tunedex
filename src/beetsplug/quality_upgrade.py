@@ -119,6 +119,7 @@ class QualityUpgradePlugin(BeetsPlugin):
         """beets picks the superseded items of an album of the same run before their files are copied:
         their paths are those of the source by then, and the user's own files would be moved away."""
         add, remove = tasks.ImportTask.add, tasks.ImportTask._remove_upgrade_duplicates
+        finalize = tasks.ImportTask.finalize
 
         def add_and_remember(task, lib):
             add(task, lib)
@@ -135,7 +136,14 @@ class QualityUpgradePlugin(BeetsPlugin):
             remove(task, lib)
             if self.stale:
                 self.clear_cut_off(new, lib)
+
+        def finalize_and_record(task, session):
+            finalize(task, session)
+            # Nothing in it was better: it is done, and not an album without a sure match, to be offered again.
+            if task.duplicate_action is tasks.DuplicateAction.SKIP and session.config["incremental"]:
+                task.save_history()
         tasks.ImportTask.add, tasks.ImportTask._remove_upgrade_duplicates = add_and_remember, remove_moved
+        tasks.ImportTask.finalize = finalize_and_record
 
     def clear_cut_off(self, new, lib) -> None:
         """The import that was cut off may have left half a file where a new one goes."""

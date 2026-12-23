@@ -526,7 +526,7 @@ class Site:
                 row["extra"] += [track.title for track in stray.tracks]
                 row["tracks"], row["holes"] = len(target.tracks), hole_names(target)
             else:
-                rows[stray.path] = self.waiting_row(stray, stray.path in skipped) | {
+                rows[stray.path] = self.waiting_row(stray, stray.path in skipped and not (target and strays.copies(stray, target))) | {
                     "joins": f"{target.artist} – {target.name}" if target else "",
                     "extra": [track.title for track in stray.tracks], "holes": []}
         # The numbers in the files may be those of a longer edition: these albums are complete.

@@ -439,9 +439,9 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             print(f"\n{stray.path.name}: for {album.artist} - {album.name}", flush=True)
             # Never with force: it would replace the whole album by these songs.
             strays.forget(statefile, [stray.path])
-            # An album that was imported as-is has no release to match: its songs join it as they are.
+            # Copies of its songs are sure. An album that was imported as-is has no release to match: its songs join it as they are.
             failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id,
-                                     chosen=stray.path in known, as_is=as_is or not album.release)
+                                     chosen=stray.path in known or strays.copies(stray, album), as_is=as_is or not album.release)
         gather_albums(config_path, library_db, destination, import_started)
         level_album_gain(config_path, library_db, destination, import_started)
         write_late_gain(config_path, Library(str(library_db), directory=str(destination)), import_started)

@@ -109,7 +109,8 @@ When some songs of an album are in another folder (`Deftones (2003)/07 - Battle-
 next to `(2003) Deftones/`), tunedex imports the largest folder as the album, and then adds
 the others to it, matched against the same MusicBrainz release. This also works later: a
 folder with songs that an album of the library lacks goes into that album. The folders are
-recognized by their artist and album tags. When the album itself is not in the library yet,
+recognized by their artist and album tags. Another copy of a song that the album has (same title,
+version and length) needs no choice, whatever edition its tags name. When the album itself is not in the library yet,
 the songs wait, and `tunedex retry` offers them again.
 
 A song downloaded alone often carries the name of its single instead of the album. When an

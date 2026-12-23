@@ -169,15 +169,24 @@ def maybe_songs_of(folder: Album, albums: list[Album]) -> list[Album]:
             and 0 < len(folder.tracks) <= len(album.holes()) and len(folder.tracks) < len(album.tracks)]
 
 
+def all_in(folder: Album, tracks: list[Track], gap: float) -> bool:
+    """Whether every song of `folder` is one of `tracks`: same title, version and length."""
+    def same(song: Track, other: Track) -> bool:
+        return (title_key(song.title) == title_key(other.title) and version_kind(song.title) == version_kind(other.title)
+                and is_live(song.title) == is_live(other.title)
+                and 0 < min(song.seconds, other.seconds) and abs(song.seconds - other.seconds) <= gap)
+    return bool(folder.tracks) and all(any(same(song, other) for other in tracks) for song in folder.tracks)
+
+
 def album_missing(folder: Album, missing: dict[int, list[Track]]) -> int:
-    """The ID of the album that lacks every song of `folder` (same title, version and length), or 0.
-    A single with a B-side is a release of its own."""
-    def same(song: Track, hole: Track) -> bool:
-        return (title_key(song.title) == title_key(hole.title) and version_kind(song.title) == version_kind(hole.title)
-                and is_live(song.title) == is_live(hole.title)
-                and 0 < min(song.seconds, hole.seconds) and abs(song.seconds - hole.seconds) <= LENGTH_GAP)
-    return next((album for album, holes in missing.items()
-                 if folder.tracks and all(any(same(song, hole) for hole in holes) for song in folder.tracks)), 0)
+    """The ID of the album that lacks every song of `folder`, or 0. A single with a B-side is a release of its own."""
+    return next((album for album, holes in missing.items() if all_in(folder, holes, LENGTH_GAP)), 0)
+
+
+def copies(folder: Album, album: Album) -> bool:
+    """Whether `folder` holds other copies of songs that its `album` has. The name of the album fits already,
+    so the lengths may differ more: a suspect file may be cut."""
+    return all_in(folder, album.tracks, 5)
 
 
 # beets remembers which folders it imported, not their files: a folder that gets more songs
