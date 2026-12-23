@@ -17,4 +17,7 @@ in a browser). All are built. Add new ones here.
 | 40 Inbox: when a folder that found no match was tried | Only when it is tried again | tunedex records one time for all folders |
 | 41 Automatic imports | Only those since this version | Older ones were not recorded |
 | Inbox: "Importing", a bar for each album | In the page, without a mockup | Asked for later; it uses the parts of "On the way" |
+| Inbox, Settings, Duplicates, matches: a line that says why buttons are grey | In the page, without a mockup | tunedex does one task at a time, and that was not evident |
+| "Stop all" | Asks first if downloads wait | It drops them |
+| Errors | Stay until closed | They were gone before one could read them |
 | Side box: "Show problems" | In the page, without a mockup | Asked for later: "Finished with problems" did not say which |

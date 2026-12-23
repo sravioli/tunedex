@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from mediafile import MediaFile
 from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
@@ -28,13 +29,13 @@ from .text import is_live, version_kind
 # Raw tag names per format (Vorbis, ID3, MP4), casefolded.
 BASIC_TAGS = {
     "title": {"title", "tit2", "\xa9nam"},
-    "artist": {"artist", "tpe1", "\xa9art"},
-    "album": {"album", "talb", "\xa9alb"},
-    "track number": {"tracknumber", "trck", "trkn"},
+    "artist": {"artist", "tpe1", "\xa9art", "author"},
+    "album": {"album", "talb", "\xa9alb", "wm/albumtitle"},
+    "track number": {"tracknumber", "trck", "trkn", "track", "wm/tracknumber"},
 }
 
 
-PICTURE_KEYS = ("apic", "covr", "metadata_block_picture")
+PICTURE_KEYS = ("apic", "covr", "metadata_block_picture", "cover art", "wm/picture")
 
 
 MIN_COVER_PX = 1000  # Same floor fetchart uses on import.
@@ -67,6 +68,8 @@ def embedded_cover(audio) -> bytes | None:
             return bytes(tags[key][0])
         if folded == "metadata_block_picture" and tags[key]:
             return Picture(base64.b64decode(tags[key][0])).data
+        if folded.startswith(("cover art", "wm/picture")):  # APE and WMA: beets' own reader knows their layout.
+            return MediaFile(audio.filename).art
     return None
 
 
@@ -76,7 +79,7 @@ def track_report(audio, path: Path) -> dict[str, object]:
     # Tag names differ per format (Vorbis REPLAYGAIN_*, ID3 TXXX:REPLAYGAIN_*,
     # MP4 ----:com.apple.iTunes:replaygain_*, Opus R128_*); the suffix is shared.
     keys = [str(key).casefold() for key in tags.keys()]
-    squashed = [key.replace(" ", "").replace("_", "") for key in keys]
+    squashed = [re.sub(r"[ _/]", "", key) for key in keys]
     def has(*suffixes: str) -> bool:
         return any(key.endswith(suffix) for key in keys for suffix in suffixes)
     lyrics = read_embedded_lyrics(audio, path)
@@ -107,12 +110,12 @@ def decode_error(path: Path) -> str | None:
     """Decode the whole file; return the decoder's complaint, or None if clean."""
     if path.suffix.lower() == ".flac" and shutil.which("flac"):
         # -t checks every frame CRC, and the MD5 when the encoder stored one.
-        result = subprocess.run(["flac", "-t", "-s", str(path)], capture_output=True, text=True)
+        result = subprocess.run(["flac", "-t", "-s", str(path)], capture_output=True, text=True, errors="replace")
         return (result.stderr.strip() or "decode failed") if result.returncode else None
     if shutil.which("ffmpeg"):
         result = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "null", "-"],
-            capture_output=True, text=True,
+            ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],  # Not the cover.
+            capture_output=True, text=True, errors="replace",
         )
         if result.returncode or result.stderr.strip():
             return result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "decode failed"
@@ -142,42 +145,45 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     print(f"Checking {len(tracks)} track(s){', decoding each one' if decode else ' (audio not decoded)'}...",
           flush=True)
     verdicts = Verdicts(verdicts_path(organizer_library_db(library)))
+    # `audio_files` follows links, so a track may lie outside. A name may not be UTF-8.
+    shown = {path: os.path.relpath(path, library).encode(errors="replace").decode() for path in tracks}
     # Decoding is local and CPU-bound, so one job per CPU thread.
-    with thread_pool(os.cpu_count() or 4) as pool:
-        decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
-        fakes = pool.map(verdicts.notes, tracks) if decode else ([] for _ in tracks)
-        for path, error, notes in zip(tracks, decode_results, fakes, strict=True):
-            name = str(path.relative_to(library))
-            if notes:
-                warnings[FAKE].append(f"{name}: {'; '.join(notes)}")
-            if error:
-                failures["decode errors"].append(f"{name}: {error}")
-            try:
-                audio = MutagenFile(path)
-            except Exception:
-                audio = None
-            if audio is None:
-                failures["unreadable"].append(name)
-                continue
-            report = track_report(audio, path)
-            lyrics_counts[report["lyrics"]] += 1
-            for problem, ok in (("no track gain", report["track_gain"]),
-                                ("no album gain", report["album_gain"]),
-                                ("no cover", report["cover"]),
-                                ("PMEDIA tags left", not report["junk"])):
-                if not ok:
-                    failures[problem].append(name)
-            if report["missing_tags"]:
-                failures["missing tags"].append(f"{name}: {', '.join(report['missing_tags'])}")
-            if not report["musicbrainz"]:
-                warnings["no MusicBrainz match (imported as-is)"].append(name)
-            size = report["cover_size"]
-            if size and min(size) < MIN_COVER_PX:
-                warnings[f"cover under {MIN_COVER_PX} px"].append(f"{name}: {size[0]}x{size[1]}")
-            if report["lyrics"] in ("plain", "none"):
-                warnings["no synced lyrics"].append(name)
-
-    verdicts.save()
+    try:
+        with thread_pool(os.cpu_count() or 4) as pool:
+            decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
+            fakes = pool.map(verdicts.notes, tracks) if decode else ([] for _ in tracks)
+            for path, error, notes in zip(tracks, decode_results, fakes, strict=True):
+                name = shown[path]
+                if notes:
+                    warnings[FAKE].append(f"{name}: {'; '.join(notes)}")
+                if error:
+                    failures["decode errors"].append(f"{name}: {error}")
+                try:
+                    audio = MutagenFile(path)
+                    report = track_report(audio, path) if audio is not None else None
+                except Exception:  # Many kinds: a damaged tag or cover.
+                    report = None
+                if report is None:
+                    failures["unreadable"].append(name)
+                    continue
+                lyrics_counts[report["lyrics"]] += 1
+                for problem, ok in (("no track gain", report["track_gain"]),
+                                    ("no album gain", report["album_gain"]),
+                                    ("no cover", report["cover"]),
+                                    ("PMEDIA tags left", not report["junk"])):
+                    if not ok:
+                        failures[problem].append(name)
+                if report["missing_tags"]:
+                    failures["missing tags"].append(f"{name}: {', '.join(report['missing_tags'])}")
+                if not report["musicbrainz"]:
+                    warnings["no MusicBrainz match (imported as-is)"].append(name)
+                size = report["cover_size"]
+                if size and min(size) < MIN_COVER_PX:
+                    warnings[f"cover under {MIN_COVER_PX} px"].append(f"{name}: {size[0]}x{size[1]}")
+                if report["lyrics"] in ("plain", "none"):
+                    warnings["no synced lyrics"].append(name)
+    finally:  # Also after Ctrl+C: the analysis takes minutes.
+        verdicts.save()
 
     for title, groups in (("FAILED", failures), ("WARNING", warnings)):
         for problem, entries in groups.items():
@@ -187,12 +193,12 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
                     print(f"  {entry}")
     print(f"\nChecked {len(tracks)} track(s) in {library}")
     for problem, entries in (*failures.items(), *warnings.items()):
-        print(f"  {problem}: {len(entries)}")
+        print(f"  {problem}: {len(entries) if decode or problem not in ('decode errors', FAKE) else 'not checked'}")
     # Missing lyrics, small covers, suspect audio and as-is albums are allowed, so they never fail the check.
     print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
           f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")
     # Without the details that some entries carry after the name.
-    names = [str(path.relative_to(library)) for path in tracks]
+    names = list(shown.values())
     progress.problems({problem: [name for name in names if any(entry == name or entry.startswith(f"{name}: ") for entry in entries)]
                        for problem, entries in failures.items()})
     return 1 if any(failures.values()) else 0
@@ -313,17 +319,19 @@ def database_mismatches(config_path: Path, library: Path) -> int:
             print(f"  {entry}")
     on_disk = audio_files(library)
     not_in_db = sorted(on_disk - known)
-    missing = sorted(path for path in known - on_disk if not path.exists())
+    outside = sorted(path for path in known if not path.is_relative_to(library))
+    missing = sorted(path for path in known - on_disk - set(outside) if not path.exists())
     for title, paths in (("not in the beets database", not_in_db),
-                         ("in the beets database but the file is gone", missing)):
+                         ("in the beets database but the file is gone", missing),
+                         ("never copied to the library, import the album again", outside)):
         if paths:
             print(f"\nFAILED: {title} ({len(paths)}):")
             progress.problems({title: [os.path.relpath(path, library) for path in paths]})
             for path in paths:
                 print(f"  {path}")
     print(f"\nDatabase: {len(known)} track(s); not in database {len(not_in_db)}; "
-          f"missing files {len(missing)}; albums missing tracks {len(incomplete)}")
-    return 1 if not_in_db or missing else 0
+          f"missing files {len(missing)}; never copied {len(outside)}; albums missing tracks {len(incomplete)}")
+    return 1 if not_in_db or missing or outside else 0
 
 
 def run_check(data_dir: Path, library: Path, tracks: list[Path] | None = None, *, decode: bool = True) -> int:

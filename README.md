@@ -141,7 +141,8 @@ songs, it looks for those one by one; if every copy lacks more, it takes none.
 
 If a song of the album then fails, or a check between slskd and the source folder holds it back,
 tunedex downloads another copy of that song only. `tunedex auto` and the open page do this by
-themselves, at most 3 times per album and once an hour; `tunedex repair` does it now, and
+themselves, at most 3 times per album and once an hour, also for a song that waited more than a day in
+another person's queue; `tunedex repair` does it now, and
 `--album ID` (“Try another copy” on the page) without these limits.
 
 A downloaded album is imported as the release it was chosen by, once all its songs are in the
@@ -166,7 +167,7 @@ slskd_url = "http://127.0.0.1:5030"   # the default
 `tunedex check` (also after an import) warns about lossless tracks that are probably
 upsampled from 44.1/48 kHz, made from a lossy file, or 24-bit with only 16-bit audio in them.
 It looks at 60 seconds of each track, so it can miss some, and it does not see 96 kHz audio
-upsampled to 192. Such a track loses against any other lossless copy: a real 16-bit one
+upsampled to 192, nor most files made from MP3 V0 or AAC 256: their spectrum is that of the original. Such a track loses against any other lossless copy: a real 16-bit one
 replaces it.
 
 ### Vinyl rips
@@ -204,8 +205,7 @@ imports with their logs, as long as systemd keeps those.
   (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
   cover for the album's songs and edition, to get a better copy, correct a wrong match or remove it.
 - **Inbox**: the folders to import, how far each album of an import is, the downloads and the queue (it goes on after a restart of the page),
-  and the replaced files. "Import options"
-  has the options of `tunedex import`; they count for the next import only.
+  and the replaced files. "Import options" has the options of `tunedex import`; they count for the next import only.
 - **Discover**: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Settings**: changes `config.toml` (its comments stay), runs the tools, and holds the files they made.
   "Find duplicate albums" lists them, and you choose which ones to remove.

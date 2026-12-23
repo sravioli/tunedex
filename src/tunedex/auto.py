@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from . import discography, strays
@@ -25,7 +26,11 @@ RUNS = 50  # How many imports the page lists.
 
 def last_change(folder: Path) -> float:
     """When a file last appeared or changed. ctime: a moved file keeps its old mtime."""
-    return max(path.stat().st_ctime for path in (folder, *audio_files(folder)))
+    times = []
+    for path in (folder, *audio_files(folder)):
+        with suppress(FileNotFoundError):  # An import may be moving it away.
+            times.append(path.stat().st_ctime)
+    return max(times, default=time.time())
 
 
 def record_path(library_db: Path) -> Path:
@@ -44,8 +49,8 @@ def due(pending: list[Path], library_db: Path, now: float) -> list[Path]:
     return quiet if retry or new else []
 
 
-def remember(folders: list[Path], library_db: Path) -> None:
-    strays.write_contents(record_path(library_db), {str(folder): strays.folder_files(folder) for folder in folders})
+def contents(folders: list[Path]) -> dict[str, list[str]]:
+    return {str(folder): strays.folder_files(folder) for folder in folders}
 
 
 def next_try(folders: list[Path], library_db: Path) -> dict:
@@ -103,20 +108,22 @@ def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_d
     pending = pending_albums(albums_of(sources), library_db)[1]
     if pending and user_setting("slskd_key"):
         try:  # A slow download may add nothing for longer than QUIET.
-            coming = discography.arriving([strays.read_folder(folder) for folder in pending], destination, library_db, sources)
-            pending = [folder for folder in pending if folder not in coming]
-        except ValueError as exc:  # slskd may be off: nothing arrives then.
+            coming = discography.arriving([strays.read_folder(folder) for folder in pending], destination, library_db, sources, patient=True)
+        except ValueError as exc:  # slskd may be off. The songs that came before that are only a part.
             print(f"Cannot ask slskd what is still downloading: {exc}", file=sys.stderr)
+            coming = discography.unsettled([strays.read_folder(folder) for folder in pending], library_db)
+        pending = [folder for folder in pending if folder not in coming]
     folders = due(pending, library_db, time.time())
     if not folders:
         return 0  # Silent: the timer asks every few minutes.
+    now = contents(folders)  # Before the import: a song that comes during it is still new.
     tried = strays.read_contents(record_path(library_db))
     known = frozenset(folder for folder in folders if not set(strays.folder_files(folder)) - set(tried.get(str(folder), ())))
     try:
         return import_and_notify(sources, destination, folders, args, data_dir, known,
                                  lambda *result: record_run(library_db, *result))
     finally:  # A crash too: with the same files it would repeat every few minutes.
-        remember(folders, library_db)
+        strays.write_contents(record_path(library_db), now)
 
 
 def unit_dir() -> Path:

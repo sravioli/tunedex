@@ -95,8 +95,8 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
 
     items = list(new.items())
     verdicts = Verdicts(verdicts_path(library_db))
-    moved = [(item.filepath, verdicts.take(old)) for item in items
-             if (old := before.get(item.filepath.stat().st_ino)) and old != item.filepath]
+    moved = [(item.filepath, verdicts.take(old)) for item in items if item.filepath.exists()
+             and (old := before.get(item.filepath.stat().st_ino)) and old != item.filepath]
     for path, entry in moved:
         verdicts.put(path, entry)
     verdicts.save()

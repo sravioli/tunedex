@@ -78,12 +78,15 @@ def read_folder(path: Path) -> Album:
 def library_albums(library_db: Path, library: Path) -> list[Album]:
     if not library_db.exists():
         return []
-    return [
+    albums = [
         Album(album.albumartist, album.album,
-              [Track(item.disc or 1, item.track, item.tracktotal, item.title, item.length) for item in album.items()],
+              # A path outside the library: an import was cut off before it copied that song.
+              [Track(item.disc or 1, item.track, item.tracktotal, item.title, item.length) for item in album.items()
+               if item.filepath.is_relative_to(library)],
               release=album.mb_albumid or "", id=album.id)
         for album in Library(str(library_db), directory=str(library)).albums()
     ]
+    return [album for album in albums if album.tracks]
 
 
 def album_for(folder: Album, albums: list[Album]) -> Album | None:
@@ -112,6 +115,9 @@ def fills(folder: Album, album: Album) -> bool:
         return False
     if folder.holes():
         return True
+    if (len(folder.tracks) == 1 and not folder.tracks[0].total
+            and title_key(folder.tracks[0].title) != title_key(strip_edition(folder.name))):
+        return True  # Track 1 without a track total has no hole before it. A single has the name of its song.
     if album.holes() and len(folder.tracks) <= album.expected():
         return True
     return not {title_key(t.title) for t in folder.tracks} & {title_key(t.title) for t in album.tracks}
@@ -133,18 +139,19 @@ def plan(folders: list[Album], library: list[Album], force: bool = False) -> Pla
     """
     result = Plan()
     albums: list[Album] = list(library)
-    with_strays: set[Path | None] = set()
+    brought: dict[Path | None, set[str]] = {}  # The titles that strays have for each album.
     for folder in sorted(folders, key=lambda f: (-len(f.tracks), str(f.path))):
         album = album_for(folder, albums)
         if album and force and album.id and len(folder.tracks) >= len(album.tracks):
             album = None
         if album and fills(folder, album):
             result.strays.append(folder)
-            with_strays.add(album.path)
+            brought.setdefault(album.path, set()).update(title_key(track.title) for track in folder.tracks)
         else:
             albums.append(folder)
             result.normal.append(folder)
-    result.incomplete = [f for f in result.normal if f.path in with_strays and f.holes()]
+    result.incomplete = [f for f in result.normal if f.path in brought and (
+        f.holes() or brought[f.path] - {title_key(track.title) for track in f.tracks})]
     result.normal = [f for f in result.normal if f not in result.incomplete]
     # In the order of the source, as beets asks about them one by one.
     for group in (result.normal, result.incomplete, result.strays):
@@ -194,7 +201,7 @@ def write_contents(record: Path, contents: dict[str, list[str]]) -> None:
     for folder, files in contents.items():
         known[folder] = sorted({*known.get(folder, ()), *files})
     temporary = record.with_suffix(".tmp")
-    temporary.write_text(json.dumps(known, ensure_ascii=False, indent=0), encoding="utf-8")
+    temporary.write_text(json.dumps(known, indent=0), encoding="utf-8")
     temporary.replace(record)
 
 
@@ -203,6 +210,13 @@ def grown(contents: dict[str, list[str]], record: dict[str, list[str]]) -> list[
     record (imported by an older tunedex) counts as unchanged."""
     return [Path(folder) for folder, files in contents.items()
             if folder in record and set(files) - set(record[folder])]
+
+
+def remember(statefile: Path, folders: list[Path]) -> None:
+    """Add `folders` to beets' history: with --force it does not do so itself."""
+    if directories := {file.parent for folder in folders for file in audio_files(folder)}:
+        with ImportState(path=os.fsencode(statefile)) as state:
+            state.taghistory |= {(os.fsencode(directory),) for directory in directories}
 
 
 def forget(statefile: Path, folders: list[Path]) -> None:

@@ -143,7 +143,7 @@ def print_missing_tracks(config_path: Path, library: Path, library_db: Path, sin
         [*BEET, "-c", str(config_path), "-p", "musicbrainz,missing", "missing", "-f", FORMAT, *query],
         capture_output=True, text=True,
     )
-    if result.returncode:
+    if result.returncode or "Error" in result.stderr:  # beets exits with 0 when MusicBrainz is down.
         print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
         return 1
     rows, dropped = leave_out(result.stdout, Library(str(library_db), directory=str(library)).items(),

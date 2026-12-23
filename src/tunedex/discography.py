@@ -9,6 +9,7 @@ import fcntl
 import json
 import re
 import sqlite3
+import sys
 import threading
 import time
 import urllib.parse
@@ -293,12 +294,16 @@ def read_hidden(library_db: Path) -> set[str]:
 
 
 def set_hidden(library_db: Path, names: set[str], hide: bool) -> None:
-    before = read_hidden(library_db)
-    if (now := before | names if hide else before - names) != before:
-        path = hidden_path(library_db)
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(sorted(now), ensure_ascii=False), encoding="utf-8")
-        temporary.replace(path)
+    path = hidden_path(library_db)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Not `locked`: a download holds that for minutes, and the page must not wait for it.
+    with path.with_suffix(".hidden-lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        before = read_hidden(library_db)
+        if (now := before | names if hide else before - names) != before:
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(sorted(now)), encoding="utf-8")
+            temporary.replace(path)
 
 
 @contextmanager
@@ -317,13 +322,23 @@ def files_of(attempt: dict, transfers: list[dict]) -> dict[str, dict]:
             if file.get("batchId") in attempt["batches"] and file["filename"] in attempt["songs"]}
 
 
+def stem_key(filename: str) -> str:
+    """A file by its name, without folders: another computer may have written it."""
+    return norm_match(PureWindowsPath(filename.replace("/", "\\")).stem)
+
+
+def folder_names(path: Path) -> set[str]:
+    """The names a download may have given to the folder `path`: it may be a disc folder in it."""
+    return {path.name, path.parent.name}
+
+
 def progress(attempts: list[dict], transfers: list[dict]) -> dict | None:
     """The last download of an album: {"state": "active" | "done" | "partial" | "failed", "percent", "left"}."""
     songs, files = attempts[-1]["songs"], files_of(attempts[-1], transfers)
     if not files:
         return None  # Cleared from slskd's list.
     done = {name for name, file in files.items() if "Succeeded" in file["state"]}
-    if any("Completed" not in file["state"] for file in files.values()):
+    if any(map(soulseek.coming, files.values())):
         percent = sum(100 if name in done else file.get("percentComplete") or 0 for name, file in files.items()) / len(songs)
         return {"state": "active", "percent": int(percent), "left": len(songs) - len(done)}
     return {"state": "done" if len(done) == len(songs) else "partial" if done else "failed", "percent": 0,
@@ -343,25 +358,52 @@ def item_rank(item, verdicts: dict[str, dict]) -> list[int]:
     return [1, not entry.get("notes") or bool(entry.get("ok")), not item.get("vinyl"), bits, rate]
 
 
-def releases_of(folders: list[strays.Album], library_db: Path) -> dict[Path, str]:
+_asking: set[str] = set()
+
+
+def _answered(group: str) -> bool:
+    """Whether the editions of an album are saved. If not, get them in the background."""
+    with _saved() as database:
+        if database.execute("SELECT 1 FROM answers WHERE question LIKE 'release?%' AND instr(question, ?) AND time > ?",
+                            (group, time.time() - KEEP_ANSWERS)).fetchone():
+            return True
+
+    def ask() -> None:
+        try:
+            editions(group)
+        except Exception as exc:  # The next look asks again.
+            print(f"MusicBrainz: {exc}", file=sys.stderr)
+        finally:
+            _asking.discard(group)
+    if group not in _asking:
+        _asking.add(group)
+        threading.Thread(target=ask, daemon=True).start()
+    return False
+
+
+def releases_of(folders: list[strays.Album], library_db: Path, wait: bool = True) -> dict[Path, str]:
     """The release of each source folder that is an album downloaded here, or songs of it. Only if all its
-    songs are there: a part of it, imported as that release, would count as the album."""
+    songs are there: a part of it, imported as that release, would count as the album.
+    Without `wait`, MusicBrainz is asked in the background, and the next call knows more."""
     releases: dict[Path, str] = {}
     record = read_record(library_db)
     files = {folder.path: {norm_match(file.stem) for file in audio_files(folder.path)} for folder in folders} if record else {}
     for group, attempts in record.items():
         for attempt in attempts:
-            songs = {norm_match(PureWindowsPath(name.replace("/", "\\")).stem): tuple(track[:3])
+            songs = {stem_key(name): tuple(track[:3])
                      for name, track in attempt["songs"].items()}
             mine = [folder for folder in folders if files[folder.path] and files[folder.path] <= songs.keys()]
             tracks = {tuple(track[:3]) for track in attempt["songs"].values()}
             if {songs[name] for folder in mine for name in files[folder.path]} != tracks:
                 continue
+            if not wait and not _answered(group):
+                continue
             try:
                 edition = next((one for one in editions(group) if {track[:3] for track in one.tracks} == tracks), None)
             except ValueError:  # MusicBrainz is busy: beets then looks for the match itself.
                 continue
-            if edition and all(folder.key[0] == norm_match(edition.artist) for folder in mine):
+            if edition and all(folder.key[0] == norm_match(edition.artist)
+                               or folder_names(folder.path) & set(attempt.get("folders", ())) for folder in mine):
                 releases |= {folder.path: edition.release for folder in mine}
     return releases
 
@@ -373,22 +415,34 @@ def downloads_of(folders: list[strays.Album], library_db: Path) -> dict[Path, st
     for folder in folders if record else ():
         files = {norm_match(file.stem) for file in audio_files(folder.path)}
         for group, attempts in record.items():
-            artist = attempts[-1].get("artist")
-            if files and (not artist or norm_match(artist) == folder.key[0]) and files <= {
-                    norm_match(PureWindowsPath(name.replace("/", "\\")).stem) for name in attempts[-1]["songs"]}:
+            artist, own = attempts[-1].get("artist"), attempts[-1].get("folders")
+            # The uploader may write the artist in another way. Records of older versions have no folder names.
+            if own is not None and not folder_names(folder.path) & set(own):
+                continue
+            if files and (own or not artist or norm_match(artist) == folder.key[0]) and files <= {
+                    stem_key(name) for name in attempts[-1]["songs"]}:
                 downloads[folder.path] = group
     return downloads
 
 
-def arriving(folders: list[strays.Album], library: Path, library_db: Path, sources: list[Path]) -> set[Path]:
-    """The source folders of albums that slskd still downloads, or that are still in the virus check."""
+def arriving(folders: list[strays.Album], library: Path, library_db: Path, sources: list[Path],
+             patient: bool = False) -> set[Path]:
+    """The source folders of albums that slskd still downloads, or that are still in the virus check.
+    `patient`: also of those that lack songs which `repair` will ask for again."""
     if not (found := downloads_of(folders, library_db)):
         return set()
     downloads = Downloads(library, library_db, sources)
     transfers = downloads.slskd.transfers()
     coming = {group for group in set(found.values())
-              if (state := downloads.status(group, transfers)) and state["state"] in ("active", "checking")}
+              if (state := downloads.status(group, transfers)) and (
+                  state["state"] in ("active", "checking") or patient and state["state"] in FAILED and state["again"])}
     return {path for path, group in found.items() if group in coming}
+
+
+def unsettled(folders: list[strays.Album], library_db: Path) -> set[Path]:
+    """The source folders that may still get songs, when slskd cannot tell."""
+    record = read_record(library_db)
+    return {path for path, group in downloads_of(folders, library_db).items() if not record[group][-1].get("settled")}
 
 
 class Downloads:
@@ -406,25 +460,42 @@ class Downloads:
         temporary.replace(path)
 
     @cached_property
-    def arrived(self) -> set[str] | None:
-        """The names of the files in the sources; None if they cannot tell what arrived."""
+    def arrived(self) -> dict[str, set[str]] | None:
+        """The files in the sources, each with the names of its folders; None if they cannot tell what arrived."""
         if not self.sources or not all(source.is_dir() for source in self.sources):
             return None
-        return {norm_match(path.stem) for source in self.sources for path in audio_files(source)}
+        arrived: dict[str, set[str]] = {}
+        for source in self.sources:
+            for path in audio_files(source):
+                arrived.setdefault(norm_match(path.stem), set()).update(folder_names(path.parent))
+        return arrived
 
-    def in_library(self, group: str) -> dict[str, list[int]]:
-        """The songs of this album in the library, and how good they are."""
+    def came(self, filename: str, attempt: dict | None = None) -> bool:
+        """Whether a file is in the sources; with an attempt, in one of its folders: many albums have an "01 Intro"."""
+        folders = (self.arrived or {}).get(stem_key(filename), set())
+        own = attempt.get("folders") if attempt else None
+        return bool(folders if own is None else folders & set(own))
+
+    @cached_property
+    def library_ranks(self) -> dict[str, dict[str, list[int]]]:
+        """The songs of the library by release group, and how good they are. Read once: a list of downloads needs it often."""
         if not self.library_db.exists():
             return {}
         verdicts = Verdicts(verdicts_path(self.library_db)).entries
-        return {title_key(item.title): item_rank(item, verdicts)
-                for album in Library(str(self.library_db), directory=str(self.library)).albums()
-                if album.mb_releasegroupid == group for item in album.items()}
+        library = Library(str(self.library_db), directory=str(self.library))
+        groups = {album.id: album.mb_releasegroupid for album in library.albums()}
+        ranks: dict[str, dict[str, list[int]]] = {}
+        for item in library.items():
+            if group := groups.get(item.album_id):
+                ranks.setdefault(group, {})[title_key(item.title)] = item_rank(item, verdicts)
+        return ranks
 
-    def held(self, file: dict) -> bool:
+    def in_library(self, group: str) -> dict[str, list[int]]:
+        return self.library_ranks.get(group, {})
+
+    def held(self, file: dict, attempt: dict | None = None) -> bool:
         """Whether a file is downloaded, but has not come to the sources: a virus check may stand between."""
-        return ("Succeeded" in file["state"] and self.arrived is not None
-                and norm_match(PureWindowsPath(file["filename"].replace("/", "\\")).stem) not in self.arrived)
+        return "Succeeded" in file["state"] and self.arrived is not None and not self.came(file["filename"], attempt)
 
     def status(self, group: str, transfers: list[dict]) -> dict | None:
         """`progress`, but "done" only if the songs came to the sources. Before that "checking", and "held" if
@@ -437,7 +508,7 @@ class Downloads:
         if attempt.get("settled") or self.arrived is None:
             return state
         have = self.in_library(group)
-        state["checking"] = sum(self.held(file) and age(file) <= CHECK_TIME and title_key(attempt["songs"][name][2]) not in have
+        state["checking"] = sum(self.held(file, attempt) and age(file) <= CHECK_TIME and title_key(attempt["songs"][name][2]) not in have
                                 for name, file in files_of(attempt, transfers).items())
         if state["state"] != "active":
             lost = self.lost(group, attempt, transfers)
@@ -456,7 +527,7 @@ class Downloads:
         return state
 
     def lost(self, group: str, attempt: dict, transfers: list[dict]) -> list[str]:
-        """The files that will not come: failed, not taken by slskd, or downloaded but held back by a check."""
+        """The files that will not come: failed, stuck in a queue, not taken by slskd, or downloaded but held back by a check."""
         files, have = files_of(attempt, transfers), self.in_library(group)
         if not files:
             return []  # Cleared from slskd's list: nothing to tell.
@@ -466,9 +537,12 @@ class Downloads:
             if rank and rank > (attempt["better"] or []):
                 continue
             file = files.get(name)
-            if file is None or "Completed" in file["state"] and "Succeeded" not in file["state"]:
+            if file is None:  # Failed, or cleared from slskd's list after it came.
+                if not self.came(name, attempt):
+                    lost.append(name)
+            elif not soulseek.coming(file) and "Succeeded" not in file["state"]:
                 lost.append(name)
-            elif self.held(file) and age(file) > CHECK_TIME:
+            elif self.held(file, attempt) and age(file) > CHECK_TIME:
                 lost.append(name)
         return lost
 
@@ -511,8 +585,12 @@ class Downloads:
             return False
         if got:
             copy, batch = got
+            if (old := files_of(attempt, transfers).get(name)) and soulseek.stuck(old):
+                self.slskd.cancel([old])
             attempt["songs"][copy.filename] = attempt["songs"].pop(name)
             attempt["batches"].append(batch)
+            if "folders" in attempt:
+                attempt["folders"].append(soulseek.folder_for(song, copy))
         return bool(got)
 
     def album(self, group: str, title: str, live: bool, better: list[int] | None = None) -> bool:
@@ -521,13 +599,15 @@ class Downloads:
         transfers = self.slskd.transfers()
         if attempts := self.record.get(group):
             attempt, state = attempts[-1], progress(attempts, transfers)
+            attempt["repairs"] = 0  # The tries of its own start again too.
             lost = self.lost(group, attempt, transfers)
             if lost and len(lost) < len(attempt["songs"]):
                 return self.repair(group, lost, transfers)
             if state and state["state"] == "active":
                 print("    already downloading")
                 return True
-            if state and not lost and not (better and attempt["rank"] <= better):
+            # A copy asked for as a better one still counts; one that the library now has as `better` does not.
+            if state and not lost and not (better and (attempt["rank"] <= better or attempt["better"] != better)):
                 print("    already downloaded: import it")
                 return True
         return self.ask(group, title, live, better, transfers)
@@ -555,56 +635,74 @@ class Downloads:
         # A folder of its own for each attempt, and "vinyl" in its name as imports go by it.
         name = search_words(first.artist, first.album)[:60].strip() or "album"
         name = " ".join(filter(None, (name, first.year, f"copy {len(attempts) + 1}" if attempts else "")))
+        used = {folder for group_attempts in self.record.values() for one in group_attempts for folder in one.get("folders", ())}
+        if {name, f"{name} vinyl"} & used:  # An album and its title track as a single.
+            name = f"{name} {group[:8]}"
         for choice in good[:5]:
             copy = min(choice.files.values(), key=copy_rank)
             vinyl = is_vinyl(copy.filename)
+            folder = f"{name} vinyl" if vinyl else name
+            attempt = {"title": title, "artist": first.artist, "live": live, "better": better, "rank": copy_rank(copy), "batches": [],
+                       "folders": [folder], "songs": {copy.filename: list(track) for track, copy in choice.files.items()}
+                       # Stays so, as a lost file, if there is no copy now.
+                       | {f"missing: {track.title}": list(track) for track in choice.lacks()},
+                       "repairs": attempts[-1]["repairs"] if attempts else 0, "repaired": 0}
+            self.record[group] = [*attempts, attempt]
             try:
-                batches = self.queue(choice, f"{name} vinyl" if vinyl else name)
+                self.queue(choice, folder, attempt)
             except SlskdError as exc:
+                if exc.status:  # Refused. Without an answer slskd may have it: the record stays.
+                    self.record[group] = attempts
+                    if not attempts:
+                        del self.record[group]
+                    self.save()
                 if exc.status in soulseek.HOPELESS:
                     raise
                 print(f"    {printable(copy.user)}: {printable(str(exc))}")
                 continue
-            attempt = {"title": title, "artist": first.artist, "live": live, "better": better, "rank": copy_rank(copy), "batches": batches,
-                       "songs": {copy.filename: list(track) for track, copy in choice.files.items()},
-                       "repairs": attempts[-1]["repairs"] if attempts else 0, "repaired": 0}
-            self.record[group] = [*attempts, attempt]
-            self.save()
             print(f"    asked {printable(copy.user)} for {len(choice.files)} of {len(choice.edition.tracks)} songs "
                   f"({copy.bits}/{copy.rate / 1000:g}{', vinyl rip' if vinyl else ''})", flush=True)
             if choice.edition != first:
                 print(f"    this is another edition: {len(choice.edition.tracks)} songs instead of {len(first.tracks)}")
             for track in choice.lacks():
-                name = f"missing: {track.title}"  # Stays so, as a lost file, if there is no copy now.
-                attempt["songs"][name] = list(track)
-                self.fetch(attempt, wanted(choice.edition, track), name, transfers)
+                self.fetch(attempt, wanted(choice.edition, track), f"missing: {track.title}", transfers)
+            if attempts:
+                self.slskd.cancel([file for file in files_of(attempts[-1], transfers).values() if soulseek.stuck(file)])
             self.save()
             return True
         if not good:
             print(f"    nobody shares {'a better copy' if better else 'it complete and lossless'} ({len(found)} file(s) found)")
         return False
 
-    def queue(self, found: Found, folder: str) -> list[str]:
+    def queue(self, found: Found, folder: str, attempt: dict) -> None:
         """Queue the files, one batch per disc: slskd puts the files of a batch in one folder."""
-        batches: list[str] = []
+        taken = False
         for disc in sorted({track.disc for track in found.files}):
             batch = str(uuid.uuid4())
             copies = [copy for track, copy in sorted(found.files.items()) if track.disc == disc]
+            attempt["batches"].append(batch)
+            self.save()  # Before slskd starts: without the record nobody would look after the download.
             try:
                 self.slskd.download(copies, f"{folder}/CD{disc}" if found.edition.tracks[-1].disc > 1 else folder, batch)
             except SlskdError as exc:
-                if not batches:
+                if not taken or not exc.status:
                     raise
                 print(f"    disc {disc}: {printable(str(exc))}")  # Its songs count as lost.
                 continue
-            batches.append(batch)
-        return batches
+            taken = True
 
 
 def age(file: dict) -> float:
     """Seconds since a download ended; 0 if unknown."""
     ended = soulseek.when(file, "endedAt")
     return time.time() - ended if ended else 0
+
+
+def go_on(exc: ValueError) -> None:
+    """Say why one album failed, and go on with the next. Raises if that one would fail too."""
+    if isinstance(exc, SlskdError) and exc.status in soulseek.HOPELESS:
+        raise exc
+    print(f"    {printable(str(exc))}")
 
 
 def download(groups: list[dict], library: Path, library_db: Path, sources: list[Path]) -> int:
@@ -617,10 +715,8 @@ def download(groups: list[dict], library: Path, library_db: Path, sources: list[
             try:
                 if downloads.album(group["id"], group["title"], group["kind"] == "Live"):
                     continue
-            except SlskdError as exc:
-                if exc.status in soulseek.HOPELESS:
-                    raise
-                print(f"    {printable(str(exc))}")
+            except ValueError as exc:  # Also MusicBrainz, if it is busy.
+                go_on(exc)
             missed.append(group["title"])
     print(f"\nAsked for {len(groups) - len(missed)} of {len(groups)} album(s)."
           + (f" Not found: {', '.join(missed)}." if missed else ""))
@@ -650,14 +746,11 @@ def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path
             raise ValueError(f"not downloaded before: {', '.join(sorted(unknown))}")
         for group in groups:
             attempt = downloads.record[group][-1]
-            attempt["repairs"] = 0  # The tries of its own start again too.
             print(attempt["title"], flush=True)
             try:
                 failed |= not downloads.album(group, attempt["title"], attempt["live"], attempt["better"])
-            except SlskdError as exc:
-                if exc.status in soulseek.HOPELESS:
-                    raise
-                print(f"    {printable(str(exc))}")
+            except ValueError as exc:
+                go_on(exc)
                 failed = True
     return int(failed)
 
@@ -672,7 +765,12 @@ def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
             transfers = downloads.slskd.transfers()
             for group, lost in downloads.to_repair(transfers).items():
                 print(downloads.record[group][-1]["title"], flush=True)
-                downloads.repair(group, lost, transfers)
+                try:
+                    downloads.repair(group, lost, transfers)
+                except ValueError as exc:
+                    go_on(exc)
+                finally:
+                    downloads.save()  # The try counts, or it would come again every few minutes.
             downloads.save()
     except BlockingIOError:
         pass  # Another process is asking for albums.

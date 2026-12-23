@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 
+@lru_cache(maxsize=65536)  # The page compares the same names every few seconds.
 def norm_match(value: str) -> str:
     value = unicodedata.normalize("NFKD", value or "").casefold()
-    return "".join(ch for ch in value if ch.isalnum())
+    # The Japanese voicing marks make other letters, unlike accents. A name of symbols only ("÷") stays as it is.
+    return "".join(ch for ch in value if ch.isalnum() or ch in "\u3099\u309a") or value.strip()
 
 
 # "(Edited)", "[Clean Version]": the censored version; "(Radio Edit)", "(Edit)": the radio version. Only as
@@ -23,7 +26,8 @@ OTHER_TAKE = r"(?![^()\[\]]*\b(?:acoustic|demo|instrumental|live|unplugged|remix
 # A trailing (...) or [...] that names an edition, not the album itself.
 EDITION_SUFFIX = re.compile(
     rf"\s*(?:[(\[]{OTHER_TAKE}[^()\[\]]*\b(remaster(ed)?|deluxe|expanded|edition|explicit|"
-    rf"anniversary|bonus|reissue|version)\b[^()\[\]]*[)\]]|{BRACKETED_MARK})\s*$",
+    # Not any version: "(Taylor's Version)" and "(Spanish Version)" are other recordings.
+    rf"anniversary|bonus|reissue|(?:album|original|standard|single|main|lp|\d{{4}})\s+version)\b[^()\[\]]*[)\]]|{BRACKETED_MARK})\s*$",
     re.IGNORECASE,
 )
 
@@ -51,7 +55,10 @@ def version_kind(title: str, disambiguation: str = "") -> str:
 
 
 # "Song (Live)", "Song (Live at Wembley)", "Song - Live".
-LIVE_TITLE = re.compile(r"[(\[][^()\[\]]*\blive\b[^()\[\]]*[)\]]|\s-\s+live\b", re.IGNORECASE)
+# Not "Song (Where We Live)" or "Alive (Live Your Life)".
+LIVE_TITLE = re.compile(r"[(\[](?:[^()\[\]]*[,;/-]\s*|(?:recorded|acoustic|\d{4})\s+)?live"
+                        r"(?:\s*[)\]]|\s*[,;:/-]|\s+(?:at|in|from|on|version|session|acoustic|recording|take|mix|edit|bonus|\W?\d)[^()\[\]]*[)\]])"
+                        r"|\s-\s+live\b", re.IGNORECASE)
 LIVE_WORD = re.compile(r"\blive\b", re.IGNORECASE)
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import suppress
 from pathlib import Path
 
 VARIABLE = "TUNEDEX_PROGRESS"
@@ -19,7 +20,7 @@ def report(folder: Path | str, step: str) -> None:
     """`folder`: the album folder in the source, or "" for a step of the whole import."""
     if path := os.environ.get(VARIABLE):
         # One write in append mode: the lines of two threads or programs never mix.
-        with open(path, "ab", buffering=0) as file:
+        with suppress(OSError), open(path, "ab", buffering=0) as file:  # The page may be gone: the import goes on.
             file.write(json.dumps([str(folder), step]).encode() + b"\n")
 
 

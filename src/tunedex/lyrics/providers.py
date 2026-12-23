@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import json
 import os
+import re
 import sys
 import urllib.parse
 from collections.abc import Mapping
@@ -112,6 +113,9 @@ def lookup_apple_track_id(title: str, artist: str, album: str, duration: float) 
         artist_score = difflib.SequenceMatcher(None, target_artist, candidate_artist).ratio()
         album_score = difflib.SequenceMatcher(None, target_album, candidate_album).ratio() if target_album and candidate_album else 0.5
         candidate_duration = float(row.get("trackTimeMillis", 0) or 0) / 1000
+        if (duration > 0 and candidate_duration > 0 and abs(duration - candidate_duration) > 5
+                or re.findall(r"\d+", target_title) != re.findall(r"\d+", candidate_title)):
+            continue  # Another version, or another part: "Pt. 1" is not "Pt. 2".
         duration_score = 1.0 if duration <= 0 or candidate_duration <= 0 else max(0.0, 1.0 - abs(duration - candidate_duration) / 8.0)
         score = title_score * 0.55 + artist_score * 0.25 + album_score * 0.10 + duration_score * 0.10
         if title_score >= 0.88 and artist_score >= 0.72 and score > best_score:

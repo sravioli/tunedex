@@ -12,11 +12,14 @@ from mutagen import File as MutagenFile
 
 from .diff import track_quality
 
+# Of 70 songs, 66 made from MP3 320 drop by more, and no genuine one. Those made from MP3 V0 and AAC 256
+# look like the original: neither the drop nor the gaps of the encoder tell them apart.
+LIMIT = 25  # dB.
 SECONDS = 60  # shortcut: only this part of a track is analyzed; read it all if fakes get through.
 
 
 def cutoff_hz(samples: np.ndarray, rate: int) -> float | None:
-    """Frequency of a cliff left by a lossy encoder or a resampler: a drop of more than 35 dB
+    """Frequency of a cliff left by a lossy encoder or a resampler: a drop of more than 25 or 35 dB
     within about 1 kHz, with nothing above it. Real recordings roll off gradually."""
     n = 8192
     frames = len(samples) // n
@@ -29,10 +32,11 @@ def cutoff_hz(samples: np.ndarray, rate: int) -> float | None:
     db = 10 * np.log10(np.convolve(power / frames, np.ones(9) / 9, mode="same") + 1e-30)
     freqs = np.fft.rfftfreq(n, 1 / rate)
     top = rate / 2 * 0.98
+    limit = LIMIT if rate <= 48000 else 35  # Hi-res recordings can drop by 34 dB.
     for f in np.arange(10000, top - 1500, 100):
         before = np.median(db[(freqs >= f - 1200) & (freqs < f - 200)])
         after = np.percentile(db[(freqs > f + 300) & (freqs < top)], 90)
-        if before - after > 35:
+        if before - after > limit:
             edge = freqs[(freqs >= f - 200) & (freqs <= f + 1500) & (db > before - 20)]
             return float(edge.max()) if edge.size else float(f)
     return None
@@ -53,8 +57,8 @@ def judge(samples: np.ndarray, rate: int, bits: int) -> list[str]:
     return notes
 
 
-def analyze(path: Path, info) -> list[str]:
-    """The suspicions about one file; none if it is lossy or ffmpeg cannot read it."""
+def analyze(path: Path, info) -> list[str] | None:
+    """The suspicions about one file, none if it is lossy; None if ffmpeg cannot read it."""
     if not track_quality(path, info)[0]:
         return []
     channels = getattr(info, "channels", 0) or 2
@@ -64,9 +68,9 @@ def analyze(path: Path, info) -> list[str]:
             ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-t", str(SECONDS), "-i", str(path),
              "-map", "0:a:0", "-ac", str(channels), "-f", "s32le", "-"], capture_output=True)
     except FileNotFoundError:
-        return []
+        return None
     if result.returncode:
-        return []  # `tunedex check` decodes the file and reports the error.
+        return None  # `tunedex check` decodes the file and reports the error.
     whole = len(result.stdout) // (4 * channels) * channels
     samples = np.frombuffer(result.stdout, dtype="<i4", count=whole).reshape(-1, channels)
     return judge(samples, info.sample_rate, getattr(info, "bits_per_sample", 0) or 0)
@@ -94,12 +98,20 @@ class Verdicts:
         """The suspicions about `path`, from the record or by analyzing it now."""
         try:
             info = MutagenFile(path).info
-            stamp = f"{info.sample_rate}/{getattr(info, 'bits_per_sample', 0)}/{info.length:.4f}"
+            old_stamp = f"{info.sample_rate}/{getattr(info, 'bits_per_sample', 0)}/{info.length:.4f}"
+            stamp = f"{old_stamp}/{getattr(info, 'md5_signature', 0) or 0:x}"  # Of the audio alone, in FLAC files.
         except Exception:  # mutagen raises many kinds; an unreadable file is not a suspect one.
             return []
         entry = self.entries.get(str(path))
-        if not entry or entry["stamp"] != stamp:
-            entry = {"stamp": stamp, "notes": analyze(path, info), "ok": False}
+        if entry and entry["stamp"] == old_stamp:  # From before the checksum was in it.
+            entry["stamp"] = stamp
+            self.changed.add(str(path))
+        # Judged with the old limit of 35 dB, and maybe a fake: judge it again.
+        old = entry and not entry["notes"] and info.sample_rate <= 48000 and entry.get("limit") != LIMIT
+        if not entry or entry["stamp"] != stamp or old:
+            if (notes := analyze(path, info)) is None:
+                return []  # Not recorded: ffmpeg may work the next time.
+            entry = {"stamp": stamp, "notes": notes, "ok": False, "limit": LIMIT}
             self.entries[str(path)] = entry
             self.changed.add(str(path))
         return [] if entry["ok"] else entry["notes"]
@@ -128,6 +140,6 @@ class Verdicts:
             merged = {path: entry for path, entry in self._read().items() if path not in self.changed}
             merged |= {path: self.entries[path] for path in self.changed if path in self.entries}
             temporary = self.record.with_suffix(".tmp")
-            temporary.write_text(json.dumps(merged, ensure_ascii=False, indent=0), encoding="utf-8")
+            temporary.write_text(json.dumps(merged, indent=0), encoding="utf-8")
             temporary.replace(self.record)
         self.changed.clear()

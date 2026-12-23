@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import time
@@ -12,6 +13,7 @@ from mutagen import File as MutagenFile
 
 from ..config import BEET, run_beets
 from ..pool import thread_pool
+from ..text import norm_match
 from .formats import is_word_synced, qrc_to_enhanced_lrc, ttml_to_enhanced_lrc
 from .providers import (
     fetch_amll,
@@ -23,6 +25,15 @@ from .providers import (
     lookup_apple_track_id,
 )
 from .tags import LYRICS_WRITABLE, get_easy_tag, read_embedded_lyrics, write_embedded_lyrics
+
+
+def same_song(old: str, new: str) -> bool:
+    """Whether two lyrics are of one song. By pieces of four letters: they split lines and words in their own ways."""
+    def pieces(lyrics: str) -> set[str]:
+        text = norm_match(re.sub(r"<[\d:.]+>|\[[^\]]*\]", "", lyrics))
+        return {text[i:i + 4] for i in range(len(text) - 3)}
+    a, b = pieces(old), pieces(new)
+    return min(len(a), len(b)) < 20 or len(a & b) >= 0.4 * min(len(a), len(b))
 
 
 def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tuple[str, list[str]]:
@@ -77,6 +88,9 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
                 lrc, word_timed = converted
             if not word_timed or not lrc:
                 continue
+            if not force and not same_song(current, lrc):
+                log.append(f"      {provider} has the lyrics of another song")
+                continue
             if write_embedded_lyrics(path, lrc, provider):
                 log.append(f"      upgraded with {provider} (word/syllable timing)")
                 return "upgraded", log
@@ -94,8 +108,8 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
             time.sleep(0.25)
 
 
-def lyrics_worker(track_paths: list[Path], jobs: int, force: bool) -> int:
-    """Fill line-synced lyrics with word/syllable-timed TTML where available."""
+def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: list[Path]) -> None:
+    """Fill line-synced lyrics with word/syllable-timed TTML where available. Adds the changed files to `upgraded`."""
     tracks = sorted(
         path for path in track_paths
         if path.is_file() and path.suffix.lower() in LYRICS_WRITABLE
@@ -105,42 +119,50 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool) -> int:
     counts = {"upgraded": 0, "kept": 0, "miss": 0}
     # Each task writes only its own file, so threads never touch the same tags.
     with thread_pool(jobs) as pool:
-        futures = [
-            pool.submit(upgrade_track_lyrics, path, index, len(tracks), force)
+        futures = {
+            pool.submit(upgrade_track_lyrics, path, index, len(tracks), force): path
             for index, path in enumerate(tracks, start=1)
-        ]
+        }
         for future in as_completed(futures):
             status, log = future.result()
             counts[status] += 1
+            if status == "upgraded":
+                upgraded.append(futures[future])
             if log:
                 print("\n".join(log), flush=True)
 
     print(f"Lyrics pass complete: upgraded {counts['upgraded']}; already word-synced {counts['kept']}; "
           f"no upgrade {counts['miss']}.")
-    return 0
 
 
-def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True) -> None:
+def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True) -> bool:
     """Upgrade lyrics in the files, then copy them into the beets DB so a later
-    `beet write` cannot restore the older LRCLIB lyrics."""
+    `beet write` cannot restore the older LRCLIB lyrics. False if something failed."""
     print("\nFetching higher-resolution synchronized lyrics from Zarz/Paxsenix Apple Music, Better Lyrics/lrc.red, QQ, LyricsPlus and AMLL...", flush=True)
-    interrupted = False
+    interrupted, worked, upgraded = False, True, []
     try:
-        lyrics_worker(track_paths, jobs, force)
+        lyrics_worker(track_paths, jobs, force, upgraded)
     except KeyboardInterrupt:
         interrupted = True  # Still copy the lyrics written so far into the database.
     except Exception as exc:  # A lyrics provider bug must not stop the import's checks.
         print(f"Additional lyrics pass failed ({exc}); Beets' LRCLIB/LRCMUX lyrics are retained.", file=sys.stderr)
+        worked = False
     if sync_db:
-        sync_lyrics_to_db(config_path)
+        worked &= sync_lyrics_to_db(config_path, upgraded)
     if interrupted:
         raise KeyboardInterrupt
+    return worked
 
 
-def sync_lyrics_to_db(config_path: Path) -> None:
-    # update only re-reads files whose mtime changed, so this stays cheap.
-    # stdout would print every changed lyric in full.
-    if run_beets([*BEET, "-c", str(config_path), "update", "-M", "-F", "lyrics"],
-                 stdout=subprocess.DEVNULL) != 0:
+def sync_lyrics_to_db(config_path: Path, changed: list[Path]) -> bool:
+    # Only the changed files: `beet update` drops every item whose file is not there, and a drive may be unmounted.
+    changed = [path for path in changed if path.is_file()]
+    worked = True
+    for start in range(0, len(changed), 100):
+        query = [word for path in changed[start:start + 100] for word in (",", f"path:{path}")][1:]
+        # stdout would print every changed lyric in full.
+        worked &= run_beets([*BEET, "-c", str(config_path), "update", "-M", "-F", "lyrics", *query], stdout=subprocess.DEVNULL) == 0
+    if not worked:
         print("Could not sync upgraded lyrics into the beets database.", file=sys.stderr)
+    return worked
 
