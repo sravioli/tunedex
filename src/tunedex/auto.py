@@ -105,7 +105,8 @@ def log(run_id: str) -> str:
 def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_dir: Path) -> int:
     """Import what is due, with the options of `tunedex import` in `args`."""
     library_db = organizer_library_db(destination)
-    pending = pending_albums(albums_of(sources), library_db)[1]
+    hidden = discography.read_hidden(library_db)  # The person took these off the list on the page.
+    pending = [folder for folder in pending_albums(albums_of(sources), library_db)[1] if str(folder) not in hidden]
     if pending and user_setting("slskd_key"):
         try:  # A slow download may add nothing for longer than QUIET.
             coming = discography.arriving([strays.read_folder(folder) for folder in pending], destination, library_db, sources, patient=True)

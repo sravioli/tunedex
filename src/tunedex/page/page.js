@@ -15,7 +15,6 @@ const key = (artist, album) => `${artist}\n${album}`.toLowerCase();
 let state = null, job = {waiting: [], lines: []}, downloads = {}, asked = false, recent = [], disco = null, match = null, group = null;
 const form = {};           // What the person typed, by input id: a redraw puts it back.
 const edited = new Set();  // The settings that the person changed and has not saved.
-const later = new Set();   // Folders skipped until the page is reloaded.
 const lost = new Set();    // Pictures that do not exist.
 const unfolded = new Set(); // What the person opened: "More options" of a tool, the songs of an album.
 const ticks = new Map();   // Duplicate albums ticked or unticked by hand, by folder.
@@ -30,7 +29,7 @@ const like = (a, b) => !!a && !!b && same(core(a), core(b));
 // The downloads that wait, with those just asked for: the page shows them at once.
 const queued = () => [...job.waiting, ...sending.filter(s => !like(s, job.request) && !job.waiting.some(w => like(w, s)))];
 const requested = id => like(job.request, job.request) && job.request.albums?.includes(id) ? 'Searching…' : queued().some(w => w.albums?.includes(id)) ? 'Queued' : '';
-const waitNote = () => busy() ? '<p class="muted">Some buttons are grey: tunedex does one task at a time. Downloads can still join the queue.</p>' : '';
+const waitNote = () => busy() ? '<p class="muted">Some buttons are grey: tunedex does one task at a time. Imports and downloads can still join the queue.</p>' : '';
 const columns = (...names) => `<thead><tr>${names.map(name => `<th scope="col"><span class="sr-only">${name}</span></th>`).join('')}</tr></thead>`;
 
 // ---- Parts
@@ -116,19 +115,21 @@ function shownDownload(id, d) {
 const broken = () => downloads.error ? [] : Object.entries(downloads).filter(([, d]) => failed(d));
 const retryOf = ([id, d]) => { const {title, art} = shownDownload(id, d); return {...(d.songs ? {tool: 'repair', albums: [id]} : {tool: 'download', songs: [id]}), title, art}; };
 // The folders to import: not those whose album is still on its way. Until slskd has answered, that is not known.
-const arrived = () => state.waiting.filter(w => !w.downloading && !importing().some(a => w.folders.includes(a.folder)) && !w.downloads.some(id => asked ? ['active', 'checking'].includes(downloads[id]?.state) : hasKey()));
-const toImport = () => arrived().filter(w => !later.has(w.folders[0]));
-const ready = () => toImport().filter(w => !w.skipped);
+const arrived = () => state.waiting.filter(w => !w.downloading && ![...importing().map(a => a.folder), ...importsWaiting().flatMap(r => r.folders)].some(folder => w.folders.includes(folder)) && !w.downloads.some(id => asked ? ['active', 'checking'].includes(downloads[id]?.state) : hasKey()));
+const ready = () => arrived().filter(w => !w.skipped);
 // The import that runs: a bar for each album. The steps take turns, so the bar counts steps, not seconds.
+const isImport = request => request?.tool === 'import';
+const importsWaiting = () => queued().filter(isImport);
 const importing = () => job.running && job.albums || []; // An older tunedex does not send them.
 const STEPS = {'': 'Waiting for its turn', lookup: 'Looking for the match', matched: 'Match found', gain: 'Measuring the loudness', lyrics: 'Getting lyrics', cover: 'Getting the cover', files: 'Writing the files', done: 'Imported'};
 const ENDS = {done: 'Imported', found: 'Match found', skip: 'Needs your choice after this import', unchanged: 'Nothing new or better to import', failed: 'Not imported, the log says why'};
-const names = {}; // By folder: an imported one is no longer in the state.
-const importRows = () => importing().map(({folder, step}) => {
-  const title = names[folder] || folder.split('/').pop(), keys = Object.keys(STEPS), percent = step in ENDS ? 100 : Math.round(100 * keys.indexOf(step) / (keys.length - 1));
-  return item(`/cover?folder=${encodeURIComponent(folder)}`, title, e(ENDS[step] || STEPS[step]),
+const names = {}; // By folder, with the album that its songs are for: an imported one is no longer in the state.
+const rowName = w => by(w.joins && w.extra.length === 1 ? w.extra[0] : w.album || w.name, w.artist);
+const importRows = () => [...importing().map(({folder, step}) => {
+  const [title, into] = names[folder] || [folder.split('/').pop()], what = (into ? `Goes into ${into} · ` : '') + (ENDS[step] || STEPS[step]), keys = Object.keys(STEPS), percent = step in ENDS ? 100 : Math.round(100 * keys.indexOf(step) / (keys.length - 1));
+  return item(`/cover?folder=${encodeURIComponent(folder)}`, title, e(what),
     step in ENDS && !['done', 'found'].includes(step) ? '' : `<div class="progress" role="progressbar" aria-label="${e(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${e(ENDS[step] || STEPS[step])}"><span style="width:${percent}%"></span></div>`, ['skip', 'failed'].includes(step) ? 'warn' : 'muted');
-});
+}), ...importsWaiting().map(r => item(r.art || '', r.title, 'In the queue', button('Remove from queue', 'outline', `data-stop="${e(JSON.stringify(r))}"`)))];
 // What the check found, by the names of check.py. The two about loudness go together.
 const PROBLEMS = {
   'no track gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'], 'no album gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'],
@@ -202,16 +203,18 @@ const pages = {
   },
 
   inbox(tab = '') {
-    const all = toImport(), coming = onTheWay(), bad = broken(), now = importRows();
-    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab)) + waitNote();
+    const all = arrived(), coming = onTheWay(), bad = broken(), now = importRows();
+    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
     if (tab === 'automatic') return top + imports();
-    if (tab === 'replaced') return top + replaced();
+    if (tab === 'replaced') return top + waitNote() + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
     const problem = (gone.length ? note(gone.length === 1 ? 'A source folder is not there' : `${gone.length} source folders are not there`, `${e(gone.join(', '))}. Connect the disk, or change the folder in Settings.`, link('Open Settings', '#settings')) : '')
       + (downloads.error ? note('slskd does not answer', e(downloads.error), link('Open Settings', '#settings')) : '')
       + (state.automatic ? `<p class="muted">Automatic import is on. ${state.automatic.last ? `Last look ${ago(state.automatic.last)}. ` : ''}<a class="inline" href="#settings">Change in Settings</a></p>` : '');
+    const more = rows => menu(dots, [`<button type="button" data-hidefolders="${rows}">Remove from the list</button>`, `<hr><button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side');
+    const hidden = section('Hidden by you', 'Not offered for import. The files are still there.', state.hidden.map(h => item(`/cover?folder=${encodeURIComponent(h.folder)}`, h.name, e(h.folder.slice(0, -h.name.length - 1)), button('Show again', 'outline', `data-showfolder="${e(h.folder)}"`))));
     const refresh = variant => button('Look for new folders', variant, 'data-refresh');
-    if (!all.length && !coming.length && !bad.length && !now.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover'))
+    if (!all.length && !coming.length && !bad.length && !now.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
       : empty('inbox', 'No source folder', 'Set the folders where your music arrives, and they show up here.', link('Open Settings', '#settings')));
     const words = (form.inbox || '').trim().toLowerCase(), fits = (...values) => values.some(v => (v || '').toLowerCase().includes(words));
     const rows = all.filter(w => fits(w.artist, w.album, w.name, by(w.album, w.artist), ...w.extra)), choose = rows.filter(w => w.skipped), sure = rows.filter(w => !w.skipped);
@@ -221,19 +224,19 @@ const pages = {
       return [fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped ? '' : 'New album', plural(w.tracks, 'song')].filter(Boolean).join(' · '),
         !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', turn(w)].filter(Boolean).join(' · ');
     };
-    const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, by(w.joins && w.extra.length === 1 ? w.extra[0] : w.album || w.name, w.artist), e(status(w)), actions);
+    const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, rowName(w), e(status(w)), actions);
     const pick = (w, variant) => link('Choose a match', `#match/${encodeURIComponent(w.folders[0])}`, variant);
-    const take = (some, label, variant, full = '') => button(label, variant, `${full && `aria-label="${e(full)}"`} data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`, busy());
+    const take = (some, label, variant, full = '') => button(label, variant, `${full && `aria-label="${e(full)}"`} data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`);
     const many = n => n === 2 ? 'both' : `all ${n}`;
     const artists = Object.entries(Object.groupBy(sure, w => w.artist || 'Unknown artist')).sort(([a], [b]) => a.localeCompare(b));
     const broke = bad.map(([id, d]) => [id, d, shownDownload(id, d)]).filter(([, , shown]) => fits(shown.title));
     const shown = (words ? '' : section('Importing', AFTER[job.after] || 'You can close this page, the import goes on', now)) + section('Did not arrive', 'The other person went offline or kept you waiting for a day, or the virus check stopped the file', broke.map(([id, d, {title, words, art}]) => item(art, title, e(progress(d)),
         menu(dots, [`<button type="button" data-copy="${e(words)}" data-said="Search words copied">Copy the search words</button>`, `<button type="button" data-hide="${e(id)}" data-tone="danger">Remove from the list</button>`], 'end-side') + ask(retryOf([id, d]), 'Try another copy', 'outline'), 'warn')),
         broke.length > 1 ? button(`Try ${many(broke.length)} again`, 'outline', 'data-retryall') : '')
-      + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, button('Skip', 'outline', `data-later="${e(w.folders[0])}"`) + pick(w, 'primary'))))
-      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
+      + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'primary'))))
+      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
         sure.length > 1 ? take(sure, `Import ${many(sure.length)}${sure.every(w => w.auto) ? ' now' : ''}`, 'outline') : '')
-      + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming));
+      + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming) + hidden);
     const set = Object.values(options('import')).filter(Boolean).length;
     return top + `<div class="bar">${finder('inbox', 'Search the Inbox')}<div class="actions">${refresh('ghost')}${button(set ? `Import options (${set})` : 'Import options', 'outline', 'data-options')}</div></div>` + problem + (shown || nothing(form.inbox.trim(), 'inbox'));
   },
@@ -242,10 +245,9 @@ const pages = {
     const w = state.waiting.find(w => w.folders?.[0] === folder);
     if (!w) return pages.inbox();
     if (match?.folder !== folder) startMatch(w.folders, w.artist, w.album);
-    const off = busy();
     return releases({back: ['Inbox', '#inbox'], title: 'Which release is this?', about: `${by(w.album || w.name, w.artist)} · ${plural(w.tracks, 'song')} in the folder`,
-      take: (x, variant) => button('Import as this', variant, `data-release="${e(x.release)}"`, off), extra: 'not on it, so not imported',
-      aside: `<b>Import it as it is</b><p class="muted">Keeps the tags of the files, without MusicBrainz.</p>${button('Import as it is', 'outline', 'data-asis', off)}`});
+      take: (x, variant) => button('Import as this', variant, `data-release="${e(x.release)}"`), extra: 'not on it, so not imported',
+      aside: `<b>Import it as it is</b><p class="muted">Keeps the tags of the files, without MusicBrainz.</p>${button('Import as it is', 'outline', 'data-asis')}`});
   },
 
   rematch(id) {
@@ -318,7 +320,7 @@ function releases({back: [from, href], title, about, take, extra, aside, first =
   const found = m.list.filter(x => x.release !== current);
   const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? '<p class="muted">Searching MusicBrainz…</p>' : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
     : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'))).join('');
-  return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${waitNote()}
+  return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${current === undefined ? '' : waitNote()}
     <div class="columns match"><div class="section">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
     ${field('match-artist', 'Artist')}${field('match-album', 'Album')}${field('match-release', 'or MusicBrainz link', '', 'placeholder="https://musicbrainz.org/…"')}
     <button class="btn" data-variant="outline" ${m.loading ? 'disabled' : ''}>Search again</button><hr>${aside}</form></div>`;
@@ -382,8 +384,8 @@ function duplicates() {
 function onTheWay() {
   const asked = (request, status, actions) => item(request.art || '', request.title || 'Download', status, actions);
   const send = request => `data-stop="${e(JSON.stringify(request))}"`;
-  const searches = [...(job.request ? [asked(job.request, `Searching Soulseek${job.request.tool === 'better' ? ' for a better copy' : ''}`, button('Stop', 'outline', send(job.request), job.stopping))] : []),
-    ...queued().map(request => asked(request, 'In the queue', button('Remove from queue', 'outline', send(request))))];
+  const searches = [...(job.request && !isImport(job.request) ? [asked(job.request, `Searching Soulseek${job.request.tool === 'better' ? ' for a better copy' : ''}`, button('Stop', 'outline', send(job.request), job.stopping))] : []),
+    ...queued().filter(request => !isImport(request)).map(request => asked(request, 'In the queue', button('Remove from queue', 'outline', send(request))))];
   return [...(downloads.error ? [] : Object.entries(downloads)).filter(([, d]) => ['active', 'checking'].includes(d.state)).map(([id, d]) => { const {title, art} = shownDownload(id, d); return item(art, title, e(progress(d)),
       d.state === 'active' ? `<div class="progress" role="progressbar" aria-label="${e(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.percent}"><span style="width:${d.percent}%"></span></div>` : ''); }), ...searches,
     ...state.waiting.filter(w => w.downloading).map(w => item('', w.name, 'Still downloading'))];
@@ -449,7 +451,7 @@ function draw() {
   }
   if (!state) return;
   const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== (location.hash || '#library');
-  const inbox = toImport().length + onTheWay().length + broken().length + importing().length;
+  const inbox = arrived().length + onTheWay().length + broken().length + importRows().length;
   const nav = [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
   if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
@@ -566,7 +568,7 @@ function setImport(values) {
 function openOptions() {
   const box = $('options'), before = options('import'), all = ready();
   box.innerHTML = `<header><h2 id="options-title">Import options</h2><p class="muted">For the next import only</p></header><div class="checks">${IMPORT.map(([id, title, about]) => `<label><input class="input" type="checkbox" id="import-${id}" ${before[id] ? 'checked' : ''}><b>${title}</b>${about && `<span class="muted">${about}</span>`}</label>`).join('')}</div>
-    <footer>${button('Cancel', 'ghost', 'data-close')}${button('Keep for the next import', all.length ? 'outline' : 'primary', 'data-yes')}${all.length ? button(all.length === 1 ? 'Import 1 album' : `Import all ${all.length}`, 'primary', `data-yes data-import="${e(JSON.stringify(all.flatMap(w => w.folders)))}"`, busy()) : ''}</footer>`;
+    <footer>${button('Cancel', 'ghost', 'data-close')}${button('Keep for the next import', all.length ? 'outline' : 'primary', 'data-yes')}${all.length ? button(all.length === 1 ? 'Import 1 album' : `Import all ${all.length}`, 'primary', `data-yes data-import="${e(JSON.stringify(all.flatMap(w => w.folders)))}"`) : ''}</footer>`;
   box.returnValue = '';
   box.showModal();
   box.addEventListener('close', () => { if (box.returnValue !== 'yes') setImport(before); draw(); }, {once: true});
@@ -623,7 +625,7 @@ async function load() {
     const now = await call(`/api/state?${have()}`);
     if (mine !== loads) return true;
     state = now;
-    for (const w of state.waiting) w.folders?.forEach((folder, i) => { names[folder] = i ? folder.split('/').pop() : by(w.album || w.name, w.artist); });
+    for (const w of state.waiting) w.folders?.forEach((folder, i) => { const songs = w.parts?.[folder]; names[folder] = songs ? [by(list(songs), w.artist), w.joins ? w.joins.split(' – ').slice(1).join(' – ') : w.album] : [i ? folder.split('/').pop() : by(w.album || w.name, w.artist)]; });
     takeJob(state.job); draw(); loadDownloads(); follow();
     return true;
   } catch (error) { fail(`Cannot read the library: ${error.message}`); return false; }
@@ -681,7 +683,7 @@ async function run(body, who = '') {
   if (who) doing = {title: body.tool, who};
   return start('/api/run', body);
 }
-// Downloads. They show as queued at once. Returns those that tunedex refused.
+// Imports and downloads. They show as queued at once. Returns those that tunedex refused.
 async function askFor(requests) {
   const behind = job.running, mine = requests.filter(r => !like(r, job.request) && !queued().some(w => like(w, r))), refused = [];
   if (!mine.length) return refused;
@@ -694,7 +696,7 @@ async function askFor(requests) {
   return refused;
 }
 async function stop(request) {
-  if (!request && queued().length && !await sure('Stop everything?', `The task that runs stops, and ${plural(queued().length, 'download')} in the queue ${queued().length === 1 ? 'is' : 'are'} dropped.`, 'Stop all', 'danger')) return;
+  if (!request && queued().length && !await sure('Stop everything?', `The task that runs stops, and ${plural(queued().length, 'task')} in the queue ${queued().length === 1 ? 'is' : 'are'} dropped.`, 'Stop all', 'danger')) return;
   if (!request || like(request, job.request)) job.stopping = true;
   job.waiting = request ? job.waiting.filter(w => !like(w, request)) : [];
   drawJob(job); draw();
@@ -717,11 +719,11 @@ async function loadMatches(folders, library) {
 }
 async function startImport(folders, more = {}) {
   const chosen = options('import'), rows = state.waiting.filter(w => folders.includes(w.folders?.[0]));
-  doing = {title: 'Import', who: rows.length === 1 ? by(rows[0].album || rows[0].name, rows[0].artist) : plural(rows.length, 'album')};
-  if (!await start('/api/import', {folders, ...chosen, ...more})) return;
-  setImport({}); draw();
-  if (chosen['dry-run']) openLog();
-  else if (route()[0] === 'match') location.hash = '#inbox';
+  const title = rows.length === 1 ? rowName(rows[0]) : plural(rows.length, 'album'), direct = !job.running;
+  setImport({});
+  if (route()[0] === 'match') location.hash = '#inbox';
+  const refused = await askFor([{tool: 'import', folders, ...chosen, ...more, title, art: rows.length === 1 ? `/cover?folder=${encodeURIComponent(folders[0])}` : ''}]);
+  if (refused.length) { setImport(chosen); draw(); } else if (chosen['dry-run'] && direct) openLog();
 }
 async function loadRecent() { try { recent = await call('/api/recent'); draw(); } catch {} } // Only a shortcut.
 async function loadDiscography(artist, fresh = false) {
@@ -828,7 +830,17 @@ document.addEventListener('click', async event => {
       && await run({tool: 'dedupe', folders: rows.map(row => row.folder)})) ticks.clear();
   }
   else if (d.import) startImport(JSON.parse(d.import));
-  else if (d.later) { later.add(d.later); draw(); say('Skipped until you reload the page', () => { later.delete(d.later); draw(); }); }
+  else if (d.hidefolders) {
+    const folders = JSON.parse(d.hidefolders), body = hide => ({folders, hide});
+    state.waiting = state.waiting.filter(w => !w.folders?.some(f => folders.includes(f))); draw();
+    if (await act('/api/hide-folders', body(true))) say('Removed from the list', () => act('/api/hide-folders', body(false)));
+  }
+  else if (d.showfolder) { state.hidden = state.hidden.filter(h => h.folder !== d.showfolder); draw(); act('/api/hide-folders', {folders: [d.showfolder], hide: false}); }
+  else if (d.trash) {
+    const folders = JSON.parse(d.trash), w = state.waiting.find(w => w.folders?.includes(folders[0])), many = folders.length > 1;
+    if (w && await sure('Delete the files?', `${by(w.album || w.name, w.artist)}: ${folders.map(f => f.split('/').pop()).join(', ')}. ${many ? 'These folders go' : 'The folder goes'} to the trash of your computer. Your library stays as it is.`, 'Delete the files', 'danger')
+      && await act('/api/trash', {folders})) say('Moved to the trash');
+  }
   else if (d.compare) { if (!match.open.delete(d.compare)) match.open.add(d.compare); draw(); }
   else if (d.release) startImport(match.folders, {release: d.release});
   else if (d.rematch) { const a = state.albums.find(a => a.folder === match.folder); if (a && await run({tool: 'rematch', folder: a.folder, release: d.rematch}, by(a.album, a.artist))) { match = null; location.hash = '#library'; } }
