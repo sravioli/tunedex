@@ -142,8 +142,9 @@ songs, it looks for those one by one; if every copy lacks more, it takes none.
 
 If a song of the album then fails, or a check between slskd and the source folder holds it back,
 tunedex downloads another copy of that song only. `tunedex auto` and the open page do this by
-themselves, at most 3 times per album and once an hour, also for a song that waited more than a day in
-another person's queue; `tunedex repair` does it now, and
+themselves, 3 times per album, once an hour, and then once a day, also for a song that waited more than a day in
+another person's queue. They also look once a day for the songs and albums that nobody shared (“Not found yet” in the
+Inbox of the page); `tunedex repair` does it now, and
 `--album ID` (“Try another copy” on the page) without these limits.
 
 A downloaded album is imported as the release it was chosen by, once all its songs are in the

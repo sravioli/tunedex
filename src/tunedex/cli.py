@@ -194,7 +194,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser(
         "repair", help="Get another copy of the songs of downloaded albums that did not arrive",
-        description="Only the lost songs are downloaded again, at most 3 times per album and once an hour. "
+        description="Only the lost songs are downloaded again, 3 times per album, once an hour, and then once a day. "
+                    "Also looks once a day for what nobody shared before. "
                     "`tunedex auto` and the page do this by themselves.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
@@ -478,7 +479,9 @@ def run() -> int:
             if args.only:
                 songs = [song for song in songs if soulseek.song_id(song) in args.only]
             with discography.locked(library_db):
-                return soulseek.run(songs, again=bool(args.only))
+                return soulseek.run(songs, again=bool(args.only), record=lambda song, found: discography.keep_looking(
+                    library_db, soulseek.song_id(song), None if found else
+                    {"title": song.title, "artist": next(iter(song.artists), ""), "album": song.album}))
         except (OSError, ValueError) as exc:
             parser.error(str(exc))
 

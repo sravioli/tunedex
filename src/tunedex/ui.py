@@ -294,7 +294,7 @@ class Site:
             "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "files": self.files_by_time(),
-            "waiting": self.waiting(have, automatic), "hidden": [{"folder": str(folder), "name": folder.name} for folder in self.hidden_folders() if folder.is_dir()], "left": self.left(have), "job": self.job.state(number, known),
+            "waiting": self.waiting(have, automatic), "looking": self.looking(), "hidden": [{"folder": str(folder), "name": folder.name} for folder in self.hidden_folders() if folder.is_dir()], "left": self.left(have), "job": self.job.state(number, known),
             "replaced": self.replaced(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
             "automatic": {"last": auto.last_look()} if automatic else None, "imports": auto.read_runs(self.library_db),
@@ -394,8 +394,16 @@ class Site:
         return ({soulseek.song_id(song) for song in soulseek.suspects_of(items, Verdicts(self.verdicts_record).entries)},
                 {soulseek.song_id(song) for song in soulseek.songs_of(path, items)} if path.exists() else set())
 
+    def looking(self) -> list[dict]:
+        """What nobody shared, with links to the shops."""
+        return [{"id": name, "title": one["title"], "artist": one["artist"], "album": one.get("album"), "last": one["last"],
+                 "search": qobuz_search_url(one["artist"], one["title"])}
+                for name, one in discography.read_looking(self.library_db).items()]
+
     def hide_download(self, name: str) -> None:
         """Take a failed download off the list, until the person asks for it again."""
+        if name in discography.read_looking(self.library_db):
+            return discography.keep_looking(self.library_db, name, None)
         if name not in discography.read_record(self.library_db) and not any(name in ids for ids in self.song_ids()):
             raise ValueError("not a download")
         discography.set_hidden(self.library_db, {name}, True)
@@ -526,13 +534,14 @@ class Site:
             time.sleep(REPAIR_CHECK)
             try:
                 record = discography.read_record(self.library_db)
-                if self.job.running or not user_setting("slskd_key") or all(a[-1].get("settled") for a in record.values()):
+                again = bool(discography.look_again(self.library_db))
+                if self.job.running or not user_setting("slskd_key") or not again and all(a[-1].get("settled") for a in record.values()):
                     continue
                 with discography.locked(self.library_db, wait=False):  # The record may change until then.
                     downloads = discography.Downloads(self.library, self.library_db, self.sources)
                     due = downloads.to_repair(downloads.slskd.transfers())
                     downloads.save()  # Which ones are complete.
-                if due:
+                if due or again:
                     self.run_commands(REPAIR, ["repair", str(self.library)])
             except Exception as exc:  # slskd may be off for a while. This thread must go on.
                 print(f"repair: {type(exc).__name__}: {exc}", file=sys.stderr)

@@ -39,7 +39,8 @@ FAILED = ("held", "partial", "failed")  # The states of a download that needs an
 FEW = 2  # Songs that a shared folder may lack: they are then searched one by one.
 CHECK_TIME = 60 * 60  # Seconds that a virus check between slskd and the sources may take.
 REPAIR_INTERVAL = 60 * 60
-MAX_REPAIRS = 3
+MAX_REPAIRS = 3  # In a row. Then once a day: other people are online by then.
+DAY = 24 * 60 * 60
 KEEP_ANSWERS = 30 * 24 * 60 * 60  # Seconds until MusicBrainz is asked again.
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _lock = threading.Lock()  # MusicBrainz takes one request per second.
@@ -306,6 +307,37 @@ def set_hidden(library_db: Path, names: set[str], hide: bool) -> None:
             temporary.replace(path)
 
 
+def looking_path(library_db: Path) -> Path:
+    """The albums and songs that nobody shared: {ID: {"title", "artist", "album" (songs only), "live", "last": time}}."""
+    return library_db.with_suffix(".looking.json")
+
+
+def read_looking(library_db: Path) -> dict[str, dict]:
+    path = looking_path(library_db)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def keep_looking(library_db: Path, name: str, wanted: dict | None) -> None:
+    """Look for it again every day; with None, no longer."""
+    path = looking_path(library_db)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".looking-lock").open("w") as lock:  # Not `locked`, as for the hidden ones.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        looking = read_looking(library_db)
+        if looking.pop(name, None) is None and not wanted:
+            return
+        if wanted:
+            looking[name] = wanted | {"last": time.time()}
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(looking, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
+
+
+def look_again(library_db: Path) -> dict[str, dict]:
+    """What is due for another search."""
+    return {name: one for name, one in read_looking(library_db).items() if time.time() - one["last"] >= DAY}
+
+
 @contextmanager
 def locked(library_db: Path, wait: bool = True):
     """One process at a time may ask for albums. Without `wait`, BlockingIOError if another one does."""
@@ -551,7 +583,8 @@ class Downloads:
         due, hidden = {}, read_hidden(self.library_db)
         for group, attempts in self.record.items():
             attempt = attempts[-1]
-            if group in hidden or attempt.get("settled") or attempt["repairs"] >= MAX_REPAIRS or time.time() - attempt["repaired"] < REPAIR_INTERVAL:
+            pause = REPAIR_INTERVAL if attempt["repairs"] < MAX_REPAIRS else DAY
+            if group in hidden or attempt.get("settled") or time.time() - attempt["repaired"] < pause:
                 continue
             if lost := self.lost(group, attempt, transfers):
                 due[group] = lost
@@ -674,6 +707,16 @@ class Downloads:
             print(f"    nobody shares {'a better copy' if better else 'it complete and lossless'} ({len(found)} file(s) found)")
         return False
 
+    def look_later(self, group: str, title: str, live: bool) -> None:
+        """Nobody shares it now. Not for one that came in part: `repair` goes on with that."""
+        if group in self.record:
+            return
+        try:
+            artist = next((edition.artist for edition in editions(group)), "")
+        except ValueError:  # MusicBrainz is busy.
+            artist = ""
+        keep_looking(self.library_db, group, {"title": title, "artist": artist, "live": live})
+
     def queue(self, found: Found, folder: str, attempt: dict) -> None:
         """Queue the files, one batch per disc: slskd puts the files of a batch in one folder."""
         taken = False
@@ -714,12 +757,14 @@ def download(groups: list[dict], library: Path, library_db: Path, sources: list[
             print(f"[{i}/{len(groups)}] {group['title']}", flush=True)
             try:
                 if downloads.album(group["id"], group["title"], group["kind"] == "Live"):
+                    keep_looking(library_db, group["id"], None)
                     continue
             except ValueError as exc:  # Also MusicBrainz, if it is busy.
                 go_on(exc)
             missed.append(group["title"])
+            downloads.look_later(group["id"], group["title"], group["kind"] == "Live")
     print(f"\nAsked for {len(groups) - len(missed)} of {len(groups)} album(s)."
-          + (f" Not found: {', '.join(missed)}." if missed else ""))
+          + (f" Not found: {', '.join(missed)}. `tunedex auto` and the page look again every day." if missed else ""))
     return 0
 
 
@@ -742,22 +787,52 @@ def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path
     failed = False
     with locked(library_db):
         downloads = Downloads(library, library_db, sources)
-        if unknown := set(groups) - set(downloads.record):
+        looking = read_looking(library_db)
+        if unknown := set(groups) - set(downloads.record) - set(looking):
             raise ValueError(f"not downloaded before: {', '.join(sorted(unknown))}")
         for group in groups:
-            attempt = downloads.record[group][-1]
+            attempt = downloads.record[group][-1] if group in downloads.record else looking[group] | {"better": None}
             print(attempt["title"], flush=True)
             try:
-                failed |= not downloads.album(group, attempt["title"], attempt["live"], attempt["better"])
+                found = downloads.album(group, attempt["title"], attempt["live"], attempt["better"])
             except ValueError as exc:
                 go_on(exc)
-                failed = True
+                found = False
+            failed |= not found
+            if found:
+                keep_looking(library_db, group, None)
+            elif group in looking:
+                keep_looking(library_db, group, looking[group])
     return int(failed)
 
 
+def search_again(downloads: Downloads) -> None:
+    """The daily search for what nobody shared before."""
+    from .backup import output_dir  # Here: it needs the importer, which needs this module.
+    library_db, due = downloads.library_db, look_again(downloads.library_db)
+    items = list(Library(str(library_db), directory=str(downloads.library)).items()) if due and library_db.exists() else []
+    csv = output_dir(library_db) / "missing.csv"
+    songs = (soulseek.songs_of(csv, items) if csv.exists() else []) + soulseek.suspects_of(items, Verdicts(verdicts_path(library_db)).entries)
+    songs = {soulseek.song_id(song): song for song in songs}
+    for name, one in due.items():
+        album = bool(UUID.fullmatch(name))
+        if album and downloads.in_library(name) or not album and name not in songs:
+            keep_looking(library_db, name, None)  # It has come in another way.
+            continue
+        print(f"{one['title']}: looking again", flush=True)
+        try:
+            found = downloads.album(name, one["title"], one["live"]) if album else soulseek.ask(downloads.slskd, songs[name], downloads.slskd.transfers())
+        except ValueError as exc:
+            keep_looking(library_db, name, one)
+            go_on(exc)
+            continue
+        keep_looking(library_db, name, None if found else one)
+
+
 def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
-    """Look for another copy of the songs that did not arrive, a few times. Silent if there are none."""
-    if all(attempts[-1].get("settled") for attempts in read_record(library_db).values()):
+    """Look for another copy of the songs that did not arrive, a few times and then every day, and for what
+    nobody shared before. Silent if there are none."""
+    if not look_again(library_db) and all(attempts[-1].get("settled") for attempts in read_record(library_db).values()):
         return 0
     try:
         with locked(library_db, wait=False):
@@ -772,6 +847,7 @@ def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
                 finally:
                     downloads.save()  # The try counts, or it would come again every few minutes.
             downloads.save()
+            search_again(downloads)
     except BlockingIOError:
         pass  # Another process is asking for albums.
     return 0

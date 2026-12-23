@@ -1552,9 +1552,9 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     def last():
         return discography.read_record(library_db)["g"][-1]
 
-    def an_hour_later():
+    def an_hour_later(hours=1.1):
         record = discography.read_record(library_db)
-        record["g"][-1]["repaired"] = 0
+        record["g"][-1]["repaired"] = time.time() - hours * 3600
         discography.record_path(library_db).write_text(json.dumps(record))
     ask()
     assert searches == ["Deftones 2003", "*eftones 2003"]  # Soulseek gives nothing for that name.
@@ -1602,7 +1602,7 @@ def test_discography_download(tmp_path, monkeypatch, capsys):
     discography.repair(library, library_db, [source])
     assert asked[3:] == [("next", "Deftones Deftones Lucky You", ["01 Lucky You.flac"])]
 
-    # No end of tries, but once an hour and three times by itself.
+    # No end of tries: three times once an hour, then once a day.
     end(bad)
     discography.repair(library, library_db, [source])
     assert len(asked) == 4
@@ -2483,3 +2483,73 @@ def test_only_flac_is_downloaded():
     flac, *others = (soulseek.Copy("u", rf"m\Linkin Park\Living Things\11. Tinfoil.{kind}", 1, bits, rate, 71, True, 1)
                      for kind, bits, rate in (("FLAC", 16, 44100), ("wav", 32, 192000), ("ape", 24, 96000), ("mp3", 0, 44100)))
     assert soulseek.choose(song, [*others, flac], set()) == [flac] and soulseek.choose(song, others, set()) == []
+
+
+def test_what_nobody_shares_is_looked_for_every_day(tmp_path, monkeypatch, capsys):
+    from beets.library import Item, Library
+
+    from tunedex import discography, soulseek, ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    config.save_user_settings({"slskd_key": "k"})
+    monkeypatch.setattr(discography, "editions", lambda group: (discography.Edition("Showbiz", "Muse", "1999", "CD", 1, (
+        discography.Track(1, 1, "Sunburn", 200.0),)),))
+    shared, transfers, searches = [], [], []
+
+    class Fake(soulseek.Slskd):
+        def find(self, artist, words):
+            searches.append(words)
+            return [soulseek.Copy("a", rf"m\Muse\Showbiz\01 {t}.flac", 1, 16, 44100, 200, True, 1) for t in shared]
+
+        def transfers(self, timeout=0):
+            return list(transfers)
+
+        def download(self, copies, folder, batch=None):
+            transfers.extend({"id": "1", "username": c.user, "filename": c.filename, "batchId": batch, "state": "InProgress"} for c in copies)
+    monkeypatch.setattr(soulseek, "connect", lambda: Fake("", ""))
+    source = tmp_path / "src"
+    source.mkdir()
+    site = ui.Site(tmp_path / "lib", [source], None)
+    db, one, two = site.library_db, "1c9f1380-2516-4fc9-a3e6-f9f61941d090", "2c9f1380-2516-4fc9-a3e6-f9f61941d090"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    Library(str(db), directory=str(site.library)).add_album([Item(title="Other", album="Showbiz", albumartist="Muse", path=os.fsencode(site.library / "o.flac"))])
+    site.outputs.mkdir(parents=True)
+    site.library.mkdir()
+    (site.outputs / "missing.csv").write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Fillip","Muse","Showbiz","200000"\n')
+    [song] = site.song_ids()[1]
+
+    def a_day_later():
+        looking = discography.read_looking(db)
+        discography.looking_path(db).write_text(json.dumps({name: entry | {"last": time.time() - 25 * 3600} for name, entry in looking.items()}))
+
+    def repair():
+        searches.clear()
+        assert discography.repair(site.library, db, [source]) == 0
+        return searches
+    discography.download([{"id": group, "title": "Showbiz", "kind": "Albums"} for group in (one, two)], site.library, db, [source])
+    monkeypatch.setattr(sys, "argv", ["tunedex", "download", str(site.outputs / "missing.csv"), str(site.library)])
+    from tunedex import cli
+    assert cli.main() == 0
+    assert [(row["id"], row["title"], row["artist"], row["album"]) for row in site.state()["looking"]] == [
+        (one, "Showbiz", "Muse", None), (two, "Showbiz", "Muse", None), (song, "Fillip", "Muse", "Showbiz")]
+    assert repair() == []  # Not before a day has passed.
+    a_day_later()
+    assert len(repair()) == 3 and repair() == [] and len(discography.read_looking(db)) == 3
+    site.hide_download(two)  # "Stop looking".
+    a_day_later()
+    shared[:] = ["Sunburn", "Fillip"]
+    assert len(repair()) == 2 and discography.read_looking(db) == {}
+    assert {file["filename"][-10:] for file in transfers} == {"nburn.flac", "illip.flac"}
+
+    # By hand, before the day is over; and what came in another way is dropped.
+    transfers.clear()
+    discography.record_path(db).unlink()
+    shared.clear()
+    discography.download([{"id": one, "title": "Showbiz", "kind": "Albums"}], site.library, db, [source])
+    assert discography.retry([one], site.library, db, [source]) == 1 and one in discography.read_looking(db)
+    shared[:] = ["Sunburn"]
+    assert discography.retry([one], site.library, db, [source]) == 0 and discography.read_looking(db) == {}
+    discography.keep_looking(db, song, {"title": "Fillip", "artist": "Muse", "album": "Showbiz"})
+    (site.outputs / "missing.csv").unlink()
+    a_day_later()
+    assert repair() == [] and discography.read_looking(db) == {}

@@ -83,7 +83,7 @@ const ask = (body, label, variant = 'primary') => {
   return button(now || label, variant, `data-ask="${e(JSON.stringify(body))}"`, now);
 };
 const failed = d => ['held', 'partial', 'failed'].includes(d?.state);
-const again = d => d.songs && d.again ? ' tunedex looks for another copy within the hour.' : '';
+const again = d => d.songs ? ` tunedex looks for another copy within ${d.again ? 'the hour' : 'a day'}.` : '';
 const progress = d => ({
   active: () => `Downloading · ${d.songs ? `${d.songs - d.left} of ${plural(d.songs, 'song')}` : `${d.percent}%`}${d.checking ? ` · ${d.checking} in the virus check` : ''}`,
   checking: () => `Downloaded, in the virus check${d.songs ? ` · ${d.songs - d.checking} of ${plural(d.songs, 'song')} through` : ''}`,
@@ -151,7 +151,12 @@ function openProblems() {
   $('problems').showModal();
 }
 const AFTER = {lyrics: 'Getting better lyrics for the new songs', check: 'Checking the new songs'};
-const searchFor = url => url ? link('Search on Qobuz', url) : '';
+// The page has the address of a Qobuz search: the other shop gets the same words.
+const searchFor = url => url ? menu('Buy', [['Qobuz', url], ['Bandcamp', `https://bandcamp.com/search?q=${encodeURIComponent(new URL(url).searchParams.get('q'))}`]].map(([name, href]) => `<a href="${e(href)}" target="_blank" rel="noreferrer">Search on ${name}</a>`), 'end-side') : '';
+// What nobody shared. One that slskd has by now is under "On the way" or "Did not arrive".
+const lookingRows = fits => state.looking.filter(l => !downloads[l.id] && fits(l.title, l.artist, l.album)).map(l => item(l.album ? (a => a ? cover(a) : '')(albumOf(l.artist, l.album)) : front(l.id), by(l.title, l.artist),
+  `${l.album ? `Song of ${e(l.album)} · ` : ''}Last search ${ago(l.last)}`, button('Stop looking', 'ghost', `data-hide="${e(l.id)}"`) + searchFor(l.search)
+  + ask({tool: l.album ? 'download' : 'repair', [l.album ? 'songs' : 'albums']: [l.id], title: by(l.title, l.artist), art: l.album ? '' : front(l.id)}, 'Look now', 'outline')));
 
 // ---- The pages
 const GROUPS = {
@@ -214,7 +219,7 @@ const pages = {
     const more = rows => menu(dots, [`<button type="button" data-hidefolders="${rows}">Remove from the list</button>`, `<hr><button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side');
     const hidden = section('Hidden by you', 'Not offered for import. The files are still there.', state.hidden.map(h => item(`/cover?folder=${encodeURIComponent(h.folder)}`, h.name, e(h.folder.slice(0, -h.name.length - 1)), button('Show again', 'outline', `data-showfolder="${e(h.folder)}"`))));
     const refresh = variant => button('Look for new folders', variant, 'data-refresh');
-    if (!all.length && !coming.length && !bad.length && !now.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
+    if (!all.length && !coming.length && !bad.length && !now.length && !state.looking.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
       : empty('inbox', 'No source folder', 'Set the folders where your music arrives, and they show up here.', link('Open Settings', '#settings')));
     const words = (form.inbox || '').trim().toLowerCase(), fits = (...values) => values.some(v => (v || '').toLowerCase().includes(words));
     const rows = all.filter(w => fits(w.artist, w.album, w.name, by(w.album, w.artist), ...w.extra)), choose = rows.filter(w => w.skipped), sure = rows.filter(w => !w.skipped);
@@ -236,7 +241,8 @@ const pages = {
       + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'primary'))))
       + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
         sure.length > 1 ? take(sure, `Import ${many(sure.length)}${sure.every(w => w.auto) ? ' now' : ''}`, 'outline') : '')
-      + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming) + hidden);
+      + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming)
+        + section('Not found yet', 'Nobody shared these. tunedex looks again every day.', lookingRows(fits)) + hidden);
     const set = Object.values(options('import')).filter(Boolean).length;
     return top + `<div class="bar">${finder('inbox', 'Search the Inbox')}<div class="actions">${refresh('ghost')}${button(set ? `Import options (${set})` : 'Import options', 'outline', 'data-options')}</div></div>` + problem + (shown || nothing(form.inbox.trim(), 'inbox'));
   },
@@ -332,7 +338,7 @@ function attention() {
   const wanted = rows.flatMap(row => row.songs);
   const hidden = section('Hidden by you', 'tunedex no longer reports these', [
     ...state.suspects.filter(s => s.ok).map(s => item(`/cover?id=${s.album_id}`, by(s.title, s.artist), 'You said that the sound is fine', button('See spectrum', 'ghost', `data-spectrum="${e(s.path)}"`) + button('Show again', 'outline', `data-notok="${e(s.path)}"`))),
-    ...state.albums.filter(a => under(a) && state.noHires.includes(nameOf(a))).map(a => item(cover(a), by(a.album, a.artist), 'You said that no better version exists', button('Show again', 'outline', `data-hires="${e(nameOf(a))}"`)))]);
+    ...state.albums.filter(a => under(a) && state.noHires.includes(nameOf(a))).map(a => item(cover(a), by(a.album, a.artist), 'You said that it does not exist in 24-bit, here or with “tunedex hi-res” in the terminal', button('Show again', 'outline', `data-hires="${e(nameOf(a))}"`)))]);
   if (!fakes.length && !rows.length && !poor.length) return empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', busy())) + waitNote() + hidden;
   return noKey() + section('Suspect songs', 'The sound does not match the quality of the file', fakes.map(s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
       button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (get ? copyOf(s) : searchFor(s.search)))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
@@ -624,6 +630,7 @@ async function load() {
   try {
     const now = await call(`/api/state?${have()}`);
     if (mine !== loads) return true;
+    now.looking ??= []; // An older tunedex does not send them.
     state = now;
     for (const w of state.waiting) w.folders?.forEach((folder, i) => { const songs = w.parts?.[folder]; names[folder] = songs ? [by(list(songs), w.artist), w.joins ? w.joins.split(' – ').slice(1).join(' – ') : w.album] : [i ? folder.split('/').pop() : by(w.album || w.name, w.artist)]; });
     takeJob(state.job); draw(); loadDownloads(); follow();
@@ -817,7 +824,7 @@ document.addEventListener('click', async event => {
   else if ('stop' in d) stop(d.stop && JSON.parse(d.stop));
   else if (d.ask) { $('spectrum').close(); askFor([JSON.parse(d.ask)]); }
   else if ('retryall' in d) askFor(broken().map(retryOf));
-  else if (d.hide) { delete downloads[d.hide]; draw(); if (await act('/api/hide-download', {id: d.hide})) say('Removed from the list'); }
+  else if (d.hide) { delete downloads[d.hide]; state.looking = state.looking.filter(l => l.id !== d.hide); draw(); if (await act('/api/hide-download', {id: d.hide})) say('Removed from the list'); }
   else if (d.spectrum) openSpectrum(d.spectrum);
   else if (d.ok) { $('spectrum').close(); mark(d.ok, true); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
   else if (d.notok) { mark(d.notok, false); act('/api/ok', {path: d.notok, ok: false}); }

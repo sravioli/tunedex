@@ -17,7 +17,7 @@ from .importer import wait_for_lock
 DATABASE = "library.db"
 MANIFEST = "tunedex.json"
 # Beside the database. Not the .yaml: tunedex writes it again, and it may hold the Genius token.
-RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".auto-runs.json", ".downloads.json", ".hidden.json", ".audio.json", ".import.log")
+RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".auto-runs.json", ".downloads.json", ".hidden.json", ".looking.json", ".audio.json", ".import.log")
 
 
 def output_dir(library_db: Path) -> Path:
