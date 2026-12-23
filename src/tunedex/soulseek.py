@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path, PureWindowsPath
@@ -260,8 +261,17 @@ def fetch(slskd: Slskd, song: Wanted, transfers: list[dict]) -> tuple[Copy, str]
     return None
 
 
-def run(songs: list[Wanted], again: bool = False) -> int:
-    """Ask for the best copy of each song. `again`: also for songs that slskd has downloaded before."""
+def ask(slskd: Slskd, song: Wanted, transfers: list[dict]) -> bool:
+    """Queue the best copy of a song, and leave the queue where an older one is stuck."""
+    if not fetch(slskd, song, transfers):
+        return False
+    slskd.cancel([file for file in transfers if stuck(file) and names(song, file["filename"])])
+    return True
+
+
+def run(songs: list[Wanted], again: bool = False, record: Callable[[Wanted, bool], None] = lambda song, found: None) -> int:
+    """Ask for the best copy of each song. `again`: also for songs that slskd has downloaded before.
+    `record` is told of each song whether someone shares it."""
     slskd = connect()
     transfers = slskd.transfers()
     asked = missed = 0
@@ -272,14 +282,14 @@ def run(songs: list[Wanted], again: bool = False) -> int:
             print("    already downloading" if state["state"] == "active" else "    already downloaded: import it")
             continue
         try:
-            if got := fetch(slskd, song, transfers):
-                slskd.cancel([file for file in transfers if stuck(file) and names(song, file["filename"])])
+            got = ask(slskd, song, transfers)
         except SlskdError as exc:
             if exc.status in HOPELESS:
                 raise
             print(f"    {exc}", file=sys.stderr)
-            got = None
-        asked, missed = asked + bool(got), missed + (not got)
+            got = False
+        record(song, got)
+        asked, missed = asked + got, missed + (not got)
     print(f"\nAsked for {asked} song(s), nothing for {missed}. slskd downloads them now.")
     return 0
 
