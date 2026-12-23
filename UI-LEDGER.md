@@ -9,7 +9,8 @@ in a browser). All are built. Add new ones here.
 |---|---|---|
 | 5 Inbox: "Downloaded and checked for viruses" | "In your source folders" | tunedex does not know this for every folder |
 | 5 Inbox: score of the best match | Not shown | It is known only after "Choose a match" |
-| 5 Inbox: "Skip" | Hides the folder until the page is reloaded, with Undo | Nothing is saved |
+| 5 Inbox: "Skip" | "Remove from the list" and "Delete the files", in a menu; "Hidden by you" brings a folder back | Asked for later: "Skip" was gone after a reload |
+| Inbox: imports wait in the queue, under "Importing" | In the page, without a mockup | Asked for later |
 | 20 Import options | Also "Keep for the next import" | So that the options work for one folder or a chosen match too |
 | 15 Album: titles of the missing songs | Only if there is one known title for each gap | The list of missing songs has no track numbers |
 | 29 Duplicates: which albums are ticked | Not the ones that differ in quality or version, or have songs of their own | They need a decision |

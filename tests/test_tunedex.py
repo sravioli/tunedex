@@ -713,7 +713,8 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
         assert [row["name"] for row in state["waiting"]] == ["Album"]
         assert call("GET", "/api/state", Host="evil.example")[0] == 403  # DNS rebinding.
         assert call("POST", "/api/analyze", {"a": 1})[0] == 403  # A form on another website.
-        assert call("POST", "/api/import", {"folders": ["/etc"]}, **own)[0] == 400
+        assert b"not a folder" in call("POST", "/api/queue", {"requests": [{"tool": "import", "folders": ["/etc"]}]}, **own)[1]
+        assert call("POST", "/api/trash", {"folders": ["/etc"]}, **own)[0] == 400
         assert call("POST", "/api/ok", {"path": "/etc/passwd", "ok": True}, **own)[0] == 400
         assert call("GET", "/spectrum?path=/etc/passwd")[0] == 404
         for name in ("/", "/page.css", "/page.js", "/basecoat.css", "/geist.woff2", "/geist-mono.woff2"):
@@ -725,7 +726,7 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
         assert call("GET", f"/cover?folder={tmp_path}/src/Album")[0] == 200
         assert call("GET", f"/cover?folder={tmp_path}/src/../other")[0] == 404
         assert started == []
-        assert call("POST", "/api/import", {"folders": [str(tmp_path / "src/Album")]}, **own)[0] == 200
+        assert call("POST", "/api/queue", {"requests": [{"tool": "import", "folders": [str(tmp_path / "src/Album")]}]}, **own)[0] == 200
         assert started == ["Import"]
     finally:
         server.shutdown()
@@ -2163,7 +2164,7 @@ def test_several_downloads_are_queued_at_once(tmp_path, monkeypatch):
     site = ui.Site(tmp_path / "lib", [], None)
     good = {"tool": "repair", "albums": ["1c9f1380-2516-4fc9-a3e6-f9f61941d090"]}
     bad = [{"tool": "backup"}, {"tool": "repair", "albums": ["x"]}, {}]
-    refused = site.queue_downloads([good, *bad, good])
+    refused = site.queue([good, *bad, good])
     assert started == [good, good] and [entry["request"] for entry in refused] == bad and all(entry["error"] for entry in refused)
 
 
@@ -2345,3 +2346,131 @@ def test_folder_without_a_better_song_is_done(tmp_path):
         assert real_import(tmp_path, tmp_path / folder).wait(60) == 0
     assert len(list((tmp_path / "lib").rglob("*.flac"))) == 1
     assert importer.not_imported([tmp_path / "A", tmp_path / "B"], (tmp_path / "b.db").with_suffix(".state.pickle")) == []
+
+
+def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    for name in "ABC":
+        (tmp_path / "src" / name).mkdir(parents=True)
+        (tmp_path / "src" / name / "1.flac").touch()
+    ran, gate = [], threading.Event()
+
+    class Command:
+        """In place of tunedex itself: runs until it is allowed to end."""
+        pid, stdout = 0, ()
+
+        def __init__(self, command, **options):
+            ran.append([word.rpartition("/")[2] for word in command if word.startswith(("--only=", "--album="))])
+
+        def wait(self):
+            gate.wait(5)
+            return 0
+    monkeypatch.setattr(ui.subprocess, "Popen", Command)
+    monkeypatch.setattr(ui.Job, "interrupt", staticmethod(lambda process: None))
+
+    def wants(name, **options):
+        return {"tool": "import", "folders": [str(tmp_path / "src" / name)], "title": name} | options
+
+    def site():
+        one = ui.Site(tmp_path / "library", [tmp_path / "src"], None)
+        one.keep_queue()
+        return one
+    first, download = site(), {"tool": "repair", "albums": ["1c9f1380-2516-4fc9-a3e6-f9f61941d090"]}
+    assert first.queue([wants("A"), download, wants("B"), wants("B", title="again"), wants("C", partial=True)]) == []
+    assert [request.get("title") for request in first.job.asked()] == ["A", "B", "C", None]  # Before the downloads.
+    with pytest.raises(ui.Busy):
+        first.start_tool({"tool": "lyrics"})
+    with pytest.raises(ValueError, match="in the queue"):
+        first.trash([str(tmp_path / "src" / "B")])
+    first.job.stop(wants("B"))
+    first.job.close()  # Ctrl+C.
+    gate.set()
+    first.job.thread.join(5)
+    first.queue_lock.close()
+    assert ran == [["A"]]
+    second = site()  # The import that was cut off goes on, then the others.
+    second.job.thread.join(5)
+    assert ran[1:] == [["A"], ["C"], ["--album=1c9f1380-2516-4fc9-a3e6-f9f61941d090"]] and second.job.asked() == []
+
+    # The repair that tunedex starts by itself gives way to them.
+    gate.clear()
+    ran.clear()
+    second.job.start(ui.REPAIR, lambda job: ran.append("repair") or gate.wait(5) and 0)
+    second.start_tool(download)
+    second.start_tool(wants("A"))
+    second.start_tool(wants("B"))
+    assert second.job.stopping and [request.get("title") for request in second.job.asked()] == ["A", "B", None]
+    gate.set()
+    second.job.thread.join(5)
+    assert ran[:3] == ["repair", ["A"], ["B"]] and not second.job.failed
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_page_knows_which_folders_hold_songs_of_an_album(tmp_path, monkeypatch):
+    from tunedex import ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    for number, title in ((1, "Airbag"), (2, "Paranoid Android")):
+        noise(tmp_path / "src" / "Album" / f"{number}.flac", title=title, track=number, tracktotal=3)
+    noise(tmp_path / "src" / "Let Down" / "3.flac", title="Let Down", track=3, tracktotal=3)
+    [row] = ui.Site(tmp_path / "library", [tmp_path / "src"], None).state()["waiting"]
+    song = str(tmp_path / "src" / "Let Down")
+    assert row["folders"] == [str(tmp_path / "src" / "Album"), song] and row["parts"] == {song: ["Let Down"]} and row["holes"] == []
+
+
+def test_folders_leave_the_list(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tunedex import auto, discography, ui
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
+    source, trash = tmp_path / "src", tmp_path / "trash"
+    trash.mkdir()
+    for name in ("A", "B", "C", "D/CD 1", "D/CD 2"):
+        (source / name).mkdir(parents=True)
+        (source / name / "1.flac").touch()
+    site = ui.Site(tmp_path / "library", [source], None)
+    a, b, c, d = (str(source / name) for name in "ABCD")
+
+    def names(key="waiting"):
+        return [row["name"] for row in site.state()[key]]
+    assert names() == ["A", "B", "C", "D"] and names("hidden") == []
+    site.hide_folders([a], True)
+    assert names() == ["B", "C", "D"] and site.state()["hidden"] == [{"folder": a, "name": "A"}]
+    offered = []
+    monkeypatch.setattr(auto, "due", lambda pending, *rest: offered.extend(pending))
+    auto.run([source], tmp_path / "library", None, tmp_path)
+    assert [folder.name for folder in offered] == ["B", "C", "D"]
+    monkeypatch.setattr(site, "run_commands", lambda *args, **options: None)
+    site.start_tool({"tool": "download", "songs": []})  # Shows hidden downloads again, not folders.
+    assert names("hidden") == ["A"]
+    site.hide_folders([a], False)
+    assert names() == ["A", "B", "C", "D"]
+
+    moved = []
+
+    def gio(command, **options):
+        assert command[:3] == ["gio", "trash", "--"]
+        for folder in command[3:]:
+            if folder == c:
+                return SimpleNamespace(returncode=1, stderr="no trash here\n")
+            moved.append(shutil.move(folder, trash))
+        return SimpleNamespace(returncode=0, stderr="")
+    monkeypatch.setattr(ui.subprocess, "run", gio)
+    monkeypatch.setattr(discography, "downloads_of", lambda folders, db: {folder.path: f"group {folder.path.name}" for folder in folders})
+    site.trash([b, d])
+    assert names() == ["A", "C"] and len(moved) == 2
+    with pytest.raises(ValueError, match="no trash here"):
+        site.trash([c])
+    # What is gone is not downloaded again; what is still there is not forgotten.
+    assert discography.read_hidden(site.library_db) == {"group B", "group D"}
+    (source / "A" / "2.flac.part").touch()
+    for bad, why in (([a], "still downloading"), ([str(source)], "not a folder"), ([str(tmp_path)], "not a folder"), ([], "not a folder")):
+        with pytest.raises(ValueError, match=why):
+            site.trash(bad)
+    alone = ui.Site(tmp_path / "library", [source / "C"], None)  # The source is the album.
+    with pytest.raises(ValueError, match="other albums"):
+        alone.trash([c])
+    assert (source / "C" / "1.flac").exists()

@@ -82,7 +82,7 @@ TOOLS = {
 }
 
 
-DOWNLOADS = ("download", "discography", "better", "repair")  # These wait for their turn.
+QUEUED = ("import", "download", "discography", "better", "repair")  # These wait for their turn.
 
 
 def flags(body: dict, allowed: tuple[str, ...]) -> list[str]:
@@ -105,8 +105,13 @@ def core(request: dict | None) -> dict | None:
     return request and {name: value for name, value in request.items() if name not in ("title", "art")}
 
 
+def goes_first(request: dict | None) -> bool:
+    """Whether a task passes the waiting downloads: their searches can take hours."""
+    return request is None or request.get("tool") == "import"
+
+
 class Job:
-    """The one long task the page can run at a time: an import or an audio analysis. Downloads wait for their turn."""
+    """The one long task the page can run at a time. Imports and downloads wait for their turn."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -116,12 +121,12 @@ class Job:
         self.stopping = False
         self.process: subprocess.Popen | None = None
         self.thread: threading.Thread | None = None
-        self.request: dict | None = None  # What the page asked for, if it is a download.
+        self.request: dict | None = None  # What the page asked for, if it can wait in the queue.
         self.waiting: list[tuple[str, object, dict]] = []
         self.folders: list[str] = []  # Of the import that runs, with the file that says how far each one is.
         self.progress: Path | None = None
         self.problems: dict[str, list[str]] = {}  # What the check of the last task found: files by problem.
-        self.queue_file: Path | None = None  # Keeps the downloads that run or wait, for the next start.
+        self.queue_file: Path | None = None  # Keeps what runs or waits, for the next start.
         self.closed = False  # The server stops.
         self.number = 0  # Of the log: the page asks for the new lines of the one it has.
         self.dropped = 0  # How many of its first lines are gone.
@@ -133,17 +138,18 @@ class Job:
             if self.closed:
                 raise Busy
             if self.running:
-                if request is None:
-                    if self.occupied():
-                        raise Busy
-                    self.waiting.insert(0, (title, work, None))
+                if request is None and self.occupied():
+                    raise Busy
+                if request and core(request) in map(core, self.asked()):
+                    return
+                first = goes_first(request)
+                place = sum(goes_first(waiting[2]) for waiting in self.waiting) if first else len(self.waiting)
+                self.waiting.insert(place, (title, work, request))
+                self.save_queue()
+                if first and self.title == REPAIR:
                     self.stopping = True
                     if self.process:
                         self.interrupt(self.process)
-                    return
-                if core(request) not in map(core, self.asked()):
-                    self.waiting.append((title, work, request))
-                    self.save_queue()
                 return
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
             self.stopping, self.process, self.request, self.problems = False, None, request, {}
@@ -176,10 +182,10 @@ class Job:
 
     def occupied(self) -> bool:
         """Whether a task runs that the person has to wait for. Call it with the lock, or only to refuse early."""
-        return self.running and (self.title != REPAIR or any(request is None for _, _, request in self.waiting))
+        return self.running and (self.title != REPAIR or any(goes_first(request) for _, _, request in self.waiting))
 
     def asked(self) -> list[dict]:
-        """The downloads that run or wait."""
+        """The imports and downloads that run or wait."""
         return [request for request in (self.request, *(request for _, _, request in self.waiting)) if request]
 
     def save_queue(self) -> None:
@@ -288,7 +294,7 @@ class Site:
             "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "files": self.files_by_time(),
-            "waiting": self.waiting(have, automatic), "left": self.left(have), "job": self.job.state(number, known),
+            "waiting": self.waiting(have, automatic), "hidden": [{"folder": str(folder), "name": folder.name} for folder in self.hidden_folders() if folder.is_dir()], "left": self.left(have), "job": self.job.state(number, known),
             "replaced": self.replaced(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
             "automatic": {"last": auto.last_look()} if automatic else None, "imports": auto.read_runs(self.library_db),
@@ -380,7 +386,7 @@ class Site:
         states |= {group: downloads.status(group, transfers) for group in downloads.record}
         hidden = discography.read_hidden(self.library_db)
         return {name: state for name, state in states.items()
-                if state and not (name in hidden and state["state"] in discography.FAILED)}
+                if state and not (name in hidden and state["state"] in (*discography.FAILED, "checking"))}
 
     def song_ids(self) -> tuple[set[str], set[str]]:
         """What `download --only` may name: the suspect tracks, and the missing songs."""
@@ -393,6 +399,42 @@ class Site:
         if name not in discography.read_record(self.library_db) and not any(name in ids for ids in self.song_ids()):
             raise ValueError("not a download")
         discography.set_hidden(self.library_db, {name}, True)
+
+    def hidden_folders(self) -> list[Path]:
+        """The source folders that the person took off the list. Kept with the hidden downloads."""
+        return sorted(Path(name) for name in discography.read_hidden(self.library_db) if name.startswith("/"))
+
+    def hide_folders(self, folders: list[str], hide: bool) -> None:
+        discography.set_hidden(self.library_db, set(self.check_folders(folders)), hide)
+
+    def trash(self, folders: list[str]) -> None:
+        """Move source folders to the trash of the system."""
+        self.check_folders(folders)
+        paths = [Path(folder) for folder in folders]
+        busy = {folder for request in self.job.asked() if request.get("tool") == "import" for folder in request["folders"]}
+        if busy & set(folders):
+            raise ValueError("this folder is in the queue of imports")
+        if any(still_downloading(path) for path in paths):
+            raise ValueError("this folder is still downloading")
+        others = {*self.sources, *self.source_folders()} - set(paths)
+        if any(other.is_relative_to(path) for path in paths for other in others) or set(paths) & set(self.sources):
+            raise ValueError("other albums are in this folder")
+
+        def songs_here() -> set[str]:
+            try:
+                return {name for name, state in self.downloads().items() if state["state"] == "done"}
+            except ValueError:  # slskd may be off.
+                return set()
+        # Or their downloads would count as lost, and tunedex would get them again.
+        albums, before = discography.downloads_of([read_folder(path) for path in paths], self.library_db), songs_here()
+        try:
+            result = subprocess.run(["gio", "trash", "--", *folders], capture_output=True, text=True, errors="replace", check=False)
+        except FileNotFoundError:
+            raise ValueError("the gio command is needed to move files to the trash") from None
+        gone = {path for path in paths if not path.exists()}
+        discography.set_hidden(self.library_db, {albums[path] for path in gone if path in albums} | (before - songs_here()), True)
+        if result.returncode:
+            raise ValueError(result.stderr.strip() or "the files could not be moved to the trash")
 
     def duplicates_now(self, albums: list[dict]) -> list[dict] | None:
         """The duplicates found, without those where either album has changed since."""
@@ -457,7 +499,7 @@ class Site:
                 "time": discography.albums_time(artist["id"])}
 
     def keep_queue(self) -> None:
-        """Continue the downloads that waited when the last server stopped, and save the queue from now on.
+        """Continue the imports and downloads that ran or waited when the last server stopped, and save the queue from now on.
         Only the first server of a library does so: two would search for everything twice."""
         path = self.library_db.with_suffix(".queue.json")
         lock = path.with_suffix(".lock").open("w")
@@ -504,7 +546,8 @@ class Site:
     def waiting(self, have: list[strays.Album], automatic: bool = False) -> list[dict]:
         """The folders of the sources not imported yet, songs in separate folders under their album.
         `automatic`: with the time of their automatic import."""
-        folders = self.source_folders()
+        hidden = set(self.hidden_folders())
+        folders = [folder for folder in self.source_folders() if folder not in hidden]
         downloading = [folder for folder in folders if still_downloading(folder)]
         _, pending = pending_albums([f for f in folders if f not in downloading], self.library_db)
         skipped = set(self.skipped())
@@ -524,11 +567,13 @@ class Site:
                 row = rows[target.path]
                 row["folders"].append(str(stray.path))
                 row["extra"] += [track.title for track in stray.tracks]
+                row["parts"][str(stray.path)] = [track.title for track in stray.tracks]
                 row["tracks"], row["holes"] = len(target.tracks), hole_names(target)
             else:
                 rows[stray.path] = self.waiting_row(stray, stray.path in skipped and not (target and strays.copies(stray, target))) | {
                     "joins": f"{target.artist} – {target.name}" if target else "",
-                    "extra": [track.title for track in stray.tracks], "holes": []}
+                    "extra": [track.title for track in stray.tracks], "holes": [],
+                    "parts": {str(stray.path): [track.title for track in stray.tracks]} if target else {}}
         # The numbers in the files may be those of a longer edition: these albums are complete.
         for path in known:
             if path in rows:
@@ -546,6 +591,7 @@ class Site:
     def waiting_row(folder: strays.Album, skipped: bool) -> dict:
         return {"name": folder.path.name, "folders": [str(folder.path)], "artist": folder.artist, "album": folder.name,
                 "tracks": len(folder.tracks), "holes": hole_names(folder), "extra": [], "joins": "",
+                "parts": {},  # The folders that hold only songs for the album, with their titles.
                 "skipped": skipped, "downloading": False}
 
     def left(self, have: list[strays.Album]) -> list[dict] | None:
@@ -621,15 +667,16 @@ class Site:
         if release:  # For the album itself; the songs that join it follow.
             commands.sort(key=lambda command: not (command[0] == folders[0] or f"--only={folders[0]}" in command))
             commands[0].append(f"--release={release}")
-        self.run_commands("Import", *(["import", *command] for command in commands), folders=folders)
+        self.run_commands("Import", *(["import", *command] for command in commands), folders=folders,
+                          request=body | {"tool": "import"})
 
-    def queue_downloads(self, requests: list[dict]) -> list[dict]:
-        """Ask for several downloads. Returns the refused ones, each with the reason."""
+    def queue(self, requests: list[dict]) -> list[dict]:
+        """Ask for several imports and downloads. Returns the refused ones, each with the reason."""
         refused = []
         for request in requests:
             try:
-                if request["tool"] not in DOWNLOADS:
-                    raise ValueError("not a download")
+                if request["tool"] not in QUEUED:
+                    raise ValueError("this cannot wait in the queue")
                 self.start_tool(request)
             except (Busy, KeyError, TypeError, ValueError) as exc:
                 refused.append({"request": request, "error": str(exc)})
@@ -638,6 +685,8 @@ class Site:
     def start_tool(self, body: dict) -> None:
         """One of the other commands, with the options of its form."""
         tool = body["tool"]
+        if tool == "import":
+            return self.start_import(body)
         allowed_flags, choices = TOOLS[tool]
         options = flags(body, allowed_flags)
         for name, values in choices.items():
@@ -673,7 +722,7 @@ class Site:
             suspects, wanted = self.song_ids() if only else (set(), set())
             if not set(only) <= suspects | wanted:
                 raise ValueError("neither a missing song nor a suspect track")
-            discography.set_hidden(self.library_db, set(only) or discography.read_hidden(self.library_db), False)
+            discography.set_hidden(self.library_db, set(only) or discography.read_hidden(self.library_db) - set(map(str, self.hidden_folders())), False)
             from_suspects = bool(only) and set(only) <= suspects or body.get("suspects") is True
             return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library,
                                             *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)], request=body)
@@ -968,14 +1017,12 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("not a request of the page")
-                if self.path == "/api/import":
-                    site.start_import(body)
-                elif self.path == "/api/analyze":
+                if self.path == "/api/analyze":
                     site.start_analysis()
                 elif self.path == "/api/run":
                     site.start_tool(body)
                 elif self.path == "/api/queue":
-                    return self.json({"refused": site.queue_downloads(list(body["requests"]))})
+                    return self.json({"refused": site.queue(list(body["requests"]))})
                 elif self.path == "/api/stop":
                     site.job.stop(body.get("request"))
                 elif self.path == "/api/matches":
@@ -994,6 +1041,10 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     site.set_no_hires(str(body["name"]), body["recorded"] is True)
                 elif self.path == "/api/hide-download":
                     site.hide_download(str(body["id"]))
+                elif self.path == "/api/hide-folders":
+                    site.hide_folders([str(folder) for folder in body["folders"]], body["hide"] is True)
+                elif self.path == "/api/trash":
+                    site.trash([str(folder) for folder in body["folders"]])
                 elif self.path == "/api/ok":
                     site.set_ok(str(body["path"]), body["ok"] is True)
                 else:
