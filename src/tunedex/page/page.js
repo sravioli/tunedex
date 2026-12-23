@@ -122,7 +122,7 @@ const ready = () => toImport().filter(w => !w.skipped);
 // The import that runs: a bar for each album. The steps take turns, so the bar counts steps, not seconds.
 const importing = () => job.running && job.albums || []; // An older tunedex does not send them.
 const STEPS = {'': 'Waiting for its turn', lookup: 'Looking for the match', matched: 'Match found', gain: 'Measuring the loudness', lyrics: 'Getting lyrics', cover: 'Getting the cover', files: 'Writing the files', done: 'Imported'};
-const ENDS = {done: 'Imported', found: 'Match found', skip: 'Needs your choice after this import', unchanged: 'Nothing new to import', failed: 'Not imported, the log says why'};
+const ENDS = {done: 'Imported', found: 'Match found', skip: 'Needs your choice after this import', unchanged: 'Nothing new or better to import', failed: 'Not imported, the log says why'};
 const names = {}; // By folder: an imported one is no longer in the state.
 const importRows = () => importing().map(({folder, step}) => {
   const title = names[folder] || folder.split('/').pop(), keys = Object.keys(STEPS), percent = step in ENDS ? 100 : Math.round(100 * keys.indexOf(step) / (keys.length - 1));

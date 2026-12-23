@@ -2323,3 +2323,25 @@ def test_ctrl_c_drops_the_waiting_tasks():
         threading.Timer(0.2, gate.set).start()
         raise KeyboardInterrupt
     assert ran == [0, "ended"] and all(future.cancelled() for future in futures[1:])
+
+
+def test_copies_of_album_songs_need_no_choice():
+    from tunedex.strays import Album, Track, copies
+    album = Album("Tyler, The Creator", "Flower Boy", [Track(1, 7, 14, "Garden Shed", 223.9), Track(1, 10, 14, "911 / Mr. Lonely", 255.7)])
+
+    def song(title, seconds):
+        return Album("Tyler, The Creator", "Flower Boy", [Track(1, 10, 14, title, seconds)])
+    assert copies(song("911 _ Mr. Lonely", 255.7), album) and copies(song("Garden Shed", 226.4), album)
+    assert not copies(song("Garden Shed", 240), album) and not copies(song("Garden Shed (Live)", 223.9), album)
+    assert not copies(song("Boredom", 223.9), album) and not copies(Album("a", "b", []), album)
+    here, there = config.make_config(Path("/d"), Path("/x.db")), config.make_config(Path("/d"), Path("/x.db"), partial=True, target=3)
+    assert "album_id: 0.0" not in here and "album_id: 0.0\n    track_id: 0.0" in there
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_folder_without_a_better_song_is_done(tmp_path):
+    for folder in "AB":
+        noise(tmp_path / folder / "1.flac", title="One", track=1)
+        assert real_import(tmp_path, tmp_path / folder).wait(60) == 0
+    assert len(list((tmp_path / "lib").rglob("*.flac"))) == 1
+    assert importer.not_imported([tmp_path / "A", tmp_path / "B"], (tmp_path / "b.db").with_suffix(".state.pickle")) == []
