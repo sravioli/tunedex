@@ -209,6 +209,17 @@ def test_album_directories(tmp_path):
 
 
 
+def test_albums_deep_in_a_discography(tmp_path):
+    albums = tmp_path / "Evanescence - Discography" / "Albums"
+    for name in ("2000 - Origin/1", "2003 - Fallen (2CD)/CD1/1", "2003 - Fallen (2CD)/CD2/1", "2003 - Fallen (2CD)/Bonus/1",
+                 "2006 - The Open Door/1", "2006 - The Open Door/Live/1", "2006 - The Open Door/Demos/1", "2011 - Evanescence/FLAC/1"):
+        (albums / name).parent.mkdir(parents=True, exist_ok=True)
+        (albums / f"{name}.flac").touch()
+    (albums / "2000 - Origin" / "Scans").mkdir()
+    assert [album.name for album in scan.album_directories(tmp_path)] == [
+        "2000 - Origin", "2003 - Fallen (2CD)", "2006 - The Open Door", "2011 - Evanescence"]
+
+
 def test_parse_album_numbers():
     assert hires.parse_album_numbers("4 1,4", 5) == [1, 4]
     assert hires.parse_album_numbers("", 5) == []

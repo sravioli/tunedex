@@ -39,6 +39,15 @@ def warn_loose_tracks(directory: Path) -> None:
               "(move them into an album folder to import them).", file=sys.stderr)
 
 
+def albums_below(directory: Path) -> list[Path]:
+    """The album in this folder, or the albums, if it only holds their folders ("Discography/Albums/2003 - Fallen")."""
+    folders = audio_subdirs(directory)
+    direct = any(item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS for item in directory.iterdir())
+    if direct or len(folders) < 2 or any(DISC_FOLDER.match(folder.name) for folder in folders):
+        return [directory]
+    return [album for folder in folders for album in albums_below(folder)]
+
+
 def album_directories(source: Path) -> list[Path]:
     """Return source/artist/album directories, including multi-disc albums.
 
@@ -57,7 +66,7 @@ def album_directories(source: Path) -> list[Path]:
         if is_multi_disc(albums):
             found.append(artist_dir)
         elif albums:
-            found.extend(albums)
+            found.extend(album for folder in albums for album in albums_below(folder))
             warn_loose_tracks(artist_dir)
         else:
             # An artist folder containing tracks directly, or an album in a discography folder.
