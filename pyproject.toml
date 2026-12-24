@@ -9,7 +9,11 @@ dependencies = [
     "mutagen",
     "numpy",
     "pillow",
+    "platformdirs",
     "requests",
+    "send2trash",
+    "tomlkit",
+    "typer>=0.29.5,<0.30",
 ]
 
 [project.scripts]
