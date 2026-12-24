@@ -12,7 +12,7 @@ import sys
 import time
 import urllib.parse
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from importlib.metadata import version
 from math import log2, sqrt
 from pathlib import Path
@@ -21,11 +21,11 @@ from typing import NamedTuple
 import requests
 from beets.library import Library
 from requests.exceptions import ConnectionError as NoConnection
-from requests.exceptions import RequestException, Timeout
+from requests.exceptions import HTTPError, JSONDecodeError, RequestException, Timeout
 
 from . import discography, notify, records
 from .config import Failed, write_whole
-from .playlist import title_key
+from .playlist import Wanted, title_key
 from .text import norm_match
 
 VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"  # MusicBrainz' "Various Artists".
@@ -36,6 +36,8 @@ AGAIN = 60 * 60  # Seconds until a look that failed is repeated.
 SIMILAR = "https://labs.api.listenbrainz.org/similar-artists/json"
 ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30"
 LISTENERS = "https://api.listenbrainz.org/1/popularity/artist"
+PLAYLISTS = "https://api.listenbrainz.org/1/user/{}/playlists/createdfor"
+PLAYLIST = "https://api.listenbrainz.org/1/playlist/{}"
 MOST = 50  # Artists to ask ListenBrainz about: one request takes about a second.
 PLACES = 20  # Suggestions.
 PATIENCE = 20  # Seconds.
@@ -391,3 +393,53 @@ def show_hidden(library_db: Path, kind: str) -> int:
     records.data(hidden=found)
     print("\n".join(f"  {one['id']}  {one['name']}" for one in found) or "Nothing is hidden.")
     return 0
+
+
+# ---- Playlists that ListenBrainz makes for a person
+
+def _more(one: dict, what: str) -> dict:
+    """What ListenBrainz adds to the format of a playlist or a track."""
+    return one.get("extension", {}).get(f"https://musicbrainz.org/doc/jspf#{what}", {}).get("additional_metadata") or {}
+
+
+def _runs(until: str | None) -> bool:
+    """Whether this time is not past. The daily and weekly playlists have one, in UTC; those of a year have none."""
+    end = datetime.fromisoformat(until) if until else None
+    return bool(end) and (end if end.tzinfo else end.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
+
+
+def _song(track: dict) -> Wanted:
+    known = track["identifier"]
+    recording = discography.check_id((known if isinstance(known, str) else known[0]).rpartition("/")[2])
+    # The separate names: a song may be tagged with the first one only.
+    artists = [one["artist_credit_name"] for one in _more(track, "track").get("artists") or []] or [track.get("creator") or ""]
+    return Wanted(track.get("title") or "", artists, track.get("album") or "", track["duration"] / 1000 if track.get("duration") else None, "",
+                  link=f"https://musicbrainz.org/recording/{recording}", recording=recording)
+
+
+def recommended(user: str) -> dict[str, list[Wanted]]:
+    """The present daily and weekly playlists that ListenBrainz made for this name, by their kind. It gets the name and nothing else:
+    these playlists are public, so there is no token."""
+    try:
+        try:
+            answer = _listenbrainz("GET", PLAYLISTS.format(urllib.parse.quote(user, safe="")), params={"count": 100})
+        except HTTPError as exc:
+            if getattr(exc.response, "status_code", 0) == 404:
+                raise Failed(f"ListenBrainz does not know the name {user}") from exc
+            raise
+        newest = {}
+        for one in sorted((row["playlist"] for row in answer["playlists"]), key=lambda one: one["date"]):
+            about = _more(one, "playlist")
+            # It becomes the name of a file. The title has the week in it: a new file each week.
+            kind = " ".join(re.findall("[a-z0-9]+", ((about.get("algorithm_metadata") or {}).get("source_patch") or "").lower())).title()
+            if kind and _runs(about.get("expires_at")):
+                newest[kind] = discography.check_id(one["identifier"].rpartition("/")[2])
+        return {kind: [_song(track) for track in _listenbrainz("GET", PLAYLIST.format(one))["playlist"]["track"]] for kind, one in newest.items()}
+    except Failed:  # A ValueError too.
+        raise
+    except JSONDecodeError as exc:
+        raise Failed("ListenBrainz answered with a web page, probably to check for a browser. Try again later") from exc
+    except (NoConnection, Timeout) as exc:
+        raise Failed("ListenBrainz did not answer. Is this computer online?") from exc
+    except (RequestException, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise Failed(f"ListenBrainz did not answer as it should: {exc}") from exc

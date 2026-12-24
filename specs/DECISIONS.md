@@ -7,7 +7,6 @@ Newest at the end of each list.
 
 | # | Question | What I did | To change it |
 |---|---|---|---|
-| 1 | Do you want playlists from ListenBrainz (story 3 of 003)? It needs an account there that gets your listens | **Not built.** Since this month ListenBrainz asks programs for a personal token: the playlists answer with a browser check, and the most played albums of an artist with 401. I did not go around that | Make an account, let your player send your listens there, and tell me. I then build it with a setting for your token (listenbrainz.org/settings). Do not paste the token in the chat |
 | 3 | Does `tunedex phone --push` work with your phone, and does Namida show lyrics, covers and playlists of the Opus files? | **Not tried**: no phone was connected. It is tested with a stand-in for `adb` only. The copy in the folder is tested with real files | Connect the phone with "USB debugging" on, and run `tunedex phone --push --dry-run`, then without `--dry-run` |
 
 ## Made, for you to know
@@ -26,3 +25,4 @@ Newest at the end of each list.
 | 10 | The smart playlists are written by tunedex, not by beets' `smartplaylist` plugin as the plan said | The plugin cannot make a playlist for each genre of a song that has several |
 | 11 | Deleting all smart playlists is how you turn them off. There is no setting | One thing less to find |
 | 12 | Singles count as new releases | You decided so on 2026-12-25. I leave out a single whose song you have already, for example on the album |
+| 13 | ListenBrainz playlists need only your name there, not a token | You said yes to them on 2026-12-25. These playlists are public, and the service answers without a token. So tunedex has no key that could change your account |

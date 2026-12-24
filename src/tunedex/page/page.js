@@ -488,6 +488,7 @@ function general() {
     ${part('Phone', 'A smaller copy of the library, made in Tools.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
       + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.'))}
     ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values)
+      + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Tools.', 'placeholder="Not set" autocomplete="off"')
       + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
@@ -502,6 +503,7 @@ function tools() {
     ${tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
     + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', [['yes', 'Update it if it exists']], 'Choose file', '<input type="file" id="csv" accept=".csv" hidden>')
     + tool('smart', 'Smart playlists', 'Songs of the last 30 days, 24-bit songs and one list for each genre. They stay up to date after each import, until you delete them from the library folder.', [], 'Make')
+    + tool('listenbrainz', 'Playlists from ListenBrainz', state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.', [['yes', 'Also replace a playlist of mine that has the same name']], 'Make')
     + tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make')
     + tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))
     + tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up') + '</div>';
@@ -565,7 +567,7 @@ function keepFocus(change) {
   if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
 }
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', playlist: 'Making a playlist',
-  smart: 'Making playlists', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';

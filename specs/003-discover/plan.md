@@ -6,7 +6,7 @@
 
 One new module, `discover.py`, knows the new releases and the suggested artists of a library. The commands `tunedex new` and `tunedex discover`
 show them, and the page shows the same on Discover before a search. `tunedex playlist --listenbrainz` makes playlists with the
-matching that the Spotify playlists use. MusicBrainz, ListenBrainz and Deezer answer the first two without a key. The playlists are on hold: see spec.md, story 3.
+matching that the Spotify playlists use. MusicBrainz, ListenBrainz and Deezer answer without a key.
 
 ## Technical Context
 
@@ -87,7 +87,6 @@ src/tunedex/
     └── index.html       # The player for previews
 tests/
 ├── test_discover.py     # New: the look, the ranking, the hidden ones, previews, the commands
-├── test_tunedex.py      # Playlists by recording (its playlist tests are there)
 ├── test_page.py         # The requests of the page
 └── test_accessibility.py  # The new parts of the page in Node
 README.md, CHANGELOG.md, UI-LEDGER.md, specs/001-cli-engine/contracts/records.md
@@ -123,9 +122,8 @@ each failure, also when all saved answers have expired, and after the first requ
 **Previews.** `listen()` takes the Deezer link of the artist from MusicBrainz' saved answer, and asks Deezer for the songs of that ID. The addresses expire, so they are
 not saved. The page plays them in one `<audio>` of `index.html`, which a redraw does not touch. 004 uses the same player.
 
-**Playlists.** `Wanted` and `Track` get the recording. `match()` looks at it first. The part of `playlist.run` after the reading becomes `make()`, which both sources
-use. The order for ListenBrainz: get all playlists, match them, ask once about all files of the same names that are not from there, and only then write. After a "no", nothing is
-written. `playlist.py` sends its requests itself, as `discography.py` imports it. A playlist from ListenBrainz has a comment line that says so; only such a file is replaced without a question.
+**Playlists.** `Wanted` and `Track` get the recording. `match()` looks at it first. `playlist.recommended()` makes the files, and shares the lists of close and missing songs with `run()`. The order for ListenBrainz: get all playlists, match them, ask once about all files of the same names that are not from there, and only then write. After a "no", nothing is
+written. `discover.recommended()` gets them, with the pause and the program name of the other requests to ListenBrainz. A playlist from ListenBrainz has a comment line that says so; only such a file is replaced without a question.
 
 **Page.** `GET /api/discover` gives all that is known, without the network. Discover shows it when the address names no artist, unless a search by name is loading, has failed or asks
 "Which one?". Opening Discover from the navigation or by "Back to Discover" ends such a search. An open artist stays at the address with its ID. The buttons run commands

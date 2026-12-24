@@ -493,7 +493,7 @@ ALONE = {
     "lyrics": 0, "lyrics --dry-run": 0, "diff {more}": 0, "diff {more}/gone": 2,
     "new": 0, "new --notify": 0, "new --hidden": 0, "new --hide {ID}": 2, "new --show {ID}": 2,
     "discover": 0, "discover --hidden": 0, "discover --hide {ID}": 2, "discover --show {ID}": 2,
-    "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2,
+    "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2, "playlist --listenbrainz": 1, "playlist --listenbrainz --smart": 2,
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,

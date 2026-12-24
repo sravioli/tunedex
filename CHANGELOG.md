@@ -9,6 +9,8 @@
 - Page: Discover begins with both lists. "Listen" plays previews from Deezer, "Not for me" and "Hide" take one off for good.
 - `tunedex phone`: a smaller copy of the library in a folder, in the quality of the new setting `phone_quality` (Opus 96 to 256, MP3 320, 16-bit
   FLAC or the original files). Later runs make only what is new or has changed. `--push` sends it to an Android phone by USB. The page has it in Tools.
+- `tunedex playlist --listenbrainz`: the playlists that ListenBrainz makes for you, from the songs of your library, with a list of those that you lack.
+The new setting `listenbrainz_user` is your name there. The page has it in Tools.
 - `tunedex playlist --smart`: playlists of the last 30 days, of the 24-bit songs and of each genre, which each import brings up to date.
 - Page: "Play" for each album, song, suspect song and replaced file. The player stays while you use the page. "Compare" switches between a
   replaced file and the present one at the same position, before you delete the old one for good. The files are played as they are:

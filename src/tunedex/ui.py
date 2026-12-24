@@ -95,6 +95,7 @@ TOOLS = {
     "backup": ((), {}),
     "phone": (("push", "dry-run"), {}),
     "smart": ((), {}),
+    "listenbrainz": (("yes",), {}),
     "download": ((), {}),
     "discography": ((), {}),
     "better": ((), {}),
@@ -779,6 +780,10 @@ class Site:
             return self.run_commands(tool, [tool, self.named, *options, *(["--yes"] if "--push" in options else [])])  # The page has asked.
         if tool == "smart":
             return self.run_commands(tool, ["playlist", self.named, "--smart"])
+        if tool == "listenbrainz":
+            if not user_setting("listenbrainz_user"):
+                raise ValueError("enter your ListenBrainz name in Settings first")
+            return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options])
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")

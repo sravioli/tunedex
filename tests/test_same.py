@@ -58,6 +58,7 @@ ACTIONS = {
     "run replaced, delete": ({"action": "delete", "paths": ["Art/Old/1.flac"]}, ["replaced", "--delete", "Art/Old/1.flac", "--yes"]),
     "run backup": ({}, ["backup"]),
     "run smart": ({}, ["playlist", "--smart"]),
+    "run listenbrainz": ({"yes": True}, ["playlist", "--listenbrainz", "--yes"]),
     "run phone": ({}, ["phone"]),
     "run phone, dry-run": ({"dry-run": True}, ["phone", "--dry-run"]),
     "run backup, restore": ({"restore": "tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
@@ -113,7 +114,7 @@ def world(tmp_path, monkeypatch):
     (tmp_path / "bin/adb").write_text("#!/bin/sh\necho 'List of devices attached'\n")
     (tmp_path / "bin/adb").chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
-    config.save_user_settings({"library": str(root), "source": str(source), "phone": str(place / "phone"), "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
+    config.save_user_settings({"library": str(root), "source": str(source), "phone": str(place / "phone"), "listenbrainz_user": "someone", "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
     hires.record_no_hires(["Art - Old"], set())
     discography.set_hidden(db, {str(source / "Hidden")}, True)
     with discover.changing(db) as known:
@@ -217,6 +218,6 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "settings, refused", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

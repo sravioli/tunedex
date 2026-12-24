@@ -883,6 +883,18 @@ def test_the_state_says_what_can_be_heard(person):
     assert [(file["title"], file["now_id"]) for file in state["replaced"][0]["files"]] == [("Psycho", 1), ("Mercy", None)]
 
 
+def test_the_tool_for_playlists_from_listenbrainz(person, monkeypatch):
+    site, ran = opened(person), []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands))
+    with pytest.raises(ValueError, match="Settings"):
+        site.start_tool({"tool": "listenbrainz"})
+    config.save_user_settings({"listenbrainz_user": "someone"})
+    assert site.settings()["values"]["listenbrainz_user"] == "someone"
+    for body in ({"tool": "listenbrainz"}, {"tool": "listenbrainz", "yes": True}):
+        site.start_tool(body)
+    assert [command for command, in ran] == [["playlist", site.named, "--listenbrainz"], ["playlist", site.named, "--listenbrainz", "--yes"]]
+
+
 def test_the_phone_tools(person, monkeypatch):
     site, ran = opened(person), []
     monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands))

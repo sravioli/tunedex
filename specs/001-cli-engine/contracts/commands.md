@@ -55,7 +55,7 @@ An old form in the first column that differs from the second one prints the new 
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
 | `discover` | `--hide ID`, `--show ID` or `--hidden` |
-| `playlist` | `--output`, `--name`, `--yes`; `--smart` |
+| `playlist` | `--output`, `--name`, `--yes`; `--smart`; `--listenbrainz` ([003](../../003-discover/contracts/commands.md)) |
 | `phone` | `--push`, `--yes` ([005](../../005-phone/contracts/commands.md)) |
 
 Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run`
@@ -91,7 +91,8 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `download`, for the missing songs that it found | Before it downloads | `--yes`, or `--list` to stop there |
 | `album remove`, `dedupe`, `replaced --delete`, `inbox --trash` | Before it removes | `--yes`, or `--dry-run` |
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
-| `playlist` without CSV | For the export | A CSV, or `--smart` |
+| `playlist` without CSV | For the export | A CSV, `--smart` or `--listenbrainz` |
+| `playlist --listenbrainz`, if a playlist of the person has the same name | Before it replaces | `--yes`, or `--dry-run` |
 | `phone --push` | Before it changes the phone | `--yes`, or `--dry-run` |
 | `setup` | For every setting | None: use `config` |
 

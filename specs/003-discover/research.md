@@ -73,6 +73,8 @@ All services were asked on 2026-12-24, with well-known artists and never with th
 - **Artists of a song**: the separate names in the answer, not the whole credit. "A feat. B" would not match a song that is tagged "A".
 - **Matching**: each song has the ID of its recording, as all 719 songs of the library do. The same song on another edition often has another recording, so
   today's rules follow.
+- **No token** (2026-12-25): both requests answered without one, and their documentation calls these playlists public. `validate-token` gave the browser check, with a token too, so one would not
+  help. That check may come back for the playlists: then the command says so and ends with code 1.
 - **Own files**: a comment line in the M3U8. A list of names in a file beside the database would say yes to a file that the person put there later.
 
 ## 8. Without the job of the page

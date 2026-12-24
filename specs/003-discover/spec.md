@@ -70,8 +70,6 @@ preview, say "Not for me" to one, and open another.
 
 ### User Story 3 - Playlists from what I listen to (Priority: P3)
 
-**On hold since 2026-12-25**: ListenBrainz now answers programs without a personal token with a browser check. See decision 1 in [DECISIONS.md](../DECISIONS.md). FR-017 to FR-022 and SC-006 wait with it.
-
 The person sends what they listen to to ListenBrainz and has set their name there. tunedex makes playlists of the library from those that
 ListenBrainz makes for them each day and week, and lists the songs that are not in the library, to download them.
 
