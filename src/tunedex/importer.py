@@ -32,7 +32,7 @@ from .config import (
 )
 from .lyrics import lyrics_pass
 from .missing import missing_by_album, print_missing_tracks
-from .scan import audio_files, still_downloading
+from .scan import audio_files, is_video, still_downloading
 
 
 def skipped_albums(log_text: str) -> list[Path]:
@@ -327,6 +327,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         print(f"Already imported, passed over: {len(albums) - len(pending)}")
         progress.finish([album for album in albums if album not in pending])
     release, as_is = getattr(args, "release", None) or "", getattr(args, "as_is", False)  # `import` only.
+    if videos := [file for album in pending for file in sorted(audio_files(album)) if is_video(file)]:
+        print(f"\nLeft out, these are videos and not songs ({len(videos)}):", *(f"  {file}" for file in videos), sep="\n")
     folders_read = [strays.read_folder(album) for album in pending]
     # Without --auto the user decides on each match.
     known = discography.releases_of(folders_read, library_db) if args.auto and not release and not as_is else {}
@@ -407,8 +409,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
         ) as run_config:
             run_config.write(make_config(
-                destination, library_db, lyrics=not args.no_lyrics, move=args.move, auto=args.auto or bool(release),
-                fingerprint=args.fingerprint, genius_token=user_setting("genius_token"), **options,
+                destination, library_db, move=args.move, auto=args.auto or bool(release),
+                fingerprint=args.fingerprint, **options,
             ))
         try:
             returncode = run_beets(beet_import_command(Path(run_config.name), folders, import_log, release))

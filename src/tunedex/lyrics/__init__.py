@@ -1,8 +1,7 @@
-"""Word-synced lyrics pass run after beets' own lyrics plugin."""
+"""Get the lyrics of songs: the best timed ones that are sure to be theirs (proof.py)."""
 
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
 import time
@@ -11,33 +10,36 @@ from pathlib import Path
 
 from mutagen import File as MutagenFile
 
-from ..config import BEET, run_beets
+from ..config import BEET, run_beets, user_setting
 from ..pool import thread_pool
-from ..text import norm_match
-from .formats import is_word_synced, qrc_to_enhanced_lrc, ttml_to_enhanced_lrc
-from .providers import (
-    fetch_amll,
-    fetch_better_lyrics,
-    fetch_better_lyrics_qq,
-    fetch_lyricsplus,
-    fetch_paxsenix,
-    fetch_zarz,
-    lookup_apple_track_id,
-)
-from .tags import LYRICS_WRITABLE, get_easy_tag, read_embedded_lyrics, write_embedded_lyrics
+from . import providers
+from .formats import is_word_synced
+from .proof import INSTRUMENTAL, MASKED, Found, Song, best, level, same_text
+from .tags import LYRICS_WRITABLE, get_easy_tag, lyrics_source, read_embedded_lyrics, read_text, write_embedded_lyrics
 
 
-def same_song(old: str, new: str) -> bool:
-    """Whether two lyrics are of one song. By pieces of four letters: they split lines and words in their own ways."""
-    def pieces(lyrics: str) -> set[str]:
-        text = norm_match(re.sub(r"<[\d:.]+>|\[[^\]]*\]", "", lyrics))
-        return {text[i:i + 4] for i in range(len(text) - 3)}
-    a, b = pieces(old), pieces(new)
-    return min(len(a), len(b)) < 20 or len(a & b) >= 0.4 * min(len(a), len(b))
+def search(song: Song, in_file: Found | None, force: bool) -> tuple[Found | None, bool]:
+    """The best sure lyrics, and whether any source had some. Asks only the sources that can still change the result."""
+    token, found = user_setting("genius_token"), []
+    enough = level(in_file.lyrics) if in_file and not force else 0
+    sure = None
+    for timing, origin, ask in providers.sources(song, token):
+        have = max(enough, level(sure.lyrics) if sure else 0)
+        # Better ones that no second source has confirmed yet.
+        doubtful = any(level(one.lyrics) > have and not MASKED.search(one.lyrics) for one in found)
+        if timing <= have and not doubtful or any(one.origin == origin and level(one.lyrics) >= timing for one in found):
+            continue
+        if have == 3:
+            break
+        if one := ask():
+            found.append(one)
+            sure = best(song, found, in_file, alone=False)
+    return sure or best(song, found, in_file), bool(found)
 
 
 def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tuple[str, list[str]]:
-    """Try to upgrade one track; return (upgraded|kept|miss, log lines)."""
+    """Get the lyrics of one track; return (upgraded|kept|miss, log lines).
+    `force`: search also if there is nothing better to find. It never makes doubtful lyrics good enough."""
 
     log: list[str] = []
     looked_up = False
@@ -46,58 +48,29 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
         if easy_audio is None:
             return "miss", log
         tags = easy_audio.tags or {}
-        title = get_easy_tag(tags, "title") or path.stem
-        artist = get_easy_tag(tags, "artist", "albumartist", "album artist")
-        album = get_easy_tag(tags, "album")
-        isrc = get_easy_tag(tags, "isrc")
-        duration = float(getattr(getattr(easy_audio, "info", None), "length", 0) or 0)
+        song = Song(get_easy_tag(tags, "title") or path.stem, get_easy_tag(tags, "artist", "albumartist", "album artist"),
+                    get_easy_tag(tags, "album"), float(getattr(getattr(easy_audio, "info", None), "length", 0) or 0))
         raw_audio = MutagenFile(path, easy=False)
-        current = read_embedded_lyrics(raw_audio, path) if raw_audio else ""
-        if is_word_synced(current) and not force:
+        current = read_embedded_lyrics(raw_audio, path)
+        if (is_word_synced(current) or current.strip() == INSTRUMENTAL) and not force:
             return "kept", log
         looked_up = True
 
-        log.append(f"  [{index}/{total}] {artist} — {title}")
-        apple_id = lookup_apple_track_id(title, artist, album, duration)
-        # Providers are lazy and queried in priority order; stop at the
-        # first usable word/syllable-timed result instead of hammering every API.
-        provider_calls = []
-        # Prioritize the dedicated Apple Music TTML mirrors, then the
-        # Better Lyrics cache (which checks lrc.red by ISRC), then QQ,
-        # LyricsPlus and the smaller AMLL community catalogue.
-        if apple_id:
-            provider_calls.append(("Zarz-LRC / Apple Music", "ttml", lambda: fetch_zarz(apple_id)))
-            provider_calls.append(("Paxsenix / Apple Music", "ttml", lambda: fetch_paxsenix(apple_id)))
-        provider_calls.append(("Better Lyrics (lrc.red first)", "ttml", lambda: fetch_better_lyrics(title, artist, album, duration)))
-        provider_calls.append(("Better Lyrics QQ (word-timed)", "qrc", lambda: fetch_better_lyrics_qq(title, artist, album, duration)))
-        provider_calls.append(("LyricsPlus", "ttml", lambda: fetch_lyricsplus(title, artist, album, duration, isrc)))
-        if apple_id:
-            provider_calls.append(("AMLL", "ttml", lambda: fetch_amll(apple_id)))
-
-        for provider, format_name, fetch in provider_calls:
-            payload = fetch()
-            if not payload:
-                continue
-            if format_name == "qrc":
-                lrc = qrc_to_enhanced_lrc(payload, title, artist)
-                word_timed = bool(lrc)
-            else:
-                converted = ttml_to_enhanced_lrc(payload)
-                if not converted:
-                    continue
-                lrc, word_timed = converted
-            if not word_timed or not lrc:
-                continue
-            if not force and not same_song(current, lrc):
-                log.append(f"      {provider} has the lyrics of another song")
-                continue
-            if write_embedded_lyrics(path, lrc, provider):
-                log.append(f"      upgraded with {provider} (word/syllable timing)")
+        log.append(f"  [{index}/{total}] {song.artist} — {song.title}")
+        text, source = read_text(raw_audio, path), lyrics_source(raw_audio)
+        in_file = Found(source, providers.ORIGINS.get(source, "file"), text) if text.strip() else None
+        sure, any_found = search(song, in_file, force)
+        if sure and not (in_file and same_text(text, sure.lyrics) and level(sure.lyrics) <= max(level(text), level(current))):
+            if write_embedded_lyrics(path, sure.lyrics, sure.source):
+                log.append(f"      {'replaced' if in_file and not same_text(text, sure.lyrics) else 'found'}: {sure.source} "
+                           f"({('plain text', 'a time for each line', 'a time for each word')[level(sure.lyrics) - 1]})")
                 return "upgraded", log
-        if current:
-            log.append("      kept existing embedded lyrics (no higher-resolution match)")
+        elif sure:
+            log.append("      kept the lyrics in the file: they are right, and nothing better was found")
+        elif any_found:
+            log.append(f"      {'kept the lyrics in the file' if in_file else 'none written'}: the sources are not sure enough")
         else:
-            log.append("      no additional word-synced match; LRCLIB/LRCMUX results remain if found")
+            log.append(f"      {'kept the lyrics in the file: ' if in_file else ''}no source has this song")
         return "miss", log
     except Exception as exc:
         log.append(f"      lyrics lookup failed for {path.name}: {exc}")
@@ -109,13 +82,12 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
 
 
 def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: list[Path]) -> None:
-    """Fill line-synced lyrics with word/syllable-timed TTML where available. Adds the changed files to `upgraded`."""
+    """Get the lyrics of the tracks. Adds the changed files to `upgraded`."""
     tracks = sorted(
         path for path in track_paths
         if path.is_file() and path.suffix.lower() in LYRICS_WRITABLE
     )
-    print(f"Checking {len(tracks)} newly imported track(s) for higher-resolution synced lyrics "
-          f"({jobs} in parallel).")
+    print(f"Looking for the lyrics of {len(tracks)} track(s), {jobs} at the same time.")
     counts = {"upgraded": 0, "kept": 0, "miss": 0}
     # Each task writes only its own file, so threads never touch the same tags.
     with thread_pool(jobs) as pool:
@@ -131,21 +103,21 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: lis
             if log:
                 print("\n".join(log), flush=True)
 
-    print(f"Lyrics pass complete: upgraded {counts['upgraded']}; already word-synced {counts['kept']}; "
-          f"no upgrade {counts['miss']}.")
+    print(f"Lyrics: {counts['upgraded']} new or better, {counts['kept']} have a time for each word already, "
+          f"{counts['miss']} without a sure or better result.")
 
 
 def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True) -> bool:
-    """Upgrade lyrics in the files, then copy them into the beets DB so a later
-    `beet write` cannot restore the older LRCLIB lyrics. False if something failed."""
-    print("\nFetching higher-resolution synchronized lyrics from Zarz/Paxsenix Apple Music, Better Lyrics/lrc.red, QQ, LyricsPlus and AMLL...", flush=True)
+    """Get the lyrics into the files, then copy them into the beets DB so a later
+    `beet write` cannot restore the older ones. False if something failed."""
+    print()
     interrupted, worked, upgraded = False, True, []
     try:
         lyrics_worker(track_paths, jobs, force, upgraded)
     except KeyboardInterrupt:
         interrupted = True  # Still copy the lyrics written so far into the database.
     except Exception as exc:  # A lyrics provider bug must not stop the import's checks.
-        print(f"Additional lyrics pass failed ({exc}); Beets' LRCLIB/LRCMUX lyrics are retained.", file=sys.stderr)
+        print(f"The search for lyrics failed: {exc}. The files keep those they have.", file=sys.stderr)
         worked = False
     if sync_db:
         worked &= sync_lyrics_to_db(config_path, upgraded)
@@ -163,6 +135,6 @@ def sync_lyrics_to_db(config_path: Path, changed: list[Path]) -> bool:
         # stdout would print every changed lyric in full.
         worked &= run_beets([*BEET, "-c", str(config_path), "update", "-M", "-F", "lyrics", *query], stdout=subprocess.DEVNULL) == 0
     if not worked:
-        print("Could not sync upgraded lyrics into the beets database.", file=sys.stderr)
+        print("Could not copy the new lyrics into the beets database.", file=sys.stderr)
     return worked
 

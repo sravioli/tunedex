@@ -121,7 +121,7 @@ const ready = () => arrived().filter(w => !w.skipped);
 const isImport = request => request?.tool === 'import';
 const importsWaiting = () => queued().filter(isImport);
 const importing = () => job.running && job.albums || []; // An older tunedex does not send them.
-const STEPS = {'': 'Waiting for its turn', lookup: 'Looking for the match', matched: 'Match found', gain: 'Measuring the loudness', lyrics: 'Getting lyrics', cover: 'Getting the cover', files: 'Writing the files', done: 'Imported'};
+const STEPS = {'': 'Waiting for its turn', lookup: 'Looking for the match', matched: 'Match found', gain: 'Measuring the loudness', cover: 'Getting the cover', files: 'Writing the files', done: 'Imported'};
 const ENDS = {done: 'Imported', found: 'Match found', skip: 'Needs your choice after this import', unchanged: 'Nothing new or better to import', failed: 'Not imported, the log says why'};
 const names = {}; // By folder, with the album that its songs are for: an imported one is no longer in the state.
 const rowName = w => by(w.joins && w.extra.length === 1 ? w.extra[0] : w.album || w.name, w.artist);
@@ -134,6 +134,7 @@ const importRows = () => [...importing().map(({folder, step}) => {
 const PROBLEMS = {
   'no track gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'], 'no album gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'],
   'no cover': ['No cover', 'They play, but your player shows no picture.'], 'decode errors': ['Damaged sound', 'The file is damaged. Get another copy.'], unreadable: ['Not readable', 'The file is damaged, or not a music file. Get another copy.'],
+  'a video, not a song': ['A video, not a song', 'It plays, but holds a film. Get the song instead.'],
   'missing tags': ['Missing details', 'The file lacks its title, artist, album or number.'], 'PMEDIA tags left': ['Leftover tags', 'The file still has advertising from where it was downloaded.'],
   'not in the beets database': ['Not known to tunedex', 'The file is in the library folder, but was not imported.'], 'in the beets database but the file is gone': ['File is gone', 'tunedex knows the song, but the file is not there.'],
   'never copied to the library, import the album again': ['Not in the library folder', 'An import was cut off before it copied the song. Import the album again.']};
@@ -150,7 +151,7 @@ function openProblems() {
     <footer>${button('Close', 'outline', 'data-close')}</footer>`;
   $('problems').showModal();
 }
-const AFTER = {lyrics: 'Getting better lyrics for the new songs', check: 'Checking the new songs'};
+const AFTER = {lyrics: 'Getting lyrics for the new songs', check: 'Checking the new songs'};
 // The page has the address of a Qobuz search: the other shop gets the same words.
 const searchFor = url => url ? menu('Buy', [['Qobuz', url], ['Bandcamp', `https://bandcamp.com/search?q=${encodeURIComponent(new URL(url).searchParams.get('q'))}`]].map(([name, href]) => `<a href="${e(href)}" target="_blank" rel="noreferrer">Search on ${name}</a>`), 'end-side') : '';
 // What nobody shared. One that slskd has by now is under "On the way" or "Did not arrive".
@@ -431,7 +432,7 @@ function tools() {
   return `<div class="section">${tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check')}
     ${tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.')))}
     ${tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound'], ['force', 'Also incomplete albums']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], '')))}
-    ${tool('lyrics', 'Get lyrics', 'Looks for word-synced lyrics for every song.', [['force', 'Also songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
+    ${tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
     + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', [['yes', 'Update it if it exists']], 'Choose file', '<input type="file" id="csv" accept=".csv" hidden>')
     + tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))
     + tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up') + '</div>';

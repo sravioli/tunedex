@@ -9,7 +9,7 @@ from beets.plugins import BeetsPlugin
 
 from tunedex.progress import report
 
-STEPS = {"lyrics": "lyrics", "replaygain": "gain", "fetchart": "cover"}
+STEPS = {"replaygain": "gain", "fetchart": "cover"}
 
 
 def tell(task, step: str) -> None:

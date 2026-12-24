@@ -98,7 +98,8 @@ tests/
 ## Stages
 
 **Stage 0 - Fix what is wrong today** (before `tasks.md`, as separate commits)
-Music safety, lyrics, downloads, exit codes, tests that read the real settings.
+Music safety, lyrics, downloads, videos named like a song, exit codes, tests that read the real settings.
+Since then the lyrics are not looked up during the import by beets, but after it by tunedex, for all songs at once.
 
 **Stage 1 - Packages and records** (FR-010 to FR-016, FR-019)
 Pin the present behavior. Move the commands to Typer with their present names. Then tomlkit, Send2Trash and

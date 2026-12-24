@@ -23,7 +23,7 @@ Fields and their rules: [data-model.md](../data-model.md).
 
 | Command | `step` |
 |---|---|
-| `import`, per album | `lookup`, `matched`, `gain`, `lyrics`, `cover`, `files`; ends with `done`, `found` (a preview), `skip`, `unchanged` or `failed` |
+| `import`, per album | `lookup`, `matched`, `gain`, `cover`, `files`; ends with `done`, `found` (a preview), `skip`, `unchanged` or `failed` |
 | `import`, whole task (`path` null) | `lyrics`, `check` |
 | `check`, `lyrics`, `download` | `song`, with `done` and `total` |
 | `dedupe` | `album`, with `done` and `total` |
@@ -32,7 +32,7 @@ Other commands may give no progress.
 
 ## Problems
 
-`no track gain`, `no album gain`, `no cover`, `decode errors`, `unreadable`, `missing tags`, `PMEDIA tags left`,
+`no track gain`, `no album gain`, `no cover`, `decode errors`, `unreadable`, `missing tags`, `PMEDIA tags left`, `a video, not a song`,
 `not in the beets database`, `in the beets database but the file is gone`,
 `never copied to the library, import the album again`: from the check. `not removed`, `not downloaded` and
 `service`: from the other commands. The page has a text for each.

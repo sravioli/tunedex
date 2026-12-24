@@ -255,3 +255,35 @@ def test_backup_has_the_record_of_the_replaced_files(shelf, tmp_path):
                 old.writestr(name, archive.read(name))
     backup.restore(root, db, tmp_path / "old.zip")
     assert json.loads(record.read_text()) == both
+
+
+@needs_ffmpeg
+def test_a_video_named_like_a_song_is_left_out(tmp_path, capsys):
+    from tunedex import check, scan, strays
+    folder = tmp_path / "A"
+    noise(folder / "1.flac", title="One", track=1)
+    cover = tmp_path / "cover.png"
+    make = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
+    subprocess.run([*make, "-i", folder / "1.flac", "-metadata", "title=Two", "-metadata", "track=2", folder / "2.m4a"], check=True)
+    subprocess.run([*make, "-f", "lavfi", "-i", "color=red:s=64x64:d=1", "-frames:v", "1", cover], check=True)
+    subprocess.run([*make, "-i", folder / "2.m4a", "-i", cover, "-map", "0", "-map", "1", "-c", "copy", "-disposition:v", "attached_pic",
+                    "-metadata", "title=Three", "-metadata", "track=3", folder / "3.m4a"], check=True)
+    subprocess.run([*make, "-f", "lavfi", "-i", "testsrc=d=1:s=64x64:r=5", "-i", folder / "2.m4a", "-c:v", "mpeg4", "-c:a", "copy",
+                    "-metadata", "title=Film", "-metadata", "track=4", "-f", "mp4", folder / "4.m4a"], check=True)
+    assert [path.name for path in sorted(folder.iterdir()) if scan.is_video(path)] == ["4.m4a"]  # A cover is no video.
+    assert "Film" not in [track.title for track in strays.read_folder(folder).tracks]
+    run = real_import(tmp_path, folder, plugins="no_videos,quality_upgrade,inline")
+    assert run.wait(60) == 0, run.stdout.read()
+    titles = {item.title for item in Library(str(tmp_path / "b.db"), directory=str(tmp_path / "lib")).items()}
+    assert titles == {"One", "Two", "Three"} and (folder / "4.m4a").exists()
+    check.check_tracks(folder)
+    assert "FAILED: a video, not a song (1):\n  4.m4a" in capsys.readouterr().out
+
+
+@needs_ffmpeg
+def test_an_mp3_named_flac_never_gets_in(tmp_path):
+    noise(tmp_path / "A/1.flac", title="One", track=1)
+    noise(tmp_path / "A/2.mp3", title="Two", track=2)
+    (tmp_path / "A/2.mp3").rename(tmp_path / "A/2.flac")
+    assert real_import(tmp_path, tmp_path / "A").wait(60) == 0
+    assert [item.title for item in Library(str(tmp_path / "b.db"), directory=str(tmp_path / "lib")).items()] == ["One"]

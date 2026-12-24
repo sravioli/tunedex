@@ -13,7 +13,7 @@ from beets.library import Library
 from mediafile import MediaFile, UnreadableFileError
 
 from .playlist import title_key
-from .scan import audio_files
+from .scan import audio_files, is_video
 from .text import is_live, norm_match, strip_edition, version_kind
 
 
@@ -61,6 +61,8 @@ def read_folder(path: Path) -> Album:
     """An album folder by its tags. The most common artist and album name count."""
     artists, names, releases, tracks = [], [], [], []
     for file in sorted(audio_files(path)):
+        if is_video(file):
+            continue  # beetsplug/no_videos.py leaves it out of the import.
         try:
             tags = MediaFile(file)
         except (UnreadableFileError, OSError):

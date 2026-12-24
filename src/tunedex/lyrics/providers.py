@@ -1,34 +1,31 @@
-"""Lyrics providers: Apple Music (via Zarz/Paxsenix), Better Lyrics, LyricsPlus, AMLL, QQ."""
+"""Lyrics servers. Each `fetch_` function asks one, and says whether its answer is for that very recording."""
 
 from __future__ import annotations
 
-import difflib
 import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 from collections.abc import Mapping
 from importlib.metadata import version
 
 import requests
+from beets import config as beets_config
+from beets import logging
 
-from ..text import norm_match
+from beetsplug import lyrics as beets_lyrics
 
-# Extra synchronized-lyrics providers. These are deliberately best-effort:
-# unofficial endpoints can change or rate-limit clients without notice.
-_refused_hosts: set[str] = set()
+from .formats import format_lrc_time, qrc_to_enhanced_lrc, ttml_to_enhanced_lrc
+from .proof import INSTRUMENTAL, Found, Song, names_song, same_length
+
+# These servers are deliberately best-effort: unofficial ones can change or refuse without notice.
+MAX_FAILURES = 3  # In a row: then the server is down, and each try costs seconds.
+PAUSE = 60.0  # Seconds without a server that refuses us: most count the requests per minute.
+_failures: dict[str, int] = {}
+_pauses: dict[str, float] = {}  # Until when, by host.
 LYRICS_USER_AGENT = f"tunedex/{version('tunedex')}"
-
-
-LYRICSPLUS_HOSTS = (
-    "https://lyricsplus.binimum.org",
-    "https://lyricsplus.atomix.one",
-    # Community mirrors from the upstream AmLyrics client.
-    "https://lyricsplus-seven.vercel.app",
-    "https://lyricsplus.prjktla.workers.dev",
-    "https://lyrics-plus-backend.vercel.app",
-)
 
 
 BETTER_LYRICS_HOSTS = (
@@ -41,26 +38,40 @@ BETTER_LYRICS_HOSTS = (
 LYRICSPLUS_SOURCES = "apple,lyricsplus,musixmatch,spotify,qq,deezer,musixmatch-word"
 
 
+def _pause(host: str, seconds: float, why: str) -> None:
+    if host not in _pauses:
+        print(f"  Warning: {host} {why}. Songs may get fewer lyrics: run `tunedex lyrics` again later.", file=sys.stderr, flush=True)
+    _pauses[host] = time.monotonic() + seconds
+
+
 def http_get(url: str, *, headers: dict[str, str] | None = None, timeout: float = 7.0) -> tuple[bytes, Mapping[str, str]] | None:
     host = urllib.parse.urlsplit(url).netloc
-    if host in _refused_hosts:  # It refused us once this run: asking again only prolongs the limit.
+    if time.monotonic() < _pauses.get(host, 0):  # Asking again only prolongs the limit.
         return None
     request_headers = {"User-Agent": LYRICS_USER_AGENT, "Accept": "application/json, application/xml, text/xml, text/plain, */*"}
-    if headers:
-        request_headers.update(headers)
     try:
-        response = requests.get(url, headers=request_headers, timeout=timeout)
+        response = requests.get(url, headers=request_headers | (headers or {}), timeout=timeout)
     except (requests.RequestException, ValueError):
+        response = None
+    if response is None or response.status_code >= 500 or response.status_code == 402:  # 402: Vercel has switched it off.
+        _failures[host] = _failures.get(host, 0) + 1
+        if _failures[host] >= MAX_FAILURES:
+            _pause(host, float("inf"), "does not work, it is left out")
         return None
+    _failures[host] = 0
     if response.status_code in (403, 429):
-        if host not in _refused_hosts:
-            _refused_hosts.add(host)
-            print(f"  Warning: {host} answered HTTP {response.status_code} (rate limit?); not asking it "
-                  "again this run. Try a lower --lyrics-jobs.", file=sys.stderr, flush=True)
+        wait = response.headers.get("Retry-After", "")
+        _pause(host, float(wait) if wait.isdigit() else PAUSE, f"answered HTTP {response.status_code} (rate limit?)")
         return None
-    if not response.ok:
+    return (response.content, response.headers) if response.ok else None
+
+
+def get_json(url: str, **options):
+    response = http_get(url, **options)
+    try:
+        return json.loads(response[0].decode("utf-8-sig", errors="replace")) if response else None
+    except json.JSONDecodeError:
         return None
-    return response.content, response.headers
 
 
 def response_ttml(payload: bytes, headers: dict[str, str]) -> str | None:
@@ -73,7 +84,7 @@ def response_ttml(payload: bytes, headers: dict[str, str]) -> str | None:
         except json.JSONDecodeError:
             return None
         if isinstance(data, dict):
-            candidates = [data.get("ttml"), data.get("ttmlContent"), data.get("lyrics")]
+            candidates = [data.get("ttml"), data.get("ttmlContent"), data.get("lyrics"), data.get("content")]
             for key in ("data", "result", "payload"):
                 nested = data.get(key)
                 if isinstance(nested, dict):
@@ -87,55 +98,67 @@ def response_ttml(payload: bytes, headers: dict[str, str]) -> str | None:
     return None
 
 
-def lookup_apple_track_id(title: str, artist: str, album: str, duration: float) -> str | None:
-    """Resolve an Apple catalogue track ID using the public iTunes Search API."""
-    term = urllib.parse.urlencode({"term": f"{title} {artist}", "entity": "song", "limit": 12, "country": "us"})
-    response = http_get(f"https://itunes.apple.com/search?{term}", timeout=6)
-    if not response:
+def _ttml(response, source: str, origin: str, exact: bool = False) -> Found | None:
+    converted = ttml_to_enhanced_lrc(ttml) if response and (ttml := response_ttml(*response)) else None
+    return Found(source, origin, converted[0], exact) if converted else None
+
+
+def fetch_lrcmux(song: Song, origin: str) -> Found | None:
+    """Deezer and KuGou. It looks the song up at Deezer, so only for those lyrics its names say what they are for."""
+    data = get_json("https://api.lrcmux.dev/get?" + urllib.parse.urlencode({
+        "artist": song.artist, "title": song.title, "duration": round(song.duration), "format": "json", "level": "word", "sources": origin}))
+    track = data.get("track") if isinstance(data, dict) else None
+    if not track or not names_song(song, str(track.get("title")), str(track.get("artist"))):
         return None
-    try:
-        data = json.loads(response[0].decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    lines = []
+    for line in data.get("lines") or []:
+        words = "".join(f"<{format_lrc_time(word['start'])}>{word['text']}" for word in line.get("words") or [])
+        text = words.strip() or str(line.get("text") or "").strip()
+        if text:
+            lines.append(f"[{format_lrc_time(line['start'])}]{text}" if line.get("start") is not None else text)
+    exact = origin == "deezer" and same_length(song, track.get("duration") or 0)
+    return Found({"deezer": "Deezer", "kugou": "KuGou"}[origin], origin, "\n".join(lines), exact) if lines else None
+
+
+def fetch_lrclib(song: Song) -> Found | None:
+    rows = get_json("https://lrclib.net/api/search?" + urllib.parse.urlencode({"track_name": song.title, "artist_name": song.artist}))
+    rows = [row for row in rows or [] if isinstance(row, dict) and names_song(song, str(row.get("trackName")), str(row.get("artistName")))
+            and (row.get("instrumental") or row.get("syncedLyrics") or row.get("plainLyrics"))]
+    if not rows:
         return None
 
-    target_title = norm_match(title)
-    target_artist = norm_match(artist)
-    target_album = norm_match(album)
-    best_id: str | None = None
-    best_score = 0.0
-    for row in data.get("results", []):
-        if not isinstance(row, dict) or not row.get("trackId"):
-            continue
-        candidate_title = norm_match(str(row.get("trackName", "")))
-        candidate_artist = norm_match(str(row.get("artistName", "")))
-        candidate_album = norm_match(str(row.get("collectionName", "")))
-        title_score = difflib.SequenceMatcher(None, target_title, candidate_title).ratio()
-        artist_score = difflib.SequenceMatcher(None, target_artist, candidate_artist).ratio()
-        album_score = difflib.SequenceMatcher(None, target_album, candidate_album).ratio() if target_album and candidate_album else 0.5
-        candidate_duration = float(row.get("trackTimeMillis", 0) or 0) / 1000
-        if (duration > 0 and candidate_duration > 0 and abs(duration - candidate_duration) > 5
-                or re.findall(r"\d+", target_title) != re.findall(r"\d+", candidate_title)):
-            continue  # Another version, or another part: "Pt. 1" is not "Pt. 2".
-        duration_score = 1.0 if duration <= 0 or candidate_duration <= 0 else max(0.0, 1.0 - abs(duration - candidate_duration) / 8.0)
-        score = title_score * 0.55 + artist_score * 0.25 + album_score * 0.10 + duration_score * 0.10
-        if title_score >= 0.88 and artist_score >= 0.72 and score > best_score:
-            best_score = score
-            best_id = str(row["trackId"])
-    return best_id
+    def rank(row: dict) -> tuple:
+        length = row.get("duration") or 0
+        return not same_length(song, length), not row.get("syncedLyrics"), abs(song.duration - length)
+    row = min(rows, key=rank)
+    text = INSTRUMENTAL if row.get("instrumental") else row.get("syncedLyrics") or row["plainLyrics"]
+    return Found("LRCLIB", "lrclib", text.strip(), same_length(song, row.get("duration") or 0))
 
 
-def fetch_paxsenix(track_id: str) -> str | None:
-    """Apple Music TTML through the Paxsenix proxy (best-effort fallback)."""
-    url = f"https://lyrics.paxsenix.org/apple-music/lyrics?id={urllib.parse.quote(track_id)}&ttml=true"
-    response = http_get(url, timeout=6)
-    return response_ttml(*response) if response else None
+def lookup_apple_track_id(song: Song) -> str | None:
+    """The Apple Music ID of the song, by the public iTunes Search API."""
+    data = get_json("https://itunes.apple.com/search?" + urllib.parse.urlencode(
+        {"term": f"{song.title} {song.artist}", "entity": "song", "limit": 25, "country": "us"}), timeout=6)
+    rows = [row for row in (data or {}).get("results", []) if isinstance(row, dict) and row.get("trackId")
+            and same_length(song, (row.get("trackTimeMillis") or 0) / 1000)
+            and names_song(song, str(row.get("trackName")), str(row.get("artistName")), clean=row.get("trackExplicitness") == "cleaned")]
+    return str(min(rows, key=lambda row: abs(song.duration - row["trackTimeMillis"] / 1000))["trackId"]) if rows else None
 
 
-def fetch_zarz(track_id: str) -> str | None:
-    """Fetch Apple Music TTML from Zarz-LRC."""
-    url = f"https://api.zarz.moe/apple-music/lyrics?id={urllib.parse.quote(track_id)}&v=1"
-    response = http_get(url, timeout=6)
-    return response_ttml(*response) if response else None
+def fetch_zarz(track_id: str) -> Found | None:
+    return _ttml(http_get(f"https://api.zarz.moe/apple-music/lyrics?id={urllib.parse.quote(track_id)}&v=1", timeout=6),
+                 "Zarz-LRC / Apple Music", "apple", True)
+
+
+def fetch_paxsenix(track_id: str) -> Found | None:
+    return _ttml(http_get(f"https://lyrics.paxsenix.org/apple-music/lyrics?id={urllib.parse.quote(track_id)}&ttml=true", timeout=6),
+                 "Paxsenix / Apple Music", "apple", True)
+
+
+def fetch_amll(track_id: str) -> Found | None:
+    """Made by people, for the recordings of Apple Music."""
+    return _ttml(http_get("https://api.amll.dev/v1/lyrics/get?" + urllib.parse.urlencode({"appleMusicId": track_id}), timeout=6),
+                 "AMLL", "apple", True)
 
 
 def better_lyrics_headers(host: str) -> dict[str, str]:
@@ -147,63 +170,101 @@ def better_lyrics_headers(host: str) -> dict[str, str]:
     return headers
 
 
-def fetch_better_lyrics(title: str, artist: str, album: str, duration: float) -> str | None:
-    """Fetch syllable-timed TTML; API checks lrc.red by ISRC before upstream."""
-    params = urllib.parse.urlencode({"s": title, "a": artist, "al": album, "d": str(max(1, int(round(duration))))})
-    for host in BETTER_LYRICS_HOSTS:
-        response = http_get(f"{host}/getLyrics?{params}", headers=better_lyrics_headers(host), timeout=6)
-        if not response:
-            continue
-        payload = response_ttml(*response)
-        if payload:
-            return payload
-    return None
+def _better_lyrics(song: Song, path: str):
+    query = urllib.parse.urlencode({"s": song.title, "a": song.artist, "al": song.album, "d": max(1, round(song.duration))})
+    answers = (http_get(f"{host}{path}?{query}", headers=better_lyrics_headers(host), timeout=6) for host in BETTER_LYRICS_HOSTS)
+    return next((answer for answer in answers if answer), None)
 
 
-def fetch_better_lyrics_qq(title: str, artist: str, album: str, duration: float) -> str | None:
-    """Fetch QQ's QRC response, which contains per-word start/duration cues."""
-    params = urllib.parse.urlencode({"s": title, "a": artist, "al": album, "d": str(max(1, int(round(duration))) )})
-    for host in BETTER_LYRICS_HOSTS:
-        response = http_get(f"{host}/qq/getLyrics?{params}", headers=better_lyrics_headers(host), timeout=6)
-        if not response:
-            continue
-        try:
-            data = json.loads(response[0].decode("utf-8-sig", errors="replace"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            continue
-        if isinstance(data, dict):
-            qrc = data.get("lyrics")
-            if isinstance(qrc, str) and "QrcInfos" in qrc:
-                return qrc
-    return None
+def fetch_better_lyrics(song: Song) -> Found | None:
+    """It does not say for which song, nor from where: its form is that of Apple Music."""
+    return _ttml(_better_lyrics(song, "/getLyrics"), "Better Lyrics", "apple")
 
 
-def fetch_lyricsplus(title: str, artist: str, album: str, duration: float, isrc: str) -> str | None:
-    """Query LyricsPlus' synced TTML endpoint and rotate its public mirrors."""
-    query = {
-        "title": title,
-        "artist": artist,
-        "album": album,
-        "duration": f"{duration:.3f}" if duration else "",
-        "source": LYRICSPLUS_SOURCES,
-    }
-    if isrc:
-        query["isrc"] = isrc
-    params = urllib.parse.urlencode({k: v for k, v in query.items() if v})
-    headers = {"X-Client-Package": "tunedex/0.3"}
-    for host in LYRICSPLUS_HOSTS:
-        response = http_get(f"{host}/v1/ttml/get?{params}", headers=headers, timeout=7)
-        if response:
-            payload = response_ttml(*response)
-            if payload:
-                return payload
-    return None
-
-
-def fetch_amll(apple_track_id: str) -> str | None:
-    if not apple_track_id:
+def fetch_better_lyrics_qq(song: Song) -> Found | None:
+    response = _better_lyrics(song, "/qq/getLyrics")
+    try:
+        qrc = json.loads(response[0])["lyrics"] if response else ""
+    except (ValueError, KeyError, TypeError):
         return None
-    url = "https://api.amll.dev/v1/lyrics/get?" + urllib.parse.urlencode({"appleMusicId": apple_track_id})
-    response = http_get(url, timeout=6)
-    return response_ttml(*response) if response else None
+    # QQ names its song on top. The same names do not make it the same recording.
+    names = [match[1] for tag in ("ti", "ar") if (match := re.search(rf"\[{tag}:([^\]]*)\]", qrc or ""))]
+    if len(names) == 2 and not names_song(song, *names):
+        return None
+    lyrics = qrc_to_enhanced_lrc(qrc, song.title, song.artist) if qrc else None
+    return Found("QQ Music", "qq", lyrics) if lyrics else None
 
+
+def fetch_lyricsplus(song: Song) -> Found | None:
+    """Its answer does not say where the lyrics are from: they count as those of Apple Music, its first source."""
+    query = {"title": song.title, "artist": song.artist, "album": song.album, "duration": f"{song.duration:.3f}", "source": LYRICSPLUS_SOURCES}
+    return _ttml(http_get("https://lyricsplus.binimum.org/v1/ttml/get?" + urllib.parse.urlencode(query),
+                          headers={"X-Client-Package": LYRICS_USER_AGENT}), "LyricsPlus", "apple")
+
+
+def fetch_ovh(song: Song) -> Found | None:
+    data = get_json("https://api.lyrics.ovh/v1/" + "/".join(urllib.parse.quote(name, safe="") for name in (song.artist, song.title)))
+    text = str(data.get("lyrics") or "") if isinstance(data, dict) else ""
+    lines = [line.strip() for line in re.sub(r"\AParoles de la chanson .*", "", text).splitlines()]
+    text = re.sub(r"\n{2,}", "\n\n", "\n".join(lines)).strip()
+    return Found("lyrics.ovh", "ovh", text) if text else None
+
+
+# Genius puts "[Testo di "Song"]" (French "[Paroles de "Song"]") above lyrics in other languages.
+TITLE_HEADER = re.compile(r'\A\[[^\]\n]*"[^"\n]*"[^\]\n]*\]\s*')
+ONLY_A_TAG = re.compile(r"\A\[[^\]\n]+\]\Z")  # "[Strumentale]": beets knows only the English word.
+
+
+def clean_genius(text: str) -> str:
+    text = TITLE_HEADER.sub("", text).strip()
+    return INSTRUMENTAL if ONLY_A_TAG.match(text) else text
+
+
+def fetch_genius(song: Song, token: str) -> Found | None:
+    """beets' own reader of Genius, but only for a page with exactly the names of the song."""
+    host = "api.genius.com"
+    if not token or time.monotonic() < _pauses.get(host, 0):
+        return None
+    settings = beets_config["lyrics"]
+    settings["genius_api_key"] = token
+    genius = beets_lyrics.Genius(settings, logging.getLogger("beets.lyrics"))
+    try:
+        for result in genius.search(song.artist, song.title):
+            if names_song(song, result.title, result.artist) and (text := clean_genius(genius.scrape(genius.get_text(result.url)) or "")):
+                return Found("Genius", "genius", text, True)
+    except Exception as exc:  # beets raises many kinds, for a wrong token too. Without the token in the text.
+        _pause(host, PAUSE, f"does not answer as it should ({type(exc).__name__}), is the token right?")
+    return None
+
+
+def sources(song: Song, token: str) -> list[tuple[int, str, object]]:
+    """(best timing that it may have, origin, function) of each source, in the order to ask them: first those that name
+    the song and answer fast. Genius last."""
+    found_id: list[str | None] = []
+
+    def apple(fetch):
+        def ask():
+            if not found_id:
+                found_id.append(lookup_apple_track_id(song))
+            return fetch(found_id[0]) if found_id[0] else None
+        return ask
+    return [
+        (3, "deezer", lambda: fetch_lrcmux(song, "deezer")),
+        (2, "lrclib", lambda: fetch_lrclib(song)),
+        (3, "apple", apple(fetch_zarz)),
+        (3, "apple", apple(fetch_paxsenix)),
+        (3, "apple", lambda: fetch_better_lyrics(song)),
+        (3, "qq", lambda: fetch_better_lyrics_qq(song)),
+        (3, "kugou", lambda: fetch_lrcmux(song, "kugou")),
+        (3, "apple", apple(fetch_amll)),
+        (3, "apple", lambda: fetch_lyricsplus(song)),
+        (1, "ovh", lambda: fetch_ovh(song)),
+        (1, "genius", lambda: fetch_genius(song, token)),
+    ]
+
+
+# The origin of lyrics that tunedex wrote, by their LYRICS_SOURCE tag. The first three are names of older versions.
+ORIGINS = {"Better Lyrics (lrc.red first)": "apple", "Better Lyrics QQ (word-timed)": "qq", "Zarz-LRC": "apple",
+           "Zarz-LRC / Apple Music": "apple", "Paxsenix / Apple Music": "apple", "AMLL": "apple", "Better Lyrics": "apple",
+           "LyricsPlus": "apple", "QQ Music": "qq", "Deezer": "deezer", "KuGou": "kugou", "LRCLIB": "lrclib",
+           "lyrics.ovh": "ovh", "Genius": "genius"}

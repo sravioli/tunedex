@@ -30,7 +30,7 @@ https://genius.com/api-clients and copy its "client access token"):
 genius_token = "..."
 ```
 
-Genius is then the last lyrics source of an import.
+Genius is then the last source that is asked.
 
 To choose what `tunedex dedupe` keeps without typing its flags each time:
 
@@ -39,8 +39,20 @@ keep = "explicit"   # or "clean", "radio": the --keep default
 prefer = "deluxe"   # or "standard": the --prefer default
 ```
 
-The flags still override these settings. beets' shared Genius key is
-rate-limited, so Genius is not used without a token.
+The flags still override these settings.
+
+### Lyrics
+
+tunedex writes only lyrics that are sure to be those of the song: a second, independent source must
+have the same text, and one of them must name that recording (title, artist, version and length). If only one
+source has the song, it must name the recording. Of the sure ones it takes those with the best
+timing: for each word, for each line, or plain text. A better timing that no source confirms
+is dropped, and censored lyrics ("f***") are never written.
+
+The sources are Deezer and KuGou (through lrcmux), LRCLIB, Apple Music (through several servers), QQ Music,
+lyrics.ovh and, last, Genius. Lyrics that are in the file already count as one source. They are replaced by
+another text only if two sources agree that they are wrong. `--force` searches again for songs that have
+lyrics, but never takes less sure ones.
 
 ## Commands
 
@@ -65,7 +77,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex rematch FOLDER [LIBRARY] --release ID` | Tag, name and move the album in FOLDER again, as another MusicBrainz release. |
 | `tunedex replaced [LIBRARY]` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
 | `tunedex backup [LIBRARY]` | Save the database, the import history and your marks in a zip file. `--restore FILE` puts them back. |
-| `tunedex lyrics [LIBRARY]` | Fetch lyrics again for every track (for example, after an interrupted import). |
+| `tunedex lyrics [LIBRARY]` | Look for better lyrics for every track (for example, after an interrupted import). `--force`: also check the tracks that have a time for each word. |
 | `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. |
 | `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
 | `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
@@ -83,7 +95,7 @@ was, so torrents keep seeding.
 | `--auto` | Apply strong matches without prompts and skip uncertain albums (`import` only). |
 | `--dry-run` | Show the matches and output paths. Change nothing. |
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). Slower. |
-| `--force` | Re-import albums already in the library and refetch lyrics, genres and ReplayGain. The old files go to the `.replaced` folder, as with upgrades. |
+| `--force` | Re-import albums already in the library and get lyrics, genres and ReplayGain again. The old files go to the `.replaced` folder, as with upgrades. |
 | `--move` | Move the files instead of copying them. |
 | `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
 | `--only FOLDER` | Import only this album folder of SOURCE (`import` only). Repeat it for more folders. |
@@ -315,7 +327,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/matches.py` | Finds the releases for the match picker of the page. |
 | `src/tunedex/albums.py`, `replaced.py` | The `remove`, `rematch` and `replaced` commands, and the files taken out of a library. |
 | `src/tunedex/backup.py`, `notify.py` | The `backup` command; desktop notifications. |
-| `src/tunedex/lyrics/` | Word-synced lyrics: providers, TTML/QRC to LRC, lyrics tags. |
+| `src/tunedex/lyrics/` | Lyrics: the servers, which results are sure (`proof.py`), TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
 | `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |
 

@@ -53,9 +53,9 @@ def run_beets(command: list[str], **popen_options) -> int:
 
 
 def make_config(
-    destination: Path, library_db: Path, *, preview: bool = False, lyrics: bool = True,
+    destination: Path, library_db: Path, *, preview: bool = False,
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
-    partial: bool = False, incomplete: bool = False, genius_token: str = "",
+    partial: bool = False, incomplete: bool = False,
     chosen: bool = False, as_is: bool = False, target: int = 0,
     rematch: bool = False,
 ) -> str:
@@ -66,8 +66,9 @@ def make_config(
     yaml_force = "yes" if force else "no"
     # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
     # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
+    # no_videos, first: a video named like a song is not imported.
     # title_retry: a very bad match is searched again without "(Remastered 2021)" etc.
-    plugin_names = ["musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
+    plugin_names = ["no_videos", "musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
     # Without --force, a duplicate album replaces only the tracks it has in better
     # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
     # Either way, the replaced files go to replaced_dir, never deleted.
@@ -78,10 +79,11 @@ def make_config(
         plugin_names += [
             # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
             # keeping embedded art, before beets writes its own tags.
-            # clean_stop: replaygain would swallow Ctrl+C. keep_lyrics after lyrics: for songs without a result.
+            # clean_stop: replaygain would swallow Ctrl+C. keep_lyrics: tunedex looks for lyrics after the import
+            # (tunedex/lyrics), as beets' own lyrics plugin takes the first result without a second source.
             # exact_art: no iTunes cover of another album when iTunes lacks this one.
             # deezer_art: a Deezer source, which fetchart only sees if loaded first.
-            "scrub", "replaygain", "clean_stop", *(["genius_clean", "lyrics"] if lyrics else []), "keep_lyrics", "exact_art", "deezer_art", "fetchart", "embedart",
+            "scrub", "replaygain", "clean_stop", "keep_lyrics", "exact_art", "deezer_art", "fetchart", "embedart",
         ]
     if progress.VARIABLE in os.environ:
         plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
@@ -90,18 +92,6 @@ def make_config(
     optional_plugins = ""
     if not preview:
         optional_plugins = '''
-# First pass: LRCLIB plus LRCMUX. LRCMUX currently aggregates Deezer,
-# KuGou and YouTube Music. The post-import pass tries higher-resolution
-# Apple/TTML sources before accepting this line-synced fallback.
-lyrics:
-  auto: yes
-  force: {yaml_force}
-  keep_synced: yes
-  synced: yes
-  sources: [lrclib, lrcmux{genius_source}]
-  lrcmux:
-    sources: [deezer, kugou, ytmusic]
-{genius_key}
 # Fetch full-size artwork (Cover Art Archive/iTunes originals, not thumbnails).
 # minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
 fetchart:
@@ -133,10 +123,6 @@ replaygain:
         yaml_force=yaml_force,
         # A rematch moves the files while the gain is measured in parallel: albums.rematch does it afterwards.
         gain="no" if rematch else "yes",
-        # Genius, last: plain lyrics, often the only ones for small artists. beets' shared
-        # Genius key is rate-limited, so it is used only with the user's own token.
-        genius_source=", genius" if genius_token else "",
-        genius_key=f"  genius_api_key: {json.dumps(genius_token)}\n" if genius_token else "",
     )
 
     destination_yaml = json.dumps(str(destination), ensure_ascii=False)  # YAML has no pairs of \\u for an emoji.
@@ -278,9 +264,6 @@ def write_config(destination: Path, library_db: Path, **options) -> Path:
     later manual `beet import` runs, so main() puts those in a temporary config.
     """
     config_path = library_db.with_suffix(".yaml")
-    options.setdefault("genius_token", user_setting("genius_token"))
-    config_path.touch(mode=0o600)
-    config_path.chmod(0o600)  # It may hold the user's Genius token.
     config_path.write_text(make_config(destination, library_db, **options), encoding="utf-8")
     return config_path
 

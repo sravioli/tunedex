@@ -63,6 +63,29 @@ def read_embedded_lyrics(audio, path: Path) -> str:
     return ""
 
 
+def read_text(audio, path: Path) -> str:
+    """The lyrics themselves. For an MP3, read_embedded_lyrics may give only a mark for how they are timed."""
+    if path.suffix.lower() == ".mp3" and getattr(audio, "tags", None) and hasattr(audio.tags, "getall"):
+        if plain := next((str(frame.text) for frame in audio.tags.getall("USLT") if frame.text), ""):
+            return plain
+        return "\n".join(text for frame in audio.tags.getall("SYLT") for text, _ in frame.text)
+    return read_embedded_lyrics(audio, path)
+
+
+def lyrics_source(audio) -> str:
+    """Where tunedex got the lyrics of a file, or ""."""
+    tags = getattr(audio, "tags", None) or {}
+    for key in ("LYRICS_SOURCE", "TXXX:LYRICS_SOURCE", "----:com.apple.iTunes:LYRICS_SOURCE"):
+        try:
+            value = tags.get(key)
+        except (AttributeError, ValueError):  # A key that this format does not allow.
+            continue
+        if value:
+            first = value.text[0] if hasattr(value, "text") else value[0] if isinstance(value, list) else value
+            return first.decode("utf-8", "replace") if isinstance(first, bytes) else str(first)
+    return ""
+
+
 def write_embedded_lyrics(path: Path, lyrics: str, provider: str) -> bool:
     """Write enhanced LRC into the file's native lyric tag/frame."""
     suffix = path.suffix.lower()
