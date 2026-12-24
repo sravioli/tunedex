@@ -187,7 +187,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         if import_log.exists():
             note_skipped(skipped_albums(import_log.read_text(encoding="utf-8", errors="surrogateescape")))
         if (planned := temp_root / "library.planned.json").exists():  # From beetsplug/album_progress.py.
-            records.data(added=json.loads(planned.read_text()))
+            records.data(added=(found := json.loads(planned.read_text())), album=next(iter(found), None))
         if result:
             print(f"Preview import failed (exit code {result}).", file=sys.stderr)
             records.problem("step failed", None, f"beets could not finish the preview (exit code {result})")

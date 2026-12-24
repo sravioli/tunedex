@@ -13,7 +13,7 @@ from beets.library import Album, Library
 from . import ask, records, replaced
 from .check import run_check
 from .config import BEET, Failed, make_config, run_beets, verdicts_path, write_config
-from .importer import level_albums, lock_library
+from .importer import level_albums, lock_library, preview_albums
 from .lyrics import lyrics_pass
 from .spectrum import Verdicts
 
@@ -43,12 +43,17 @@ def remove_albums(root: Path, library_db: Path, album_ids: list[int]) -> list[in
     return failed
 
 
-def remove(root: Path, library_db: Path, data_dir: Path, folder: Path, yes: bool) -> int:
-    if not yes:
-        ask.need("use --yes")
+def remove(root: Path, library_db: Path, data_dir: Path, folder: Path, yes: bool, dry_run: bool = False) -> int:
+    if not yes and not dry_run:
+        ask.need("use --yes, or --dry-run")
     lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     album = album_in(Library(str(library_db), directory=str(root)), folder)
     name = f"{album.albumartist} - {album.album}"
+    records.data(dry_run=dry_run)
+    if dry_run:
+        records.data(removed=[str(folder)])
+        print(f"Would remove {name} ({len(album.items())} songs). Its files would go to {replaced.replaced_dir(library_db)}")
+        return 0
     if not yes:
         ask.confirm(f"Remove {name}? Its files go to {replaced.replaced_dir(library_db)}", "use --yes", "Nothing removed.")
     if remove_albums(root, library_db, [album.id]):
@@ -59,11 +64,13 @@ def remove(root: Path, library_db: Path, data_dir: Path, folder: Path, yes: bool
     return 0
 
 
-def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release: str, lyrics_jobs: int) -> int:
+def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release: str, lyrics_jobs: int,
+            dry_run: bool = False) -> int:
     """Tag an album of the library again, as another MusicBrainz release."""
     if not (found := RELEASE_ID.search(release.lower())):
         raise ValueError(f"not a MusicBrainz release ID or link: {release}")
     release = found[0]
+    records.data(dry_run=dry_run)
     lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     library = Library(str(library_db), directory=str(root))
     album = album_in(library, folder)
@@ -74,6 +81,12 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
         return 0
     if any(other.mb_albumid == release for other in library.albums()):
         raise ValueError("the library has that release already: remove one of the two albums instead")
+    if dry_run:
+        # The preview gives the album for the result, too.
+        if preview_albums(sorted({item.filepath.parent for item in album.items()}), root, auto=True, release=release):
+            raise Failed(f"{name}: MusicBrainz did not give that release. Try again in a minute.")
+        print(f"{name} would become that release. Nothing was changed.")
+        return 0
     # beets moves the files within the library and gives them new IDs; their inodes stay.
     before = {item.filepath.stat().st_ino: item.filepath for item in album.items() if item.filepath.exists()}
 
@@ -111,7 +124,8 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
     return int(run_check(data_dir, root, paths) != 0 or not worked)
 
 
-def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[Path], delete: list[Path], yes: bool) -> int:
+def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[Path], delete: list[Path], yes: bool,
+                    dry_run: bool = False) -> int:
     """List the replaced files, or restore or delete some: files, or folders with all they hold."""
     folder = replaced.replaced_dir(library_db)
 
@@ -125,8 +139,8 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
             found |= inside
         return sorted(found)
 
-    if delete and not yes:
-        ask.need("use --yes")
+    if delete and not yes and not dry_run:
+        ask.need("use --yes, or --dry-run")
     if not restore and not delete:
         albums: dict[Path, list[str]] = {}
         for path, item in replaced.files(folder).items():
@@ -138,18 +152,25 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         return 0
 
     lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
+    paths = chosen(delete or restore)
+    names = [str(path.relative_to(folder)) for path in paths]
+    records.data(dry_run=dry_run)
+    if dry_run:
+        if restore:
+            replaced.restore(Library(str(library_db), directory=str(root)), root, folder, paths, dry_run=True)
+        records.data(**{"deleted" if delete else "restored": names})
+        print(f"Would {'delete for good' if delete else 'restore'} ({len(paths)}):", *(f"  {name}" for name in names), sep="\n")
+        return 0
     if delete:
-        paths = chosen(delete)
         if not yes:
             ask.confirm(f"Delete {len(paths)} file(s) for good?", "use --yes", "Nothing deleted.")
         replaced.delete(folder, paths)
-        records.data(deleted=[str(path.relative_to(folder)) for path in paths])
+        records.data(deleted=names)
         print(f"Deleted {len(paths)} file(s).")
         return 0
-    paths = chosen(restore)
     library = Library(str(library_db), directory=str(root))
     changed = replaced.restore(library, root, folder, paths)
-    records.data(restored=[str(path.relative_to(folder)) for path in paths])
+    records.data(restored=names)
     worked = level_albums(write_config(root, library_db), library, changed)
     if not worked:
         records.problem("step failed", None, "beets reported an error: the loudness of the albums")

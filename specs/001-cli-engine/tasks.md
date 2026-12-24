@@ -147,7 +147,7 @@ commit, with the tests of T045: all callers change with the names.
 
 ### Implementation for User Story 1
 
-- [ ] T048 [US1] Add `--dry-run` to `remove`, `rematch`, `replaced`, `backup --restore`, `lyrics` and `playlist` in `src/tunedex/albums.py`, `src/tunedex/backup.py`, `src/tunedex/lyrics/__init__.py` and `src/tunedex/playlist.py`. Test in `tests/test_safety.py` that files, database and records stay the same, and in `tests/test_records.py` that the result has `dry_run` true
+- [X] T048 [US1] Add `--dry-run` to `remove`, `rematch`, `replaced`, `backup --restore`, `lyrics` and `playlist` in `src/tunedex/albums.py`, `src/tunedex/backup.py`, `src/tunedex/lyrics/__init__.py` and `src/tunedex/playlist.py`. Test in `tests/test_safety.py` that files, database and records stay the same, and in `tests/test_records.py` that the result has `dry_run` true
 - [ ] T049 [US1] Create `src/tunedex/status.py` from the saved records alone, with failed downloads as FR-005 defines them and `missing` as null without a list. Connect it in `src/tunedex/cli.py`, name the final commands, and add its `data` to `tests/test_records.py`
 - [ ] T050 [US1] Open the page with plain `tunedex`, or the one that runs, in `src/tunedex/cli.py` and `src/tunedex/ui.py`
 - [ ] T051 [US1] Give the commands their final names, groups, `--library` and short flags in `src/tunedex/cli.py`, with `-V` and the exit codes explained in the help

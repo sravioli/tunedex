@@ -276,7 +276,7 @@ def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool)
             print(f"  {sign} {entry}")
     sys.stdout.flush()
     if not assume_yes:
-        ask.confirm("Update the playlist?", f"use --yes to update {output}", "The playlist is unchanged.", default=True)
+        ask.confirm("Update the playlist?", f"use --yes to update {output}, or --dry-run", "The playlist is unchanged.", default=True)
 
 
 EXPORTIFY_URL = "https://exportify.net"
@@ -318,7 +318,7 @@ def wait_for_export(folder: Path) -> Path:
 
 
 def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | None, name: str | None,
-        assume_yes: bool = False) -> int:
+        assume_yes: bool = False, dry_run: bool = False) -> int:
     csv_path = csv_path or wait_for_export(platformdirs.user_downloads_path())
     try:
         wanted = read_exportify(csv_path)
@@ -336,17 +336,19 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
             print(f"  {song}\n    -> {os.path.relpath(track.path, library)}")
 
     text = m3u8_text(output, name, matched)
+    records.data(dry_run=dry_run)
     old_text = output.read_text(encoding="utf-8", errors="replace") if output.exists() else None
     if old_text == text:
         status = "already up to date"
     else:
         if old_text is not None:
-            confirm_update(output, old_text, text, assume_yes)
+            confirm_update(output, old_text, text, assume_yes or dry_run)
         try:
-            write_whole(output, text)
+            if not dry_run:
+                write_whole(output, text)
         except OSError as exc:
             raise Failed(f"cannot write {output}: {exc}") from exc
-        status = "updated" if old_text is not None else "created"
+        status = f"{'would be ' if dry_run else ''}{'updated' if old_text is not None else 'created'}"
 
     missing = [song for song, track, _ in results if not track]
     records.data(file=str(output), missing=list(map(song_data, missing)))
@@ -356,6 +358,8 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         print(f"\nWARNING: {len(missing)} track(s) are not in the library:", file=sys.stderr)
         for song in missing:
             print(f"  {song}", file=sys.stderr)
+    if dry_run:
+        return 0
     # Next to the CSV, not in the library: it must not be copied to the phone with the music.
     links_path = csv_path.with_name(f"{name} - missing.txt")
     try:

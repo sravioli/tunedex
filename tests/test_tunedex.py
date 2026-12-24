@@ -2200,7 +2200,7 @@ def test_lyrics_pass_keeps_the_entries_of_missing_files(tmp_path, monkeypatch):
     shutil.copy(tmp_path / "b.db", db)
     songs = sorted(library.rglob("*.flac"))
 
-    def worker(paths, jobs, force, upgraded):
+    def worker(paths, jobs, force, upgraded, dry_run):
         tags.write_embedded_lyrics(songs[0], "[00:01.00]New", "Test")
         os.utime(songs[0], (time.time() + 5,) * 2)  # beets compares whole seconds.
         songs[1].unlink()

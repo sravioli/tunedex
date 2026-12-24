@@ -161,6 +161,12 @@ FORMS = [
     ("backup {lib} -o {tmp}/b.zip", "backup", {"output": "{tmp}/b.zip"}),
     ("backup --output {tmp}/b.zip", "backup", {"output": "{tmp}/b.zip"}),
     ("backup --restore {tmp}/b.zip", "backup", {"restored": "{tmp}/b.zip"}),
+    ("remove {album} --dry-run", "remove", {"yes": False, "dry_run": True}),
+    ("rematch {album} --release {ID} --dry-run", "rematch", {"dry_run": True}),
+    ("replaced --restore a --dry-run", "replaced", {"restore": ["a"], "dry_run": True}),
+    ("backup --restore {tmp}/b.zip --dry-run", "backup", {"dry_run": True}),
+    ("lyrics --dry-run", "lyrics", {"dry_run": True}),
+    ("playlist {csv} --dry-run", "playlist", {"dry_run": True}),
     ("lyrics", "lyrics", {"jobs": 4, "force": False}),
     ("lyrics {lib} --force --lyrics-jobs 3", "lyrics", {"jobs": 3, "force": True}),
     ("hi-res", "hi-res", {"library": "{lib}", "open_links": False, "include_recorded": False}),
@@ -238,7 +244,7 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
     "backup --output a --restore b", "auto --on --off", "download {tmp}/gone.csv", "rematch {album}", "check a b", "lyrics --lyrics-jobs no",
     "check --fast --new-audio", "check --fine a --not-fine b", "download --hide a --show b", "download",
     "hi-res --hide a --open", "album", "album matches", "album matches {tmp}/gone", "inbox --hide a --trash b",
-    "inbox --yes"])
+    "inbox --yes", "replaced --dry-run", "backup --dry-run"])
 def test_wrong_use(places, ran, monkeypatch, capsys, form):
     assert run(monkeypatch, *words(form, places)) == 2
     assert not ran and capsys.readouterr().err
