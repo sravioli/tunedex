@@ -94,7 +94,7 @@ tests/
 ├── test_records.py      # New: the contract of --json
 ├── test_page.py         # New: the page and the terminal give the same
 ├── test_hook.py         # New: the hook and the timer
-└── test_config.py, test_matches.py, test_inbox.py, test_check.py, test_status.py, test_setup.py, test_accessibility.py   # New
+└── test_install.py, test_config.py, test_matches.py, test_inbox.py, test_check.py, test_status.py, test_setup.py, test_accessibility.py   # New
 ```
 
 **Structure Decision**: the present flat package stays. A new module exists only where an action moves out of

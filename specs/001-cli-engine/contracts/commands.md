@@ -25,7 +25,7 @@ An old form in the first column that differs from the second one prints the new 
 | `rematch FOLDER [LIBRARY]` | `album rematch FOLDER` | |
 | `remove FOLDER [LIBRARY]` | `album remove FOLDER` | |
 | `repair [LIBRARY]` | `download --repair` | Silent if there is nothing to do |
-| `repair --album ID` | `download --repair --album ID` | |
+| `repair --album ID` | `download --repair --only ID` | |
 | `dedupe`, `replaced`, `backup`, `lyrics`, `hi-res` `[LIBRARY]` | The same without LIBRARY | |
 | `playlist [CSV] [LIBRARY]` | `playlist [CSV]` | Without CSV it needs a terminal |
 | `playlist -n NAME` | `playlist --name NAME` | |
@@ -42,7 +42,7 @@ An old form in the first column that differs from the second one prints the new 
 |---|---|
 | `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
 | `check` | `--fast` |
-| `download` | `--only SONG`, `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
+| `download` | `--only SONG` (with `--repair`: the ID of an album), `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
 | `discography` | `--download ID` or `albums` |
 | `album rematch` | `--release ID`, `--jobs` |
 | `album remove` | `--yes` |
@@ -77,6 +77,7 @@ Rules between options stay, for example: `--release` not with `--dry-run`, and o
 | `album remove`, `dedupe`, `replaced --delete`, `inbox --trash` | Before it removes | `--yes`, or `--dry-run` |
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
 | `playlist` without CSV | For the export | A CSV |
+| `setup` | For every setting | None: use `config` |
 
 Without a terminal or with `--json` these end with code 2 before the work starts. `hi-res` then only lists.
 
