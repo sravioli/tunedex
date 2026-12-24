@@ -10,13 +10,21 @@ if ! command -v uv >/dev/null 2>&1; then
     echo "uv is required: https://docs.astral.sh/uv/getting-started/installation/" >&2
     exit 1
 fi
-# Earlier installs: a separate beets tool (it would own `beet`) and symlinks to the script.
-uv tool list 2>/dev/null | grep -q '^beets ' && uv tool uninstall beets
-for old in tunedex organize-music; do
-    [ -L "$bin_dir/$old" ] && rm "$bin_dir/$old"
-done
-# `beet` comes from the same environment, so it can load tunedex's beets plugins.
-uv tool install --force --editable "$repo" --with-executables-from beets
+# The tested versions: `uv tool install` does not read uv.lock.
+versions=$(mktemp)
+trap 'rm -f "$versions"' EXIT
+uv export --quiet --frozen --project "$repo" --no-dev --no-emit-project --no-hashes --output-file "$versions" >/dev/null
+install() {
+    # `beet` comes from the same environment, so it can load tunedex's beets plugins.
+    uv tool install --force --editable "$repo" --with-executables-from beets --constraints "$versions"
+}
+install
+# Earlier installs, only now that the new one works: a separate beets tool, which takes `beet` with it, and a script.
+if uv tool list 2>/dev/null | grep -q '^beets '; then
+    uv tool uninstall beets
+    install
+fi
+[ ! -L "$bin_dir/organize-music" ] || rm "$bin_dir/organize-music"
 echo "Installed: tunedex and beet in $bin_dir"
 
 for tool in ffmpeg flac; do
