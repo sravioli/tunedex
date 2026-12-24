@@ -79,7 +79,7 @@ before the code is written. A task that names a test and code in one line also s
 - [X] T020 [P] Write progress, problems (`not removed`, and `step failed` for `rematch` and `replaced --restore`) and `data` of `dedupe`, `remove`, `rematch` and `replaced` in `src/tunedex/dedupe.py` and `src/tunedex/albums.py`
 - [X] T021 [P] Write `data` of `backup`, `playlist`, `diff` and `hi-res` in `src/tunedex/backup.py`, `src/tunedex/playlist.py`, `src/tunedex/diff.py` and `src/tunedex/hires.py`. A playlist that cannot be written is a failure with code 1, not 2
 - [X] T022 Test in `tests/test_records.py` that each command that exists by now gives every `data` key, step and problem name that `contracts/records.md` lists for it, and no other, also when there is nothing to report, and that `dry_run` is true for a preview that changed nothing. An old command uses the name and the `data` of its new form
-- [ ] T023 Test Ctrl+C, SIGTERM and SIGHUP for each long command in `tests/test_safety.py`: code 130, outcome `stopped`, a library that stays usable, and a second run that finishes. Correct `src/tunedex/cli.py` where one fails
+- [X] T023 Test Ctrl+C, SIGTERM and SIGHUP for each long command in `tests/test_stop.py`: code 130, outcome `stopped`, a library that stays usable, and a second run that finishes. Correct `src/tunedex/cli.py` where one fails
 
 ### The page reads the records
 

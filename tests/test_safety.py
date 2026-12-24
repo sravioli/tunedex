@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from beets.library import Library
+from beets.library import Item, Library
 from test_tunedex import flac, noise, real_import
 
 from tunedex import albums, auto, backup, config, dedupe, importer, notify, replaced
@@ -32,7 +32,6 @@ def shelf(tmp_path):
     db = config.organizer_library_db(root)
     folder = root / "Muse/2015 - Drones"
     library = Library(str(db), directory=str(root))
-    from beets.library import Item
     library.add_album([Item.from_path(os.fsencode(flac(folder / f"01-0{n} - {title}.flac", 44100, title=title, track=n,
                                                        album="Drones", albumartist="Muse")))
                        for n, title in enumerate(("Psycho", "Mercy"), 1)])
@@ -286,3 +285,33 @@ def test_an_mp3_named_flac_never_gets_in(tmp_path):
     (tmp_path / "A/2.mp3").rename(tmp_path / "A/2.flac")
     assert real_import(tmp_path, tmp_path / "A").wait(60) == 0
     assert [item.title for item in Library(str(tmp_path / "b.db"), directory=str(tmp_path / "lib")).items()] == ["One"]
+
+
+def test_songs_that_were_not_copied_are_not_touched(tmp_path, monkeypatch):
+    """beets failed in the middle, for example on a full disk: its database already has the songs that it did not copy,
+    with their path in the source. The steps after the import must leave those files alone."""
+    root, source = tmp_path / "lib", tmp_path / "in"
+    library = Library(str(config.organizer_library_db(root)), directory=str(root))
+    for album, folders in (("Half", (root, source)), ("None", (source, source / "CD2"))):
+        items = []
+        for number, folder in enumerate(folders, 1):
+            path = folder / album / f"{number}.mp3"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"")
+            items.append(Item(path=str(path).encode(), title=str(number), album=album, albumartist="A", rg_track_gain=-5.0))
+        library.add_album(items)
+    ran = []
+    monkeypatch.setattr(importer, "run_beets", lambda command, **_: ran.append(command) or 0)
+    monkeypatch.setattr(importer, "lyrics_pass", lambda config_path, paths, *_: ran.append(paths) or True)
+    monkeypatch.setattr(importer, "run_check", lambda data_dir, destination, paths: ran.append(paths) or 0)
+    monkeypatch.setattr(importer, "print_missing_tracks", lambda *_, **__: 0)
+    monkeypatch.setattr(Item, "from_path", lambda path: Item(path=path))
+    db, new = config.organizer_library_db(root), root / "Half/1.mp3"
+    assert importer.gather_albums(tmp_path / "c", db, root, 0) and importer.level_album_gain(tmp_path / "c", db, root, 0)
+    assert ran == []
+    assert importer.write_late_gain(tmp_path / "c", library, 0)
+    assert [command[-1] for command in ran] == ["id:1"]
+    ran.clear()
+    importer.finish_new_tracks(importer.Options(), root, db, tmp_path / "c", tmp_path, 0, interrupted=False, failed=True)
+    assert ran == [[new], [new]]
+    assert [album["album"] for album in importer.albums_added(db, root, 0)] == ["Half"]

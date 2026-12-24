@@ -81,11 +81,28 @@ def not_imported(albums: list[Path], statefile: Path) -> list[Path]:
     return [album for album in albums if not done(album)]
 
 
+def copied(library: Library, item: Item) -> bool:
+    """beets has a song in its database before it copies the file. If it is cut off there, the path is still that of the source:
+    a file that is not ours to change."""
+    return item.filepath.is_relative_to(os.fsdecode(library.directory))
+
+
+def new_songs(library: Library, since: float) -> list[Item]:
+    """The songs that came into the library folder since `since`."""
+    return [item for item in library.items(added_since(since)) if copied(library, item)]
+
+
+def whole_albums(library: Library, album_ids: set[int]) -> dict[int, list[Item]]:
+    """The songs of these albums, without the albums of which a song was not copied: beets works on all songs of an album."""
+    songs = {album_id: list(library.get_album(album_id).items()) for album_id in sorted(album_ids)}
+    return {album_id: items for album_id, items in songs.items() if all(copied(library, item) for item in items)}
+
+
 def albums_added(library_db: Path, destination: Path, since: float) -> list[dict]:
     """The albums that got songs since `since`, by artist. A song without an album has "" for it."""
     if not library_db.exists():
         return []
-    first = {item.album_id: item for item in Library(str(library_db), directory=str(destination)).items(added_since(since))
+    first = {item.album_id: item for item in new_songs(Library(str(library_db), directory=str(destination)), since)
              if item.added >= since}
     return sorted(({"artist": item.albumartist or item.artist, "album": item.album if key else "", "folder": str(item.filepath.parent)}
                    for key, item in first.items()), key=lambda album: (album["artist"], album["album"], album["folder"]))
@@ -243,8 +260,8 @@ def gather_albums(config_path: Path, library_db: Path, destination: Path, since:
     time, start as two albums, and beets then gives the second one a folder "Album [1]". False if beets failed."""
     worked = True
     library = Library(str(library_db), directory=str(destination))
-    for album_id in sorted({item.album_id for item in library.items(added_since(since)) if item.album_id}):
-        if len({item.filepath.parent for item in library.get_album(album_id).items()}) > 1:
+    for album_id, items in whole_albums(library, {item.album_id for item in new_songs(library, since) if item.album_id}).items():
+        if len({item.filepath.parent for item in items}) > 1:
             worked &= run_beets([*BEET, "-c", str(config_path), "move", f"album_id:{album_id}"]) == 0
     return worked
 
@@ -253,7 +270,7 @@ def level_album_gain(config_path: Path, library_db: Path, destination: Path, sin
     """Compute the album gain again where tracks added since `since` joined older ones:
     it was measured on the new tracks alone."""
     library = Library(str(library_db), directory=str(destination))
-    album_ids = {item.album_id for item in library.items(added_since(since)) if item.album_id}
+    album_ids = {item.album_id for item in new_songs(library, since) if item.album_id}
     return level_albums(config_path, library, album_ids)
 
 
@@ -261,8 +278,8 @@ def level_albums(config_path: Path, library: Library, album_ids: set[int]) -> bo
     """Compute the album gain again for those of the albums whose tracks do not agree on it or lack it.
     False if beets failed."""
     worked = True
-    uneven = [album_id for album_id in sorted(album_ids)
-              if len(gains := {item.rg_album_gain for item in library.get_album(album_id).items()}) > 1 or None in gains]
+    uneven = [album_id for album_id, items in whole_albums(library, album_ids).items()
+              if len(gains := {item.rg_album_gain for item in items}) > 1 or None in gains]
     for album_id in uneven:
         worked &= run_beets([*BEET, "-c", str(config_path), "replaygain", "-a", "-f", "-w", f"id:{album_id}"]) == 0
     return worked
@@ -276,7 +293,7 @@ def write_late_gain(config_path: Path, library: Library, since: float) -> bool:
             return Item.from_path(item.path).rg_track_gain is None
         except ReadError:  # The check reports it.
             return False
-    late = [f"id:{item.id}" for item in library.items(added_since(since))
+    late = [f"id:{item.id}" for item in new_songs(library, since)
             if item.rg_track_gain is not None and item.filepath.is_file() and lacks_gain(item)]
     return not late or run_beets([*BEET, "-c", str(config_path), "write", *" , ".join(late).split()]) == 0
 
@@ -306,8 +323,8 @@ def finish_new_tracks(options: Options, destination: Path, library_db: Path, con
     # From the database, not by walking the library: beets records when it added each track
     # (--force re-imports files at the same paths, so a before/after diff would miss them).
     newly_imported = sorted(
-        path for item in Library(str(library_db), directory=str(destination)).items(added_since(import_started))
-        if (path := Path(os.fsdecode(item.path))).is_file()
+        item.filepath for item in new_songs(Library(str(library_db), directory=str(destination)), import_started)
+        if item.filepath.is_file()
     )
     if not newly_imported:
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")

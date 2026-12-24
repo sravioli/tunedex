@@ -96,6 +96,9 @@ def command(name: str, summary: str, form=None):
     def register(function):
         @functools.wraps(function)
         def run(json: bool = False, **options) -> int:
+            if json and signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+                # A shell that starts the page in the background turns Ctrl+C off for all that comes after: Stop would do nothing.
+                signal.signal(signal.SIGINT, signal.default_int_handler)
             with records.recording(form(options) if callable(form) else form or name, json):
                 try:
                     prepare()
