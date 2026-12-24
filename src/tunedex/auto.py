@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import shutil
@@ -14,7 +13,7 @@ from pathlib import Path
 
 from . import discography, strays
 from .config import Failed, organizer_library_db, user_setting
-from .importer import pending_albums
+from .importer import Options, pending_albums
 from .notify import import_and_notify
 from .scan import albums_of, audio_files, still_downloading
 
@@ -102,8 +101,8 @@ def log(run_id: str) -> str:
     return result.stdout
 
 
-def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_dir: Path) -> int:
-    """Import what is due, with the options of `tunedex import` in `args`."""
+def run(sources: list[Path], destination: Path, options: Options, data_dir: Path) -> int:
+    """Import what is due, with the options of `tunedex import` in `options`."""
     library_db = organizer_library_db(destination)
     hidden = discography.read_hidden(library_db)  # The person took these off the list on the page.
     pending = [folder for folder in pending_albums(albums_of(sources), library_db)[1] if str(folder) not in hidden]
@@ -122,7 +121,7 @@ def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_d
     known = frozenset(folder for folder in folders if not set(strays.folder_files(folder)) - set(tried.get(str(folder), ())))
     code = 1
     try:
-        code = import_and_notify(sources, destination, folders, args, data_dir, known,
+        code = import_and_notify(sources, destination, folders, options, data_dir, known,
                                  lambda *result: record_run(library_db, *result))
         return code
     except (KeyboardInterrupt, Failed):  # Failed: the drive is not there.

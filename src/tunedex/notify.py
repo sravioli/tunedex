@@ -8,7 +8,7 @@ from pathlib import Path
 from beets.library import Library
 
 from .config import added_since, organizer_library_db
-from .importer import not_imported
+from .importer import Options, not_imported
 from .importer import run as run_import
 from .scan import still_downloading
 
@@ -34,20 +34,20 @@ def send(text: str) -> None:
             pass  # No desktop: the log still has it all.
 
 
-def import_and_notify(sources: list[Path], destination: Path, folders: list[Path], args, data_dir: Path,
+def import_and_notify(sources: list[Path], destination: Path, folders: list[Path], options: Options, data_dir: Path,
                       known: frozenset[Path] = frozenset(), report=None) -> int:
     """importer.run, then a notification. `known`: folders whose missing match was reported before.
     `report` gets the names of the albums, the folders without a match, and whether there were problems."""
     library_db = organizer_library_db(destination)
     code = 1
     try:
-        code = run_import(sources, destination, folders, args, data_dir)
+        code = run_import(sources, destination, folders, options, data_dir)
     except KeyboardInterrupt:
         code = 130
         raise
     finally:  # Also when it crashed.
         library = Library(str(library_db), directory=str(destination)) if library_db.exists() else None
-        started = getattr(args, "started", None)  # Unset if it ended before it imported anything.
+        started = options.started  # Unset if it ended before it imported anything.
         ids = {item.album_id for item in library.items(added_since(started)) if item.added >= started} if library and started else set()
         imported = sorted(f"{album.album} by {album.albumartist}" if (album := id and library.get_album(id)) else "A song" for id in ids)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))

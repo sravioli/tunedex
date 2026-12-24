@@ -37,9 +37,9 @@ before the code is written. A task that names a test and code in one line also s
 
 **Purpose**: the new packages, and an installation with the tested versions
 
-- [ ] T001 Add Typer (below its next minor version), tomlkit, Send2Trash and platformdirs with `uv add` to `pyproject.toml` and `uv.lock`, with the reason for each in the commit message
-- [ ] T002 [P] Give the versions of `uv.lock` to `uv tool install` as constraints in `install.sh` (`uv export`), and do not remove the working command before the new one is installed. Test in `tests/test_install.py`, with a made-up `uv` and a home folder of its own, that the constraints are passed on and that a failed installation leaves the working command. Try the whole way once with the real `uv`
-- [ ] T003 [P] Create `tests/test_cli.py` with a helper that runs a command as a real process without a terminal and returns exit code, standard output and error output. In `tests/conftest.py`, keep every test, also those with real processes, away from the person's own computer: a made-up `systemctl`, `notify-send` and browser, a trash inside the test's folders, and never port 8765
+- [X] T001 Add Typer (below its next minor version), tomlkit, Send2Trash and platformdirs with `uv add` to `pyproject.toml` and `uv.lock`, with the reason for each in the commit message
+- [X] T002 [P] Give the versions of `uv.lock` to `uv tool install` as constraints in `install.sh` (`uv export`), and do not remove the working command before the new one is installed. Test in `tests/test_install.py`, with a made-up `uv` and a home folder of its own, that the constraints are passed on and that a failed installation leaves the working command. Try the whole way once with the real `uv`
+- [X] T003 [P] Create `tests/test_cli.py` with a helper that runs a command as a real process without a terminal and returns exit code, standard output and error output. In `tests/conftest.py`, keep every test, also those with real processes, away from the person's own computer: a made-up `systemctl`, `notify-send` and browser, a trash inside the test's folders, and never port 8765
 
 ---
 
@@ -51,13 +51,13 @@ before the code is written. A task that names a test and code in one line also s
 
 ### Pin the present behavior
 
-- [ ] T004 Write a table of all 19 commands of 0.4.0 with every option and the place of the library in `tests/test_cli.py`, and test that each form is accepted. It must pass before T007 starts
-- [ ] T005 [P] Test `import SOURCE --auto --notify` as `qbittorrent-hook.sh` calls it, and `auto` as the timer calls it, in `tests/test_hook.py`: the repair first, quiet folders only, a folder without a match again after a day, hidden folders passed over
-- [ ] T006 [P] Test the paths of settings, data and systemd unit folders with and without `XDG_CONFIG_HOME` and `XDG_DATA_HOME` in `tests/test_config.py`, as they are today
+- [X] T004 Write a table of all 19 commands of 0.4.0 with every option and the place of the library in `tests/test_cli.py`, and test that each form is accepted. It must pass before T007 starts
+- [X] T005 [P] Test `import SOURCE --auto --notify` as `qbittorrent-hook.sh` calls it, and `auto` as the timer calls it, in `tests/test_hook.py`: the repair first, quiet folders only, a folder without a match again after a day, hidden folders passed over
+- [X] T006 [P] Test the paths of settings, data and systemd unit folders with and without `XDG_CONFIG_HOME` and `XDG_DATA_HOME` in `tests/test_config.py`, as they are today
 
 ### Packages
 
-- [ ] T007 Move the commands from argparse to Typer in `src/tunedex/cli.py` with their present names, options and rules between options: `-h`, no completion options, no decorated traces, no cut-off option names, names of music only as `rich.text.Text`. Replace the parsed `import` arguments that `auto` gets with plain values in `src/tunedex/auto.py` and `src/tunedex/importer.py`
+- [X] T007 Move the commands from argparse to Typer in `src/tunedex/cli.py` with their present names, options and rules between options: `-h`, no completion options, no decorated traces, no cut-off option names, names of music only as `rich.text.Text`. Replace the parsed `import` arguments that `auto` gets with plain values in `src/tunedex/auto.py` and `src/tunedex/importer.py`
 - [ ] T008 Save settings with tomlkit in `src/tunedex/config.py`, and drop `value_end`. Test in `tests/test_config.py` that comments at the end of a line and inside lists stay, that the file keeps mode 0600 and that a link is followed
 - [ ] T009 Take the settings, data and downloads folders from platformdirs in `src/tunedex/config.py`, `src/tunedex/auto.py` and `src/tunedex/playlist.py`. T006 still passes
 - [ ] T010 Add one shared function for safe writing to `src/tunedex/config.py` and use it instead of the copies in `src/tunedex/strays.py`, `src/tunedex/spectrum.py`, `src/tunedex/discography.py`, `src/tunedex/auto.py`, `src/tunedex/playlist.py` and `src/tunedex/ui.py`
