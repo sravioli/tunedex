@@ -153,11 +153,11 @@ def test_the_look(library, musicbrainz):
         group(9, "Old", [(MUSE, "Muse")], ago(91)), group(10, "Old month", [(MUSE, "Muse")], old_month), group(11, "No date", [(MUSE, "Muse")], "")]
     assert discover.look(library.root, library.db, []) == ([], [])
     found = discover.read(library.db)["releases"]
-    assert {one["title"] for one in found.values()} == {"New", "Both", "Coming", "Month"}
+    assert {one["title"] for one in found.values()} == {"New", "Both", "Coming", "Month", "Single"}
     assert found[mbid(1002)] == {"title": "Both", "kind": "EPs", "date": ago(90), "artist": "Guest & Tool & Muse", "artist_ids": [TOOL, MUSE], "told": True}
     assert not found[mbid(1003)]["told"]
     query, = musicbrainz.asked
-    assert MUSE in query and TOOL in query and "primarytype:(album OR ep)" in query and f"[{ago(90)} TO *]" in query
+    assert MUSE in query and TOOL in query and "primarytype:(album OR ep OR single)" in query and f"[{ago(90)} TO *]" in query
 
 
 def test_a_look_at_many_artists(library, musicbrainz):
@@ -167,7 +167,7 @@ def test_a_look_at_many_artists(library, musicbrainz):
     musicbrainz.groups = [group(number, f"New {number}", [(mbid(100 + number), "x")], ago(3)) for number in range(5)]
     assert discover.look(library.root, library.db, []) == ([], [])
     assert len(discover.read(library.db)["releases"]) == 5
-    assert [query.count(" OR ") - 1 for query in musicbrainz.asked] == [24, 24, 24, 0]  # Three pages for the first 25 artists.
+    assert [query.count(" OR ") - 2 for query in musicbrainz.asked] == [24, 24, 24, 0]  # Three pages for the first 25 artists.
 
 
 def test_a_look_that_fails(library, musicbrainz):
@@ -271,6 +271,27 @@ def test_the_list(library, musicbrainz, monkeypatch):
         ("Lacks", "", False), ("Part", "incomplete", False), ("Soon", "", True), ("Later", "", True)]
     assert found[0] == {"id": mbid(1006), "title": "Lacks", "kind": "Albums", "date": ago(2), "artist": "Tool", "artist_id": TOOL, "announced": False, "mark": ""}
     assert read == [1]
+
+
+def test_singles(library, musicbrainz):
+    library.add("Muse", "Drones", MUSE, tracks=(1, 2))  # Its songs are "Drones 1" and "Drones 2".
+    library.add("Tool", "Lateralus", TOOL)
+    muse, both = [(MUSE, "Muse")], [(MUSE, "Muse"), (mbid(77), "Guest")]
+    musicbrainz.groups = [group(number, title, artists, ago(number), "Single") for number, (title, artists) in enumerate((
+        ("Drones 1", muse), ("Drones 2 (feat. Guest)", both), ("Drones 1 / Drones 2", muse), ("Drones 1 / Other", muse), ("Drones 1 (Live)", muse), ("Lateralus 1", muse), ("Will", muse)), 1)]
+    musicbrainz.groups.append(group(9, "Will", muse, ago(9)))
+    discover.look(library.root, library.db, [])
+    found = [(one["title"], one["kind"]) for one in discover.releases(library.root, library.db, [])]
+    # Not those whose songs are in the library already. The song of another artist is another song.
+    assert found == [("Drones 1 / Other", "Singles"), ("Drones 1 (Live)", "Singles"), ("Lateralus 1", "Singles"), ("Will", "Singles"), ("Will", "Albums")]
+
+
+def test_a_folder_is_the_album_and_not_its_single(library, musicbrainz, monkeypatch):
+    library.add("Muse", "Drones", MUSE)
+    musicbrainz.groups = [group(1, "Will", [(MUSE, "Muse")], ago(1), "Single"), group(2, "Will", [(MUSE, "Muse")], ago(2))]
+    discover.look(library.root, library.db, [])
+    monkeypatch.setattr(discography, "owned", lambda *a, real=discography.owned: real(*a)._replace(folders=[strays.Album("Muse", "Will", [])]))
+    assert [one["kind"] for one in discover.releases(library.root, library.db, [])] == ["Singles"]
 
 
 def test_each_release_is_told_once(library, musicbrainz):

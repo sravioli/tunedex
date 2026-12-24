@@ -57,6 +57,9 @@ ACTIONS = {
     "run replaced, restore": ({"action": "restore", "paths": ["Art/Old/1.flac"]}, ["replaced", "--restore", "Art/Old/1.flac", "--yes"]),
     "run replaced, delete": ({"action": "delete", "paths": ["Art/Old/1.flac"]}, ["replaced", "--delete", "Art/Old/1.flac", "--yes"]),
     "run backup": ({}, ["backup"]),
+    "run smart": ({}, ["playlist", "--smart"]),
+    "run phone": ({}, ["phone"]),
+    "run phone, dry-run": ({"dry-run": True}, ["phone", "--dry-run"]),
     "run backup, restore": ({"restore": "tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
     "run download": ({"songs": ["Art / Alb / Lost"]}, ["download", "--only", "Art / Alb / Lost"]),
     "run download, all": ({"songs": []}, ["download", "--from", "{files}/missing.csv"]),
@@ -104,7 +107,13 @@ def world(tmp_path, monkeypatch):
     more.mkdir()
     noise(db.with_suffix(".replaced") / "Art/Old/1.flac", title="Old", track=1, album="Old")
     (db.with_suffix(".replaced") / "record.json").write_text("{}")
-    config.save_user_settings({"library": str(root), "source": str(source), "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
+    (place / "phone").mkdir()
+    # Never a real phone that is connected to this computer.
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/adb").write_text("#!/bin/sh\necho 'List of devices attached'\n")
+    (tmp_path / "bin/adb").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    config.save_user_settings({"library": str(root), "source": str(source), "phone": str(place / "phone"), "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
     hires.record_no_hires(["Art - Old"], set())
     discography.set_hidden(db, {str(source / "Hidden")}, True)
     with discover.changing(db) as known:

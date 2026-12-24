@@ -107,12 +107,13 @@ one. The commands work on the `library` of the settings; `--library DIR` names a
 | `tunedex replaced` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
 | `tunedex lyrics` | Look for better lyrics for every track (for example, after an interrupted import). `--force`: also check the tracks that have a time for each word. |
 | `tunedex diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. Changes nothing. |
-| `tunedex playlist [CSV]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
+| `tunedex playlist [CSV]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. `--smart`: playlists that keep themselves up to date (see "Smart playlists"). |
+| `tunedex phone` | Keep a smaller copy of the library in a folder, and with `--push` on the phone (see "The copy for the phone"). |
 | `tunedex backup` | Save the database, the import history and your marks in a zip file. `--restore FILE` puts them back. |
 | `tunedex config [NAME[=VALUE]...]` | Show or change the settings (see above). |
 
 `--dry-run` shows what `import`, `dedupe`, `album remove`, `album rematch`, `replaced --restore` and `--delete`, `backup --restore`,
-`lyrics`, `playlist` and `inbox --trash` would do, and changes nothing.
+`lyrics`, `playlist`, `phone` and `inbox --trash` would do, and changes nothing.
 
 The short options mean the same everywhere: `-n` `--dry-run`, `-y` `--yes`, `-f` `--force`, `-o` `--output`, `-l` `--list`, `-a` `--all`,
 `-j` `--jobs`, `-p` `--port`.
@@ -250,8 +251,8 @@ slskd_url = "http://127.0.0.1:5030"   # the default
 
 ### New releases and new artists
 
-`tunedex new`, or Discover on the page before a search, lists the albums and EPs that the artists of your library brought out in the
-last 90 days, and announced ones, if you lack them. Singles, live albums and compilations are not in it. `tunedex auto` and the open
+`tunedex new`, or Discover on the page before a search, lists the albums, EPs and singles that the artists of your library brought out in the
+last 90 days, and announced ones, if you lack them. Live albums and compilations are not in it, nor singles whose songs you have already. `tunedex auto` and the open
 page look once a day, and a desktop notification tells what is new. Nothing is downloaded by itself.
 
 `tunedex discover`, or "Find artists" on the page, asks ListenBrainz which artists people hear together with yours. Your artists take
@@ -263,6 +264,33 @@ turns, those with the most albums first, so that each side of your taste gets it
 | MusicBrainz | The IDs of your artists | Once a day, and with "Look now" |
 | ListenBrainz | The IDs of up to 50 of your artists, and of those that people hear with them | Only with `tunedex discover` or the button |
 | Deezer | The ID of one artist; your browser gets the preview from there | Only with "Listen" |
+
+### The copy for the phone
+
+```sh
+tunedex config phone=~/phone-music phone_quality=opus-160
+tunedex phone --dry-run    # how many songs, and about how large
+tunedex phone              # again after an import: only new and changed songs are made
+tunedex phone --push       # and send it to the phone by USB
+```
+
+| `phone_quality` | An hour of music | |
+|---|---|---|
+| `opus-96`, `opus-128`, `opus-160` (the default), `opus-192`, `opus-256` | 43 to 115 MB | Small, and very good from 128 on |
+| `mp3-320` | 144 MB | For players that do not know Opus |
+| `flac-16` | about 400 MB | CD quality; 24-bit songs get 16 bits and at most 48 kHz |
+| `original` | as in the library | The files as they are |
+
+The songs keep their folders, tags, lyrics and loudness values; the covers get at most 1000 pixels. Lossy songs are copied as they are, never encoded twice. The playlists of the
+library folder come along, with the names that the songs have there. Songs that left the library leave the copy too. Files that tunedex did not put there stay, and it takes no file's place that is not its own.
+
+The folder must be there already: so an unplugged disk is not mistaken for an empty one. Syncthing or an SD card can take it to the phone. `--push` does it by USB, into `Music/tunedex`: it needs `adb`
+(package `android-tools` or `adb`) and "USB debugging" in the developer options of the phone. It says what it would change and asks first.
+
+### Smart playlists
+
+`tunedex playlist --smart` makes "Added in the last 30 days", "24-bit" and one playlist for each genre in the library folder. Each import and each phone copy brings them up to date. To end that, delete them all.
+A playlist of yours with one of these names stays as it is.
 
 ### Fake quality
 
@@ -305,14 +333,14 @@ imports with their logs, as long as systemd keeps those.
 
 - **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
   (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
-  cover for the album's songs and edition, to get a better copy, correct a wrong match or remove it.
+  cover for the album's songs and edition, to hear them, get a better copy, correct a wrong match or remove it.
 - **Inbox**: the folders to import, how far each album of an import is, the queue of imports and downloads (imports go first, and it goes on
-  after a restart of the page; what cannot start then stays there with the reason), and the replaced files. "Remove from the list" hides a folder for good, also from
+  after a restart of the page; what cannot start then stays there with the reason), and the replaced files, where "Compare" lets you hear the old and the present file in turn. "Remove from the list" hides a folder for good, also from
   the automatic import; "Delete the files" moves it to the trash. "Import options" has the options of `tunedex import`; they count for the next import only.
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
 - **Discover**: what is new from your artists, and artists you may like, with previews. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page), runs the tools, and holds the files they made.
-  "Find duplicate albums" lists them, and you choose which ones to remove.
+  "Copy for the phone" and "Smart playlists" are there too. "Find duplicate albums" lists them, and you choose which ones to remove.
 
 Two more settings:
 
@@ -416,6 +444,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/missing.py` | Its search for the missing songs. |
 | `src/tunedex/discography.py` | The `discography` command: an artist's albums, and their download. |
 | `src/tunedex/discover.py` | The `new` and `discover` commands: new releases, artists that fit, previews. |
+| `src/tunedex/phone.py` | The `phone` command: the copy, and `adb`. |
 | `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
 | `src/tunedex/ui.py`, `page/` | The `ui` command: a local server and its page. It starts the other commands and reads their records. |
 | `src/tunedex/auto.py` | The `auto` command and its systemd timer. |

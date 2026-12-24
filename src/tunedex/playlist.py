@@ -10,11 +10,12 @@ import re
 import sys
 import time
 import webbrowser
+from contextlib import redirect_stdout, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 import platformdirs
-from beets.library import Library
+from beets.library import Item, Library
 
 from . import ask, records
 from .config import Failed, write_whole
@@ -266,6 +267,83 @@ def write_missing(path: Path, missing: list[Wanted]) -> bool:
     return True
 
 
+# ---- Smart playlists
+
+SMART = "#TUNEDEX:smart"  # In every playlist that tunedex keeps current. Only these are replaced or removed.
+LATEST = "Added in the last 30 days"
+
+
+def file_name(name: str) -> str:
+    """Good on a phone and a USB disk too."""
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name).rstrip(". ")
+
+
+def is_smart(path: Path) -> bool:
+    """Also by its name: a copy that the person made under another one is theirs."""
+    with suppress(OSError), path.open(encoding="utf-8", errors="replace") as file:
+        lines = [file.readline().strip() for _ in range(3)]
+        return SMART in lines and any(file_name(line.removeprefix("#PLAYLIST:")).casefold() == path.stem.casefold() for line in lines if line.startswith("#PLAYLIST:"))
+    return False
+
+
+def smart_lists(library: Path, library_db: Path) -> dict[str, list[Item]]:
+    """Each smart playlist with its songs."""
+    items = [item for item in Library(str(library_db), directory=str(library)).items() if item.filepath.is_relative_to(library) and item.filepath.is_file()]
+    items.sort(key=lambda item: ((item.albumartist or "").casefold(), item.year or 0, (item.album or "").casefold(), item.album_id or 0, item.disc or 0, item.track or 0))
+    since, newest = time.time() - 30 * 86400, {}
+    latest = [item for item in items if (item.added or 0) >= since]
+    for item in latest:
+        newest[item.album_id] = max(newest.get(item.album_id, 0), item.added)
+    lists = {LATEST: sorted(latest, key=lambda item: -newest[item.album_id]), "24-bit": [item for item in items if (item.bitdepth or 0) >= 24]}
+    genres: dict[str, tuple[str, list[Item]]] = {}  # Two spellings may be one file on a phone.
+    for item in items:
+        for genre in dict.fromkeys(genre.strip() for genre in item.genres or ()):
+            if genre:
+                name = f"Genre - {genre}"
+                found = genres.setdefault(file_name(name).casefold(), (name, []))[1]
+                if not found or found[-1].id != item.id:
+                    found.append(item)
+    return lists | dict(sorted(genres.values()))
+
+
+def smart(library: Path, library_db: Path, dry_run: bool = False) -> int:
+    """Make the smart playlists, or bring them up to date."""
+    if not library_db.exists() or not library.is_dir():
+        raise Failed(f"there is no library in {library} yet")
+    records.data(dry_run=dry_run)
+    made = set()
+    for name, items in smart_lists(library, library_db).items():
+        path = library / f"{file_name(name)}.m3u8"
+        if path.exists() and not is_smart(path):
+            print(f"{path.name} is a playlist of yours, so it stays as it is.")
+            continue
+        if not items and name != LATEST:
+            continue
+        made.add(path.name)
+        tracks = [(Wanted(item.title, [item.artist], item.album, item.length, ""), Track(item.title, "", item.album, item.length, set(), item.filepath, (0, 0))) for item in items]
+        text = m3u8_text(path, name, tracks).replace("\n", f"\n{SMART}\n", 1)
+        if not dry_run and (not path.exists() or path.read_text(encoding="utf-8", errors="replace") != text):
+            write_whole(path, text)
+        print(f"{path.name}: {len(items)} song(s)")
+    for path in library.glob("*.m3u8"):
+        # samefile: a disk that knows no upper and lower case, and a genre that is spelled in another way now.
+        if path.name not in made and is_smart(path) and not dry_run and not any(path.samefile(library / name) for name in made):
+            path.unlink()
+    records.data(files=sorted(made))
+    return 0
+
+
+def refresh(library: Path, library_db: Path) -> None:
+    """Bring the smart playlists up to date if the person has any. Deleting them all ends that. A failure is no failure of the task."""
+    if not any(map(is_smart, library.glob("*.m3u8"))):
+        return
+    try:
+        with redirect_stdout(io.StringIO()):
+            smart(library, library_db)
+    except (OSError, Failed) as exc:
+        print(f"The smart playlists could not be brought up to date: {exc}", file=sys.stderr)
+
+
 def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool) -> None:
     """Show what an update changes and ask before replacing an existing playlist."""
     added, removed = playlist_changes(old_text, new_text, output.parent)
@@ -326,6 +404,8 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         raise ValueError(f"cannot read {csv_path}: {exc}") from exc
     name = name or playlist_name(csv_path)
     output = output or library / f"{name}.m3u8"
+    if is_smart(output):
+        raise ValueError(f"{output.name} is a smart playlist, which tunedex keeps up to date. Choose another --name")
     results = match(wanted, library_tracks(library, library_db))
     matched = [(song, track) for song, track, _ in results if track]
 

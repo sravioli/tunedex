@@ -19,7 +19,7 @@ from beets.library import Item, Library
 from beets.library.exceptions import ReadError
 from reflink import ReflinkImpossibleError, reflink
 
-from . import discography, records, strays
+from . import discography, playlist, records, strays
 from .check import need_drive, run_check
 from .config import (
     BEET,
@@ -341,6 +341,7 @@ def finish_new_tracks(options: Options, destination: Path, library_db: Path, con
     if not newly_imported:
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")
         return 130 if interrupted else 1 if failed else 0
+    playlist.refresh(destination, library_db)
     if interrupted:
         named = shlex.quote(str(destination))
         print(f"Their lyrics and checks were skipped: run `tunedex lyrics --library {named}` and `tunedex check --library {named}`.")

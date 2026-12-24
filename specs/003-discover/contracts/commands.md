@@ -4,7 +4,7 @@ Exit codes and records as in [001](../../001-cli-engine/contracts/records.md), w
 
 ## `tunedex new`
 
-Asks MusicBrainz now, and lists the albums and EPs of the last 90 days, and announced ones, that the library lacks.
+Asks MusicBrainz now, and lists the albums, EPs and singles of the last 90 days, and announced ones, that the library lacks.
 
 | Option | Effect |
 |---|---|

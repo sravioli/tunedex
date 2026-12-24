@@ -19,7 +19,7 @@ exports by hand, and are matched by title.
 
 ### User Story 1 - See what is new from my artists (Priority: P1)
 
-A person has albums of some artists. Without a search, tunedex shows the albums and EPs that those artists brought out
+A person has albums of some artists. Without a search, tunedex shows the albums, EPs and singles that those artists brought out
 lately and that are not in the library, and the ones that are announced. They download one with the button that Discover has already.
 
 **Why this priority**: It needs no account and no new kind of data, and it is certain: these are artists that the person chose.
@@ -112,8 +112,8 @@ that is not there, make the playlist and look at the file and the list of missin
 
 **New releases**
 
-- **FR-001**: tunedex MUST list the albums and EPs whose first release was in the last 90 days, of all artists that have an album in the library and a
-  MusicBrainz ID. Singles, live albums, compilations and other kinds MUST be left out.
+- **FR-001**: tunedex MUST list the albums, EPs and singles whose first release was in the last 90 days, of all artists that have an album in the library and a
+  MusicBrainz ID. Live albums, compilations and other kinds MUST be left out, and singles whose songs are all in the library, by title and artist.
 - **FR-002**: It MUST list announced ones too, marked as such, with their date and without a download.
 - **FR-003**: Releases that are in the library whole or wait in the source folders MUST be left out. One that is there in part MUST be marked so.
 - **FR-004**: The look MUST happen once a day by itself (FR-005 says when sooner): from the automatic import if that is on, and from the open page. A command and
@@ -155,7 +155,7 @@ that is not there, make the playlist and look at the file and the list of missin
 
 ### Key Entities
 
-- **New release**: album or EP, its artist, first date, whether it is announced, whether the library has a part of it, whether it was notified.
+- **New release**: album, EP or single, its artist, first date, whether it is announced, whether the library has a part of it, whether it was notified.
 - **Suggestion**: an artist, the artists of the library it is similar to, how similar.
 - **Hidden**: releases and artists that the person does not want to see, with their names.
 - **Recommended playlist**: a name, a date, an expiry, and songs with their MusicBrainz recording.
@@ -173,7 +173,7 @@ that is not there, make the playlist and look at the file and the list of missin
 
 ## Assumptions
 
-- The person looks at albums and EPs. Singles are most often on the album that follows (see `specs/DECISIONS.md`).
+- Singles count too, as the person decided on 2026-12-25 (see `specs/DECISIONS.md`).
 - 90 days is long enough for a computer that was off, and short enough for "new".
 - MusicBrainz' data is right about dates and links. tunedex does not check them against a second source, because nothing is written to a file from them.
 - The service of similar artists is an experiment of ListenBrainz. It may change or end.

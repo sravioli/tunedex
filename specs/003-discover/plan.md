@@ -104,7 +104,7 @@ artist, owned)` compares. The folders come from the reader that remembers what i
 **Artists of the library.** `discover.artists(library, library_db)` gives `{ID: Artist(name, albums)}` from `mb_albumartistids` of the albums, or from
 `mb_albumartistid` where that is empty, without "Various Artists".
 
-**New releases.** `look()` asks MusicBrainz' search for the albums and EPs of up to 25 artists in one request, by artist ID and first
+**New releases.** `look()` asks MusicBrainz' search for the albums, EPs and singles of up to 25 artists in one request, by artist ID and first
 release date (research 1). After each request it merges what came into the file, under a lock, so a stop loses nothing. What a failed request was about stays as it was. If MusicBrainz
 does not answer at all, the look ends there, as beets' client has waited half a minute already. That is `ConnectionError` and `Timeout` of `requests`. After a refusal (`HTTPError`, or `RetryError` for one that lasted) it goes on. `look()` returns the names of the artists that got no answer. Only the command `new` makes a problem of them. Then
 `releases()` gives the list from the file alone, with the marks of `discography.marks`. When a release is found for the first time, the saved

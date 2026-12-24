@@ -20,7 +20,7 @@ svg.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 #nav a[aria-current]{font-weight:500}
 #nav span{flex:1}#nav small{font-size:12px;line-height:16px;font-weight:500}
 #player{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--background);display:grid;gap:8px}
-#player b{font-weight:500;overflow-wrap:anywhere}#player audio{width:100%;height:36px}
+#player b{font-weight:500;overflow-wrap:anywhere}#player>div:first-child{display:grid}#player audio{width:100%;height:36px}
 #activity{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--background);display:grid;gap:4px}
 #activity .what{font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
 #activity .who{font-weight:500;overflow-wrap:anywhere}
@@ -145,7 +145,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 .more[open]>summary{list-style-type:disclosure-open}
 .pair{display:flex;flex-wrap:wrap;gap:14px;padding-top:12px}.pair>.field{flex:1 1 200px}
 .sub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:4px}.sub b{font-weight:500;flex:1}
-.songs.plain td:nth-child(2){width:100%}
+.songs.plain td:nth-child(2){width:100%}.songs.heard td:nth-child(5){text-align:end}.songs.heard td:last-child{padding:2px 0}
 .ghosted{background:var(--muted);border-radius:8px;aspect-ratio:1}.line{height:12px;border-radius:6px;background:var(--muted);width:70%}
 
 @media(max-width:1000px){.about{grid-template-columns:minmax(0,1fr);gap:14px}}

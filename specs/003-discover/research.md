@@ -4,7 +4,7 @@ All services were asked on 2026-12-24, with well-known artists and never with th
 
 ## 1. How to find new releases
 
-- **Decision**: MusicBrainz' search for release groups: `arid:(ID OR ID ...) AND status:official AND primarytype:(album OR ep) AND firstreleasedate:[FROM TO *]`,
+- **Decision**: MusicBrainz' search for release groups: `arid:(ID OR ID ...) AND status:official AND primarytype:(album OR ep OR single) AND firstreleasedate:[FROM TO *]`,
   25 artists in one request, 100 results at a time. `discography.kind_of` then leaves out live albums, compilations and others.
 - **Rationale**: one request for 25 artists instead of one or more for each. Tried with four artists: 25 releases with artist, date and kinds in one answer. A
   library of 500 artists needs 20 requests a day. The daily look can afford that.

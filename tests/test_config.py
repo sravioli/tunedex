@@ -10,6 +10,7 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from beets.library import Item, Library
@@ -216,3 +217,42 @@ def test_an_error_of_genius_does_not_show_the_token(tmp_path, monkeypatch, capfd
     for _ in range(providers.MAX_FAILURES + 1):
         assert providers.http_get("https://api.genius.com/search", headers={"Authorization": f"Bearer {token}"}) is None
     assert "SECRET" not in "".join(capfd.readouterr())
+
+
+def test_the_phone_folder(tmp_path, person):
+    for name in ("lib/x", "in/x", "phone", "old"):
+        (tmp_path / name).mkdir(parents=True)
+    assert person(f"library={tmp_path}/lib", f"source={tmp_path}/in", f"old={tmp_path}/old")[0] == 0
+    for wrong in (f"{tmp_path}/gone", f"{tmp_path}/lib/x", f"{tmp_path}/in/x", f"{tmp_path}/old", str(tmp_path)):
+        code, _, err = person(f"phone={wrong}")
+        assert code == 2 and "phone:" in err, wrong
+    assert person(f"phone={tmp_path}/phone", "phone_quality=flac-16")[0] == 0
+    assert person("phone_quality=opus-64")[0] == 2 and config.user_setting("phone_quality") == "flac-16"
+    assert person(f"source={tmp_path}/phone")[0] == 2  # Also if the other one changes.
+    (tmp_path / "phone").rmdir()
+    assert person(f"library={tmp_path}/phone/lib")[0] == 2 and person("old=")[0] == 0  # Its disk is away: the others can change.
+    assert person("phone=")[0] == 0 and config.user_setting("phone") == ""
+
+
+def test_the_mount_of_the_phone_folder(tmp_path, person, monkeypatch):
+    (tmp_path / "usb/Music").mkdir(parents=True)
+    is_mount = Path.is_mount
+    monkeypatch.setattr(Path, "is_mount", lambda path: path == tmp_path / "usb" or is_mount(path))
+    person(f"library={tmp_path}/lib", f"phone={tmp_path}/usb/Music")
+    monkeypatch.setattr(Path, "is_mount", is_mount)
+    assert config.phone_mount(tmp_path / "usb/Music") == tmp_path / "usb"  # That of the time when it was set.
+    # The page sends all settings each time, also while the disk is away.
+    assert person(f"phone={tmp_path}/usb/Music", "keep=clean")[0] == 0 and config.phone_mount(tmp_path / "usb/Music") == tmp_path / "usb"
+    (tmp_path / "usb/Music").rmdir()
+    assert person(f"phone={tmp_path}/usb/Music", "keep=radio")[0] == 0 and config.user_setting("keep") == "radio"
+    assert config.phone_mount(tmp_path / "other") != tmp_path / "usb"
+
+
+def test_the_mount_of_a_phone_folder_behind_a_link(tmp_path, person, monkeypatch):
+    (tmp_path / "usb/Music").mkdir(parents=True)
+    (tmp_path / "link").symlink_to(tmp_path / "usb/Music")
+    is_mount = Path.is_mount
+    monkeypatch.setattr(Path, "is_mount", lambda path: path == tmp_path / "usb" or is_mount(path))
+    person(f"library={tmp_path}/lib", f"phone={tmp_path}/link")
+    monkeypatch.setattr(Path, "is_mount", is_mount)
+    assert config.phone_mount(tmp_path / "usb/Music") == tmp_path / "usb"

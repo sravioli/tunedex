@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from tunedex import ui
+from tunedex import config, ui
 
 CSS = (ui.PAGE / "page.css").read_text()
 BASE = (ui.PAGE / "vendor/basecoat.css").read_text()
@@ -79,7 +79,7 @@ def test_the_focus_is_not_behind_the_bar_of_a_phone():
 # ---- Names
 
 def song(title, number=1, notes=()):
-    return {"disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes)}
+    return {"id": 10 + number, "disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes)}
 
 
 def album(number, title, **more):
@@ -89,7 +89,7 @@ def album(number, title, **more):
 
 
 def suspect(number, on, ok=False):
-    return {"path": f"/lib/{number}.flac", "album_id": number, "id": f"Muse / {on} / Uno", "title": "Uno", "artist": "Muse", "album": on, "quality": "24/96",
+    return {"path": f"/lib/{number}.flac", "item": 20 + number, "album_id": number, "id": f"Muse / {on} / Uno", "title": "Uno", "artist": "Muse", "album": on, "quality": "24/96",
             "notes": ["stops at 16.0 kHz"], "ok": ok, "search": "https://www.qobuz.com/search?q=x"}
 
 
@@ -104,7 +104,7 @@ def wait(tool, title, **more):
 
 def old(number, title):
     return {"folder": f"r{number}", "artist": "Muse", "album": title, "size": 5e6, "when": 1e9,
-            "files": [{"path": f"r{number}/{at}", "title": f"Song {at}", "quality": "MP3", "size": 1e6} for at in (1, 2)]}
+            "files": [{"path": f"r{number}/{at}", "title": f"Song {at}", "quality": "MP3", "size": 1e6, "now": "24/96", "now_id": 30 + at} for at in (1, 2)]}
 
 
 def double(number, title):
@@ -153,7 +153,7 @@ MUSIC = {"looked": 1.7e9, "asked": True, "hidden": [{"id": ID.format("a"), "kind
 HARNESS = """
 const vm = require('node:vm'), {readFileSync} = require('node:fs');
 const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
-const element = () => ({addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, removeAttribute() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}});
+const element = () => ({addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}});
 const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
 const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
@@ -398,22 +398,109 @@ def test_asking_again():
     assert problem == ["/api/new", "/api/discover", "/api/suggest", "/api/discover"]  # One at a time. The lists come although it failed.
 
 
-def test_the_player():
-    code = f"""{ASKED}
-        const audio = document.getElementById('audio'), box = document.getElementById('player'), low = {{id: '{ID.format("e")}', name: 'Low'}}, seen = [];
-        const look = () => seen.push([box.hidden, audio.src, document.getElementById('player-next').hidden, player && player.artist.name]);
-        answers['/api/listen'] = {{songs: [{{title: 'Days', url: 'https://x.dzcdn.net/1'}}, {{title: 'White', url: 'https://x.dzcdn.net/2'}}]}};
-        await listen(low); look(); const during = pages.discover('{DISCO["artist"]["id"]}'); draw(); nextSong(); look(); nextSong(); look();
-        await listen(low); await listen(low); look();
-        answers['/api/listen'] = {{songs: []}}; await listen(low); look(); return [seen, said, sent.length];"""
-    seen, said, asked = page(code)
-    assert seen[0] == [False, "https://x.dzcdn.net/1", False, "Low"] and seen[1] == [False, "https://x.dzcdn.net/2", True, "Low"]
-    assert [one[0] for one in seen[2:]] == [True, True, True] and [one[3] for one in seen[2:]] == [None] * 3
-    assert said[:2] == ["Playing a preview: Days by Low", "Playing a preview: White by Low"] and asked == 3
-    assert "Stop" in page("player = {artist: data.disco.artist}; return pages.discover('%s');" % DISCO["artist"]["id"])
+PLAYER = """
+    const audio = document.getElementById('audio'), box = document.getElementById('player'), at = id => document.getElementById(id), did = [], seen = [];
+    Object.assign(audio, {paused: true, currentTime: 0, play: async () => { audio.paused = false; did.push('play'); }, pause: () => { audio.paused = true; did.push('pause'); }, load: () => did.push('load'),
+                          removeAttribute: name => { delete audio[name]; }});
+    const look = () => seen.push([box.hidden, audio.src, at('player-song').textContent, at('player-about').textContent, at('player-next').hidden, at('player-switch').hidden]);
+    const first = state.albums[0], old = state.replaced[0], both = () => play('compare x', [oldSong(old.files[0], old), songAt('Song 1', 'Muse', '24/96', 'id=31')], 0, true);
+"""
+
+
+HEARD = "const said = []; Object.defineProperty(document.getElementById('live'), 'textContent', {set: text => said.push(text)});"
+
+
+def test_the_player_of_an_album():
+    seen, said, did, alive = page(HEARD + PLAYER + """
+        play('album 1', songsIn(first)); look(); nextSong(); look(); const alive = !!player; nextSong(); look();
+        return [seen, said, did, [alive, !!player]];""")
+    assert seen[0] == [False, "/audio?id=11", "Uno by Muse", "16/44.1", False, True] and seen[1][:5] == [False, "/audio?id=12", "Two by Muse", "16/44.1", True]
+    assert seen[2][:2] == [True, None] and alive == [True, False]
+    assert said == ["Playing: Uno by Muse, 16/44.1", "Playing: Two by Muse, 16/44.1"] and did == ["play", "play", "pause", "load"]  # load: its connection ends.
+
+
+def test_stop_is_on_the_song_that_plays():
+    def stops(html):
+        return [name for name in Names(html).found if name.startswith("Stop")]
+    one, two, both, shut = page(PLAYER + """
+        play('', songsIn(first), 0); const one = pages.album('1'); nextSong(); const two = pages.album('1');
+        play('album 1', songsIn(first)); const all = pages.album('1'); closePlayer(); return [one, two, all, pages.album('1')];""")
+    assert (stops(one), stops(two), stops(both), stops(shut)) == (["Stop: Uno"], ["Stop: Two"], ["Stop", "Stop: Uno"], [])
+    html = page("play('', [suspectSong(state.suspects[0])]); return pages.library('attention');")
+    assert len(stops(html)) == 1 and 'id=21' in html
+
+
+def test_previews_share_the_player():
+    code = f"""{ASKED}{PLAYER}
+        const low = {{id: '{ID.format("e")}', name: 'Low'}};
+        answers['/api/listen'] = {{songs: [{{title: 'Days', url: 'https://x.dzcdn.net/1'}}]}};
+        play('', songsIn(first)); await listen(low); look();
+        const late = listen(low); play('', songsIn(first)); await late; look();
+        const twice = listen(low); closePlayer(); await twice; look();
+        answers['/api/listen'] = {{songs: []}}; await listen(low); look();
+        await listen(low); return seen;"""
+    seen = page(code)
+    assert seen[0][:4] == [False, "https://x.dzcdn.net/1", "Days by Low", "Preview"]
+    assert seen[1][:2] == [False, "/audio?id=11"]  # The answer came after the person had started something else.
+    assert seen[2][0] and seen[3][0]
+    assert "Stop" in Names(page("player = {key: `artist ${data.disco.artist.id}`, songs: [], at: 0}; return pages.discover('%s');" % DISCO["artist"]["id"])).found[0:9]
+
+
+def test_a_song_that_cannot_be_played():
+    code = PLAYER + """
+        fetch = async () => ({ok: true, json: async () => state.job});
+        play('album 1', songsIn(first)); await cannotPlay(); look(); const told = at('notice').innerHTML || said.at(-1);
+        fetch = async () => { throw new Error(); }; const before = said.length;
+        play('album 1', songsIn(first)); await cannotPlay(); return [seen, told, said.slice(before)];"""
+    seen, told, later = page(HEARD + code)
+    assert seen[0][0] and "“Uno” cannot be played" in told  # And the next song does not begin.
+    assert not any("cannot be played" in text for text in later)  # tunedex is gone, not the song.
+
+
+def test_the_focus_stays_with_the_player():
+    code = PLAYER + """
+        const got = []; for (const id of ['audio', 'view']) at(id).focus = () => got.push(id);
+        play('album 1', songsIn(first)); document.activeElement = at('player-next'); nextSong();
+        box.contains = () => true; closePlayer(); return got;"""
+    assert page(code) == ["audio", "view"]
+
+
+def test_another_library_closes_the_player():
+    code = PLAYER + """
+        play('album 1', songsIn(first)); const same = JSON.parse(JSON.stringify(state)); call = async () => same; await load(); const kept = !!player;
+        call = async () => ({...same, library: '/other'}); await load(); return [kept, !!player];"""
+    assert page(code) == [True, False]
+
+
+def test_compare():
+    code = HEARD + PLAYER + """
+        audio.duration = 200; both(); look(); audio.currentTime = 90; did.length = 0;
+        switchFile(); look(); audio.currentTime = 0; switchFile(); switchFile(); goOn(); const same = [audio.currentTime, audio.src, [...did]];
+        audio.pause(); did.length = 0; audio.currentTime = 50; switchFile(); audio.currentTime = 0; goOn(); const paused = [audio.currentTime, [...did]];
+        audio.currentTime = 150; switchFile(); audio.currentTime = 0; audio.duration = 100; goOn(); return [seen, same, paused, audio.currentTime, said];"""
+    seen, same, paused, shorter, said = page(code)
+    assert seen[0] == [False, "/audio?replaced=r1%2F1", "Song 1 by Muse", "Old file · MP3", True, False]
+    assert seen[1][1:4] == ["/audio?id=31", "Song 1 by Muse", "Present file · 24/96"]
+    assert same == [90, "/audio?id=31", ["play"]]  # Two quick presses: the position is that of before the first one.
+    assert paused == [50, []] and shorter == 0
+    assert said[:2] == ["Playing: Song 1 by Muse, Old file · MP3", "Playing: Song 1 by Muse, Present file · 24/96"]
+
+
+def test_compare_needs_a_song_in_the_library():
+    code = "unfolded.add('r1'); const [r] = state.replaced; r.files[1].now_id = null; return pages.inbox('replaced');"
+    names = Names(page(code, replaced=[old(1, "Showbiz")])).found
+    assert sum("Compare" in name for name in names) == 1 and sum(name.startswith("Play") for name in names) == 2
 
 
 def test_the_player_is_not_in_what_is_redrawn():
     html = (ui.PAGE / "index.html").read_text()
     view = re.search(r'<main id="view".*?</main>', html, re.DOTALL)[0]
     assert 'id="audio"' in html and 'id="audio"' not in view
+
+
+def test_the_phone_folder_is_named_in_tools():
+    settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"phone": "/mnt/<b>x"}}
+    without, with_it, form = (page("return pages.settings('tools');"), page("return pages.settings('tools');", settings=settings), page("return pages.settings('');"))
+    assert "Choose its folder in Settings first" in without and "/mnt/&#60;b&#62;x" in with_it and "<b>x" not in with_it
+    choices = re.search(r'id="set-phone_quality">(.*?)</select>', form)[1]
+    assert set(re.findall(r'value="([\w-]*)"', choices)) == {"", *config.QUALITIES} - {"opus-160"}

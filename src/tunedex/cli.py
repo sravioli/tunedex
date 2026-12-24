@@ -36,6 +36,7 @@ from . import (
     matches,
     missing,
     moved,
+    phone,
     playlist,
     records,
     setup,
@@ -126,7 +127,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "backup", "config"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "phone", "backup", "config"),
 }
 
 
@@ -605,12 +606,14 @@ def hires_command(
     return hires.run(*imported_library(library), open_links, include_all)
 
 
-@command("playlist", "Make a playlist of library tracks from a Spotify playlist")
+@command("playlist", "Make a playlist from a Spotify playlist, or smart playlists", form=marked("playlist", "smart"))
 def playlist_command(
     csv: Annotated[Path | None, typer.Argument(metavar="CSV", help="The playlist, exported with Exportify (default: export it now)")] = None,
     library: LibraryOption = None,
     output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write the playlist (default: NAME.m3u8 in the library)")] = None,
     name: Annotated[str | None, typer.Option("--name", help="Playlist name (default: the CSV file name)")] = None,
+    smart: Annotated[bool, typer.Option("--smart", help=(
+        "Make one of the songs of the last 30 days, one of the 24-bit songs and one for each genre, and update them after each import. Deleting them all ends that"))] = False,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Update an existing playlist without asking")] = False,
     dry_run: OnlySay = False,
 ) -> int:
@@ -618,10 +621,31 @@ def playlist_command(
     library tracks, with paths relative to the playlist file (Namida reads them). Lists the tracks not in the library. Without CSV,
     open Exportify in the browser and wait for the CSV in the downloads folder."""
     root, library_db = imported_library(library)
+    if smart:
+        if csv or output or name:
+            raise WrongUse("--smart makes its own playlists: leave out the CSV, --output and --name.")
+        with importer.lock_library(root, library_db, organizer_data_dir()):
+            return playlist.smart(root, library_db, dry_run)
     if not csv:
         ask.need("name the CSV of the playlist")
     with wrong_use():
         return playlist.run(csv and csv.expanduser(), root, library_db, output and output.expanduser().resolve(), name, yes, dry_run)
+
+
+@command("phone", "Keep a smaller copy of the library for the phone")
+def phone_command(
+    library: LibraryOption = None,
+    push: Annotated[bool, typer.Option("--push", help="Then send the copy to the phone at the USB port, into Music/tunedex (needs adb)")] = False,
+    yes: Yes = False, dry_run: OnlySay = False,
+) -> int:
+    """Makes the songs that are new or have changed, in the folder `phone` and the quality `phone_quality` of the settings, and removes
+    those that left the library. Lossy songs are copied as they are. Files that tunedex did not put there stay."""
+    root, library_db = imported_library(library)
+    if not (folder := user_setting("phone")):
+        raise WrongUse("no folder is set for the copy: tunedex config phone=DIR")
+    old = user_setting("old")
+    with wrong_use():
+        return phone.run(root, library_db, user_sources(), Path(old) if old else None, Path(folder), user_setting("phone_quality") or "opus-160", dry_run, push, yes)
 
 
 @command("diff", "Compare the library with another folder")
@@ -725,7 +749,7 @@ def new_command(
     hidden: Listed = False,
     tell: Annotated[bool, typer.Option("--notify", help="Also show what is new in a desktop notification")] = False,
 ) -> int:
-    """Ask MusicBrainz for the albums and EPs of the last 90 days, and announced ones, that the library lacks. `tunedex auto` and the page
+    """Ask MusicBrainz for the albums, EPs and singles of the last 90 days, and announced ones, that the library lacks. `tunedex auto` and the page
     do so once a day."""
     one_of(hide=hide, show=show, hidden=hidden, notify=tell)
     with wrong_use():

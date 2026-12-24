@@ -25,7 +25,7 @@ Fields and their rules: [data-model.md](../data-model.md).
 |---|---|
 | `import`, per album | `lookup`, `matched`, `gain`, `cover`, `files`; ends with `done`, `found` (a preview), `skip`, `unchanged` or `failed` |
 | `import`, whole task (`path` null) | `lyrics`, `check` |
-| `check`, `lyrics`, `download` | `song`, with `done` and `total` |
+| `check`, `lyrics`, `download`, `phone` | `song`, with `done` and `total` |
 | `dedupe` | `album`, with `done` and `total` |
 
 The last step of a folder counts. Only `unchanged` and `failed` do not replace another end step: they come at the end
@@ -40,7 +40,7 @@ Other commands may give no progress.
 `never copied to the library, import the album again`: from the check.
 
 From the other commands: `not imported` (a folder, with the reason, such as a full disk or an error of beets),
-`not removed`, `not downloaded`, `service` (a service did not answer; with the folder it
+`not removed`, `not downloaded`, `not on the phone`, `service` (a service did not answer; with the folder it
 was asked for, if any; such a folder is not in `skipped`) and `step failed` (beets reported an error in a late step, such as the loudness or the lyrics).
 
 The page has a text for each.
@@ -70,6 +70,8 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `discover` | `artists` (ID, name, reasons) |
 | `new --hidden`, `discover --hidden` | `hidden` (ID, kind, name) |
 | `playlist` | `file`, `missing` |
+| `playlist --smart` | `files` |
+| `phone` | `made`, `removed`, `size`, `sent`, `deleted` |
 | `backup` | `file` |
 | `diff` | `only_first`, `only_second`, `missing`, `better` |
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |

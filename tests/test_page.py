@@ -1,15 +1,18 @@
 """The page runs the commands and reads their records."""
 
 import inspect
+import io
 import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
 import threading
 import time
+import tracemalloc
 import urllib.error
 import urllib.request
 from contextlib import closing, contextmanager
@@ -23,7 +26,7 @@ from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac
 
-from tunedex import auto, cli, config, discography, discover, importer, records, setup, ui
+from tunedex import auto, cli, config, discography, discover, importer, records, replaced, setup, ui
 
 
 @pytest.fixture
@@ -713,7 +716,7 @@ def test_discover_asks_nobody(found, monkeypatch):
     answer = json.loads(answer)
     assert (answer["looked"], answer["asked"], answer["artists"], answer["hidden"]) == (5.0, False, [], [])
     assert [release["title"] for release in answer["releases"]] == ["Drones"]
-    assert "; media-src https://*.dzcdn.net; " in headers["Content-Security-Policy"] and headers["Content-Security-Policy"].count("dzcdn") == 1
+    assert "; media-src 'self' https://*.dzcdn.net; " in headers["Content-Security-Policy"] and headers["Content-Security-Policy"].count("dzcdn") == 1
     discography.save(f"similar {MUSE}", [{"id": PLACEBO, "name": "Placebo", "about": "", "score": 50.0, "listeners": 1000}])
     answer = json.loads(asks(found, "/api/discover")[1])
     assert answer["asked"] and [artist["name"] for artist in answer["artists"]] == ["Placebo"]
@@ -768,3 +771,126 @@ def test_the_page_looks_once_a_day(found, monkeypatch):
     with pytest.raises(SystemExit):
         found.watch_downloads()  # There is no slskd key.
     assert asked == [("new", found.named, "--notify")] * 2
+
+
+# ---- Listening
+
+def fetch(ask, path, part=None):
+    """Status, bytes and headers of a file."""
+    request = urllib.request.Request(f"http://127.0.0.1:{ask.port}{path}", None, {"Range": part} if part else {})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as answer:
+            return answer.status, answer.read(), answer.headers
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(), exc.headers
+
+
+@pytest.fixture
+def songs(person):
+    """A page with a song, one whose file is gone, one outside the library, and two replaced files."""
+    site = opened(person)
+    (person / "lib/Alb").mkdir()
+    data = bytes(range(256)) * 40
+    (person / "lib/Alb/1.flac").write_bytes(data)
+    (person / "elsewhere.flac").write_bytes(b"private")
+    library = Library(str(site.library_db), directory=str(site.library))
+    library.add_album([Item(title=str(at), album="Alb", albumartist="Art", artist="Art", track=at, path=os.fsencode(path)) for at, path in enumerate(
+        (person / "lib/Alb/1.flac", person / "lib/Alb/2.flac", person / "elsewhere.flac"), 1)])
+    kept = replaced.replaced_dir(site.library_db) / "Art/Old"
+    kept.mkdir(parents=True)
+    (kept / "1 & 2.mp3").write_bytes(b"old")
+    (kept.parent.parent / "record.json").write_text("{}")
+    return SimpleNamespace(site=site, data=data, size=len(data))
+
+
+@pytest.mark.parametrize(("part", "first", "last"), [
+    ("bytes=0-", 0, 10239), ("bytes=5-9", 5, 9), ("bytes=10000-", 10000, 10239), ("bytes=-10", 10230, 10239), ("bytes=10200-99999", 10200, 10239), ("bytes=-99999", 0, 10239)])
+def test_a_part_of_a_song(songs, part, first, last):
+    with served(songs.site) as ask:
+        status, found, headers = fetch(ask, "/audio?id=1", part)
+    assert (status, found, headers["Content-Range"]) == (206, songs.data[first:last + 1], f"bytes {first}-{last}/{songs.size}")
+
+
+def test_a_whole_song(songs):
+    with served(songs.site) as ask:
+        for part in (None, "bytes=0-1,5-9", "bytes=9-5", "pages=1-2", "bytes=-"):
+            status, found, headers = fetch(ask, "/audio?id=1", part)
+            assert (status, found, headers["Accept-Ranges"], headers["Content-Range"]) == (200, songs.data, "bytes", None), part
+            assert (headers["Content-Type"], headers["X-Content-Type-Options"], headers["Cache-Control"]) == ("audio/flac", "nosniff", "no-store")
+        for part in (f"bytes={songs.size}-", "bytes=99999-", "bytes=-0"):
+            status, _, headers = fetch(ask, "/audio?id=1", part)
+            assert (status, headers["Content-Range"]) == (416, f"bytes */{songs.size}"), part
+        status, found, headers = fetch(ask, "/audio?replaced=Art/Old/1%20%26%202.mp3")
+        assert (status, found, headers["Content-Type"]) == (200, b"old", "audio/mpeg")
+
+
+def test_only_what_the_page_lists_can_be_heard(songs, person):
+    before = {path: path.stat().st_mtime_ns for path in person.rglob("*") if path.is_file()}
+    with served(songs.site) as ask:
+        for query in ("id=2", "id=3", "id=99", f"id={'9' * 30}", "id=x", "id=-1", "", f"id={person}/elsewhere.flac", "replaced=../../../../elsewhere.flac", f"replaced={person}/elsewhere.flac",
+                      "replaced=record.json", "replaced=Art/Old", "replaced=", "replaced=Art/Old/../Old/1%20%26%202.mp3", "path=1.flac"):
+            assert fetch(ask, f"/audio?{query}")[0] == 404, query
+        assert ask("/audio?id=1", Sec_Fetch_Site="cross-site")[0] == ask("/audio?id=1", Host="example.org")[0] == 403
+        assert "media-src 'self' https://*.dzcdn.net;" in fetch(ask, "/audio?id=1")[2]["Content-Security-Policy"]
+    assert {path: path.stat().st_mtime_ns for path in before} == before
+
+
+def test_a_song_whose_drive_goes_away(songs, monkeypatch):
+    class Failing(io.BytesIO):
+        fileno = os.open(songs.site.library / "Alb/1.flac", os.O_RDONLY).__int__
+
+        def read(self, size=-1):
+            if self.tell() >= 200:
+                raise OSError("the drive is gone")
+            return super().read(size)
+    real = Path.open
+    monkeypatch.setattr(ui, "AUDIO_BLOCK", 100)
+    monkeypatch.setattr(Path, "open", lambda path, *more, **options: Failing(songs.data) if path.name == "1.flac" else real(path, *more, **options))
+    with served(songs.site) as ask, socket.create_connection(("127.0.0.1", ask.port)) as line:
+        line.sendall(f"GET /audio?id=1 HTTP/1.0\r\nHost: 127.0.0.1:{ask.port}\r\n\r\n".encode())
+        got = b"".join(iter(lambda: line.recv(65536), b""))
+    head, _, body = got.partition(b"\r\n\r\n")
+    assert b"200" in head and body == songs.data[:200]  # No text of an error among the sound.
+
+
+def test_a_large_song_needs_little_memory(songs, person):
+    with (person / "lib/Alb/1.flac").open("wb") as file:
+        file.truncate(200 * 2**20)
+    with served(songs.site) as ask:
+        fetch(ask, "/audio?id=1", "bytes=0-9")
+        tracemalloc.start()
+        with urllib.request.urlopen(f"http://127.0.0.1:{ask.port}/audio?id=1", timeout=30) as answer:
+            while answer.read(2**20):
+                pass
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+    assert peak < 20 * 2**20  # SC-002
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_state_says_what_can_be_heard(person):
+    site = opened(person)
+    folder = replaced.replaced_dir(site.library_db)
+    library = Library(str(site.library_db), directory=str(site.library))
+    flac(site.library / "Muse/Drones/1.flac", 44100, title="Psycho", track=1)
+    library.add_album([Item.from_path(os.fsencode(site.library / "Muse/Drones/1.flac"))])
+    flac(folder / "Muse/Drones/1.flac", 44100, title="Psycho", track=1)
+    flac(folder / "Muse/Drones/2.flac", 44100, title="Mercy", track=2)
+    (folder / "record.json").write_text("{}")
+    config.verdicts_path(site.library_db).write_text(json.dumps({str(site.library / "Muse/Drones/1.flac"): {"stamp": "", "notes": ["bad"], "ok": False}}))
+    state = site.state()
+    assert [song["id"] for song in state["albums"][0]["songs"]] == [1] == [song["item"] for song in state["suspects"]]
+    assert [(file["title"], file["now_id"]) for file in state["replaced"][0]["files"]] == [("Psycho", 1), ("Mercy", None)]
+
+
+def test_the_phone_tools(person, monkeypatch):
+    site, ran = opened(person), []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands))
+    with pytest.raises(ValueError, match="Settings"):
+        site.start_tool({"tool": "phone"})
+    (person / "phone").mkdir()
+    config.save_user_settings({"phone": str(person / "phone")})
+    for body in ({"tool": "phone"}, {"tool": "phone", "push": True, "dry-run": True}, {"tool": "phone", "push": True}, {"tool": "smart"}):
+        site.start_tool(body)
+    assert [command for command, in ran] == [["phone", site.named], ["phone", site.named, "--push", "--dry-run", "--yes"], ["phone", site.named, "--push", "--yes"], ["playlist", site.named, "--smart"]]
+    assert site.settings()["values"]["phone"] == str(person / "phone")
