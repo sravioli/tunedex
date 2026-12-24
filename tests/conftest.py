@@ -1,18 +1,61 @@
-"""Every test gets settings and data folders of its own, never those of the person who runs it."""
+"""Every test gets folders of its own, and nothing of the person who runs it: no settings, no trash, no desktop, no network."""
 
 import os
 import tempfile
+from pathlib import Path
 
 import pytest
 
-# Before tunedex is imported: config.CONFIG_PATH is set then.
-_settings = tempfile.TemporaryDirectory(prefix="tunedex-tests-")
-os.environ["XDG_CONFIG_HOME"] = _settings.name
+# Before tunedex is imported: config.CONFIG_PATH is set then, and the trash of Send2Trash.
+_session = tempfile.TemporaryDirectory(prefix="tunedex-tests-")
+SESSION = Path(_session.name)
+os.environ["XDG_CONFIG_HOME"] = str(SESSION / "config")
+os.environ["XDG_DATA_HOME"] = str(SESSION / "data")
+for name in ("SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "JOURNAL_STREAM", "INVOCATION_ID"):
+    os.environ.pop(name, None)
+# A request that a test forgot to replace fails at once instead of reaching a service.
+for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
+    os.environ[name] = "http://127.0.0.1:9"
+os.environ["no_proxy"] = os.environ["NO_PROXY"] = "127.0.0.1,localhost"
+
+# Made-up programs of the desktop. Each one writes down how it was called in calls.txt of the test's home folder.
+PROGRAMS = SESSION / "bin"
+PROGRAMS.mkdir()
+for name in ("notify-send", "browser", "xdg-open", "systemctl", "journalctl", "gio", "xdg-user-dir"):
+    answer = {
+        # As systemd does: the timer is on after `enable`, until `disable`.
+        "systemctl": 'case " $* " in *" enable "*) : >"$HOME/timer-on";; *" disable "*) rm -f "$HOME/timer-on";; '
+                     '*" is-enabled "*) [ -e "$HOME/timer-on" ];; esac',
+    }.get(name, "exit 0")
+    (PROGRAMS / name).write_text(f'#!/bin/sh\nprintf "%s\\n" "{name} $*" >>"$HOME/calls.txt"\n{answer}\n')
+    (PROGRAMS / name).chmod(0o755)
+os.environ["PATH"] = f"{PROGRAMS}{os.pathsep}{os.environ['PATH']}"
+os.environ["BROWSER"] = str(PROGRAMS / "browser")
 
 
 @pytest.fixture(autouse=True)
 def own_folders(tmp_path_factory, monkeypatch):
     folder = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(folder))
     monkeypatch.setenv("XDG_DATA_HOME", str(folder / "data"))
     monkeypatch.setenv("BEETSDIR", str(folder / "beets"))
     (folder / "beets").mkdir()
+
+
+@pytest.fixture(autouse=True)
+def not_the_port_of_the_page(monkeypatch):
+    """The person's own page may run on 8765."""
+    import http.server
+    start = http.server.ThreadingHTTPServer.server_bind
+
+    def server_bind(server):
+        assert server.server_address[1] != 8765, "a test must use port 0"
+        return start(server)
+    monkeypatch.setattr(http.server.ThreadingHTTPServer, "server_bind", server_bind)
+
+
+@pytest.fixture
+def calls():
+    """How the made-up programs were called."""
+    path = Path(os.environ["HOME"], "calls.txt")
+    return lambda: path.read_text().splitlines() if path.exists() else []
