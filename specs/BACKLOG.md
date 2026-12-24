@@ -16,13 +16,10 @@ Put the standard and the deluxe edition of an album together, with a command (`a
   Otherwise both stay, with the reason.
 - It changes what counts as a duplicate: today only an album whose songs are all in the other one does.
 - Copy first, check, and only then remove, so that a stop halfway loses nothing.
-- To find out first: how beets imports files that are in the library already. A temporary copy may be needed.
+- beets 2.15 moves a file that it imports from its own library, and takes it out of its old album. So the songs need a
+  temporary copy, outside the library folder. (Read in its source on 2026-12-24, not tried.)
+- Little use so far: of about 200 albums, 3 release groups have more than one album.
 - Why not in 001: it changes the music rules, and 001 does not.
-
-### Setup screen on the page
-
-The first start in the browser: library, source folders, slskd, keys, helper programs and automatic
-import. Uses the checks of `tunedex setup` and `tunedex config` from 001.
 
 ### Desktop window
 
@@ -37,23 +34,13 @@ Linux as the only platform, so it changes first.
 
 ## Fixes to make
 
-Problems found on 2026-12-24, with the fix for each. Those in tunedex itself are fixed in stage 0 of 001.
+Problems found on 2026-12-24, with the fix for each.
 
 ### In `slsk` (`config/check/check.py`), not in this repository
 
-- **A video renamed to `.m4a` or `.mka` ends up in `verified`** (confirmed with a sample file). `EXTRA_MIME` lets
-  `video/mp4` and `video/x-matroska` through for these two, and nothing looks for a video track after that.
-  Fix: read all streams with ffprobe, and quarantine an audio file with a video track. An embedded cover is
-  one too, but has `attached_pic` set: that one is fine.
-- **An MP3 renamed to `.flac` passes as clean** (confirmed with a sample file). `type_ok` accepts any `audio/*`
-  type for any audio extension. The codec is then `mp3`, so the FLAC test and the search for fake lossless
-  audio are both left out.
-  Fix: quarantine a file whose codec does not fit its extension: `flac` has flac; `mp3` has mp3; `m4a` has aac or
-  alac; `aac` has aac; `ogg` has vorbis, opus or flac; `opus` has opus; `ape` has ape; `wv` has wavpack; `wav`, `aif`
-  and `aiff` have pcm. `mka` may hold any of them. Try the list on real files first, to refuse no good ones.
-- **Fewer fakes are found than in tunedex**: both have the same `cutoff_hz`, but tunedex looks for a drop of 25 dB up
-  to 48 kHz, and `slsk` still for 35 dB. Fix: the same limits as `LIMIT` in `src/tunedex/spectrum.py`.
-- With these: both sample files as tests in `test.sh`, and the two known limits out of its README.
+- **A `.wv` file is always quarantined**: `file` calls WavPack `application/octet-stream`, which `type_ok` refuses.
+- **FLAC inside `.mka` is always suspect** (and probably inside `.ogg`): `flac -t` runs on it, and cannot read that container. Fix: only for `.flac`,
+  and decode the others with ffmpeg.
 
 ## Smaller ideas
 
