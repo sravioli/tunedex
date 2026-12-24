@@ -29,7 +29,7 @@ Only what this feature adds or relies on. The full rules of the records are in
 |---|---|---|
 | `v` | integer | Required. `1` |
 | `type` | string | Required. `result` |
-| `command` | string | Required. For example `import` or `album remove` |
+| `command` | string | Required. The final name, for example `import` or `album remove`, also while an old name still runs |
 | `outcome` | string | Required. `ok`, `problems`, `declined`, `failed` or `stopped` |
 | `code` | integer | Required. The exit code: 0 for `ok`; 1 for `problems`, `declined` and `failed`; 130 for `stopped` |
 | `problems` | integer | Required. How many problem records came before |
@@ -37,12 +37,12 @@ Only what this feature adds or relies on. The full rules of the records are in
 | `data` | object | Required. What changed or was found, by command |
 
 There is exactly one, and it is the last record. Without it the task was killed and counts as failed. Wrong use
-(exit code 2) ends before the work starts and gives no record.
+(exit code 2) ends before the work starts and gives no record. A question that nobody can answer is wrong use.
 
 ## MissingList
 
 `missing.csv` in the output folder of the library, as the page has it today, with Exportify's columns. Written
-only by `download`, whole or not at all. An empty list is a file with only its header. No file: never looked for.
+only by `download` (by `missing`, as long as that exists), whole or not at all. An empty list is a file with only its header. No file: never looked for.
 
 ## Setting
 
@@ -62,7 +62,12 @@ Other keys, comments and tables in the file stay as they are.
 
 ## WaitingFolder
 
-An album folder in a source. States: `new`, `skipped` (no sure match), `downloading`, `hidden`.
+An album folder in a source.
+
+| Field | Type | Rule |
+|---|---|---|
+| `path` | string | Required. The folder |
+| `state` | string | Required. `new`, `skipped` (no sure match), `downloading` or `hidden` |
 
 - `new` to `skipped`: an import with `--auto` found no sure match.
 - `new` or `skipped` to `hidden`, and back: `inbox --hide` and `--show`.

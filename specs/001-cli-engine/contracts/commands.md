@@ -63,10 +63,22 @@ Rules between options stay, for example: `--release` not with `--dry-run`, and o
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
 | `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
-| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `inbox --trash` | `--dry-run` |
+| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `inbox --trash` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--yes` |
-| `config` | `config` shows all, `config NAME` one, `config NAME VALUE...` sets, `config NAME --unset` removes. A secret: `config NAME`, then the prompt or the standard input |
+| `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
+
+## Questions
+
+| Command | Asks | The option that answers |
+|---|---|---|
+| `import` without `--auto`, `--release` or `--as-is` | For the match | `--auto` |
+| `download`, for the missing songs that it found | Before it downloads | `--yes`, or `--list` to stop there |
+| `album remove`, `dedupe`, `replaced --delete`, `inbox --trash` | Before it removes | `--yes`, or `--dry-run` |
+| `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
+| `playlist` without CSV | For the export | A CSV |
+
+Without a terminal or with `--json` these end with code 2 before the work starts. `hi-res` then only lists.
 
 ## Short flags
 

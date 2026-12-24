@@ -193,10 +193,13 @@ A person types a command from before the rework. tunedex tells them the new one.
   started without a terminal, such as from a menu.
 - **FR-005**: `tunedex status` MUST show the folders that wait, skipped albums, missing songs, suspect
   songs, failed downloads and the state of the automatic import, from what tunedex already knows. It MUST
-  NOT use the network.
+  NOT use the network, nor ask slskd. Failed downloads are the songs and albums that nobody shared, and the
+  albums that did not arrive whole and had to be asked for again. Without a list of missing songs it says that
+  nobody has looked yet.
 - **FR-006**: `tunedex download` MUST find the missing songs, show them and ask before it downloads.
   `--list` MUST stop after the list, and MUST still be able to write it as CSV or M3U. `--from FILE` MUST
-  download the songs of any CSV with Exportify's columns instead.
+  download the songs of any CSV with Exportify's columns instead. It asks only for missing songs that it found
+  itself. What the person names (`--from`, `--only`, `--suspects`, `--repair`, `discography --download`) needs no question.
 - **FR-026**: tunedex MUST keep one list of missing songs per library, which the page, `status` and
   `download` share. A file written with `--output` is a copy of it.
 - **FR-007**: Everything else that the commands of version 0.4.0 can do MUST remain possible.
@@ -220,7 +223,8 @@ A person types a command from before the rework. tunedex tells them the new one.
 **Scripts and safety**
 
 - **FR-015**: A command MUST NOT ask questions without a terminal or with `--json`. If it needs an answer,
-  it MUST change nothing and name the option that gives the answer.
+  it MUST change nothing and name the option that gives the answer. This is wrong use and ends the command
+  before its work starts, so also before a long search.
 - **FR-016**: Exit codes MUST be the same for all commands: 0 for success, 1 for a failure, problems found
   or a "no" to the question, 2 for wrong use, 130 for an interruption (Ctrl+C or a stop by the system).
   `--help` MUST explain them. Albums that `--auto` skips for lack of a sure match are not a problem: they are
@@ -228,7 +232,8 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **FR-017**: A command that removes albums, deletes files or moves source folders to the trash MUST show
   what it will do and ask first, unless `--yes` is given. `import`, `album better`, `album rematch`,
   `download --suspects`, `replaced --restore` and `backup --restore` do not ask about what they replace, as
-  now: it can be put back. All commands that remove or replace files or data MUST offer `--dry-run`, except
+  now: it can be put back. All commands that remove or replace files or data MUST offer `--dry-run`, `playlist` too, except
+  `config`, which shows the present values, and
   `album better` and `download`, which only ask for a download: the import after it has `--dry-run`.
 - **FR-018**: `tunedex import SOURCE --auto --notify` and `tunedex auto` MUST keep their present behavior,
   including for the installed hook and timer.
@@ -240,7 +245,8 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **FR-020**: `tunedex setup` MUST ask for the library, the source folders and the optional services, check
   for the helper programs, and offer the automatic import. It MUST save only at the end.
 - **FR-021**: `tunedex config` MUST show and change every setting that the page can change, with the same
-  checks, and MUST keep the comments of the settings file.
+  checks, and MUST keep the comments of the settings file. Several settings given at once are checked together
+  and saved all or none. The automatic import is turned on and off with `tunedex auto`.
 - **FR-022**: Saved keys MUST NOT appear in any output. A key MUST be entered at a prompt or on the standard
   input, not as an argument, which would stay in the shell history.
 

@@ -30,19 +30,22 @@ uv run tunedex import $T/in $T/lib --auto --json 2>$T/log | tee $T/records
 Start `uv run tunedex ui --port 0`. For each action of the page, do the same in the terminal on a second copy of `$T`.
 Both libraries, databases and records must be the same afterwards.
 
-## Stage 3: structure
+## Stage 3: structure and start
 
 - `uv run tunedex --help` shows the groups in at most 40 lines.
 - Each old form in [contracts/commands.md](./contracts/commands.md) prints its new form, with code 2.
 - `uv run tunedex import $T/in --library $T/lib --auto --notify` works.
-
-## Stage 4: start and setup
-
-- With an empty `XDG_CONFIG_HOME`: `uv run tunedex setup`, then `uv run tunedex import $T/in --auto`. No file edited.
 - `uv run tunedex status` answers in under 2 seconds with 1,000 made-up albums (a test makes them).
 - `uv run tunedex` twice: the second one opens the page that runs.
 
+## Stage 4: setup
+
+- With an empty `XDG_CONFIG_HOME`: `uv run tunedex setup`, then `uv run tunedex import $T/in --auto`. No file edited.
+
 ## Safety, after every stage
+
+Before stage 3 `album remove` is called `remove`, and before stage 2 there is no `config`: look in the log and on the
+page for a key instead.
 
 - Rename `$T/lib` and make an empty folder in its place. `album remove`, `dedupe` and `import` refuse, and the
   database keeps its albums.
