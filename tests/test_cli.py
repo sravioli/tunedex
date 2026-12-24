@@ -67,8 +67,8 @@ def ran(monkeypatch):
         def function(*args, **kwargs):
             bound = inspect.signature(original).bind(*args, **kwargs)
             bound.apply_defaults()
-            values = {key: value for key, value in bound.arguments.items() if key != "args"}
-            found.append((shown or name, values | dict(vars(bound.arguments.get("args", object)) if "args" in bound.arguments else {})))
+            options = bound.arguments.get("options")  # Those of an import.
+            found.append((shown or name, dict(bound.arguments) | (vars(options) if options else {})))
             return name == "lyrics_pass"  # True: it worked. The others give an exit code.
         monkeypatch.setattr(module, name, function)
     for module, name, shown in (
@@ -200,7 +200,7 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
 # Refused before anything runs, with code 2.
 @pytest.mark.parametrize("form", [
     "", "nothing", "import", "import {tmp}/gone", "import {lib}", "import {in} --release {ID}", "import {in}/Muse/Drones --release {ID} --dry-run",
-    "import {in}/Muse/Drones --release {ID} --as-is", "import {in} --only {other}", "import {in} --lyrics-jobs 0", "retry --auto",
+    "import {in}/Muse/Drones --release {ID} --as-is", "import {in} --only {other}", "import {in} --lyrics-jobs 0", "retry --auto", "check --fas",
     "check {tmp}/gone", "missing --keep loud", "dedupe --prefer small", "replaced --restore a --delete b",
     "backup --output a --restore b", "auto --on --off", "download {tmp}/gone.csv", "rematch {album}", "check a b", "lyrics --lyrics-jobs no"])
 def test_wrong_use(places, ran, monkeypatch, capsys, form):

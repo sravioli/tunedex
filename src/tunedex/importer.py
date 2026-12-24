@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import fcntl
 import os
 import re
@@ -10,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from beets.importer.state import ImportState
@@ -33,6 +33,23 @@ from .config import (
 from .lyrics import lyrics_pass
 from .missing import missing_by_album, print_missing_tracks
 from .scan import audio_files, is_video, still_downloading
+
+
+@dataclass
+class Options:
+    """The options of `tunedex import`."""
+    auto: bool = False
+    release: str = ""
+    as_is: bool = False
+    dry_run: bool = False
+    force: bool = False
+    fingerprint: bool = False
+    partial: bool = False
+    move: bool = False
+    no_lyrics: bool = False
+    no_check: bool = False
+    lyrics_jobs: int = 4
+    started: float | None = None  # Set once it imports, for notify.py: after the wait for other runs.
 
 
 def skipped_albums(log_text: str) -> list[Path]:
@@ -256,7 +273,7 @@ def sort_singles(singles: list[strays.Album], library: list[strays.Album],
     return songs, own_release, unanswered
 
 
-def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: Path, config_path: Path, data_dir: Path,
+def finish_new_tracks(options: Options, destination: Path, library_db: Path, config_path: Path, data_dir: Path,
                       import_started: float, *, interrupted: bool, failed: bool) -> int:
     """Fetch the lyrics of the tracks just imported and check them. Returns the exit code of the import."""
     # From the database, not by walking the library: beets records when it added each track
@@ -273,14 +290,14 @@ def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: P
               "and `tunedex check`.")
         return 130
     try:
-        if not args.no_lyrics:
+        if not options.no_lyrics:
             progress.report("", "lyrics")
-            failed |= not lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
-        if not args.no_check:
+            failed |= not lyrics_pass(config_path, newly_imported, options.lyrics_jobs, options.force)
+        if not options.no_check:
             progress.report("", "check")
             print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
             failed |= run_check(data_dir, destination, newly_imported) != 0
-        if args.partial:  # Last, so the list is not lost above the lyrics and check output.
+        if options.partial:  # Last, so the list is not lost above the lyrics and check output.
             failed |= print_missing_tracks(config_path, destination, library_db, import_started,
                                            keep=user_setting("keep") or None) != 0
     except KeyboardInterrupt:
@@ -290,8 +307,8 @@ def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: P
     return int(failed)
 
 
-def run(sources: list[Path], destination: Path, albums: list[Path], args: argparse.Namespace, data_dir: Path) -> int:
-    """Import `albums` (found under `sources`) into `destination` with the options in `args`."""
+def run(sources: list[Path], destination: Path, albums: list[Path], options: Options, data_dir: Path) -> int:
+    """Import `albums` (found under `sources`) into `destination` as `options` say."""
     downloading = [album for album in albums if still_downloading(album)]
     if downloading:
         print(f"Skipping {len(downloading)} album(s) still downloading (incomplete files):", file=sys.stderr)
@@ -307,7 +324,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
 
     library_db = organizer_library_db(destination)
     statefile = library_db.with_suffix(".state.pickle")
-    lock = None if args.dry_run else lock_library(destination, library_db, data_dir)  # noqa: F841 (held until this process exits)
+    lock = None if options.dry_run else lock_library(destination, library_db, data_dir)  # noqa: F841 (held until this process exits)
     if user_setting("slskd_key"):  # After the wait for the lock: more may have started since.
         try:
             coming = discography.arriving([strays.read_folder(album) for album in albums], destination, library_db, user_sources())
@@ -322,26 +339,26 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             return 1
     # Listed before the import: a file that arrives during it is new to the next run.
     contents = {str(album): strays.folder_files(album) for album in albums}
-    more_songs, pending = ([], albums) if args.force else pending_albums(albums, library_db)
+    more_songs, pending = ([], albums) if options.force else pending_albums(albums, library_db)
     if more_songs:
         print(f"\nFolders with new songs since they were imported ({len(more_songs)}):")
         print("\n".join(f"  {album}" for album in more_songs))
     if len(pending) < len(albums):
         print(f"Already imported, passed over: {len(albums) - len(pending)}")
         progress.finish([album for album in albums if album not in pending])
-    release, as_is = getattr(args, "release", None) or "", getattr(args, "as_is", False)  # `import` only.
+    release, as_is = options.release, options.as_is
     if videos := [file for album in pending for file in sorted(audio_files(album)) if is_video(file)]:
         print(f"\nLeft out, these are videos and not songs ({len(videos)}):", *(f"  {file}" for file in videos), sep="\n")
     folders_read = [strays.read_folder(album) for album in pending]
     # Without --auto the user decides on each match.
-    known = discography.releases_of(folders_read, library_db) if args.auto and not release and not as_is else {}
+    known = discography.releases_of(folders_read, library_db) if options.auto and not release and not as_is else {}
     for folder in folders_read:
         folder.release = known.get(folder.path, folder.release)
     if known:
         print(f"\nDownloaded by tunedex, so the release is known ({len(known)}):")
         print("\n".join(f"  {path}" for path in known))
     plan = strays.plan(folders_read,
-                       strays.library_albums(library_db, destination), args.force)
+                       strays.library_albums(library_db, destination), options.force)
     if plan.strays:
         print(f"\nSongs for an album in another folder or in the library ({len(plan.strays)}), imported last:")
         for stray in plan.strays:
@@ -357,21 +374,21 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         folders = sorted((*plan.normal, *plan.incomplete, *plan.strays), key=lambda f: (-len(f.tracks), str(f.path)))
         plan = strays.Plan(normal=folders[:1], strays=folders[1:])
         batches = [([folders[0].path], False, release)]
-    elif not as_is and not args.dry_run and not args.force:
+    elif not as_is and not options.dry_run and not options.force:
         albums_here = [*strays.library_albums(library_db, destination), *plan.normal, *plan.incomplete]
         singles = [folder for folder in plan.normal if folder.path not in known and strays.maybe_songs_of(folder, albums_here)]
         later = {single.path for single in singles}
         batches = [(rest, incomplete, match) for folders, incomplete, match in batches
                    if (rest := [path for path in folders if path not in later])]
 
-    if args.dry_run:
+    if options.dry_run:
         print(
             "DRY RUN: MusicBrainz matching runs normally against a temporary database; "
             "no file is copied, moved or written.\n"
             "Lyrics, artwork and ReplayGain are skipped, and so are the songs imported last."
         )
         try:
-            result_code = max([preview_albums(folders, destination, args.auto, args.fingerprint, args.partial, incomplete, match, as_is)
+            result_code = max([preview_albums(folders, destination, options.auto, options.fingerprint, options.partial, incomplete, match, as_is)
                                for folders, incomplete, match in batches], default=0)
         except KeyboardInterrupt:
             print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
@@ -380,40 +397,40 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
-    import_started = args.started = time.time()  # For notify.py: after the wait for other runs.
+    import_started = options.started = time.time()
     config_path = write_config(destination, library_db)
     # beets appends here every album it skipped or imported as-is.
     import_log = library_db.with_suffix(".import.log")
     # The log is appended to on every run: only this run's part is summarized.
     log_start = import_log.stat().st_size if import_log.exists() else 0
 
-    print(f"The source files will be {'moved' if args.move else 'copied'}.")
-    if not args.force:
+    print(f"The source files will be {'moved' if options.move else 'copied'}.")
+    if not options.force:
         print("Albums already in the library replace only tracks they have in better quality; "
               f"replaced files go to {library_db.with_suffix('.replaced')} "
               "(use --force to re-import whole albums).")
     print(f"tunedex database: {library_db}")
     print("This database is isolated from your regular beets library. Manage it later with:")
     print(f"  BEETSDIR={data_dir} beet -c {config_path} ls")
-    if args.auto:
+    if options.auto:
         print("--auto: strong matches are applied; uncertain albums are skipped.\n")
     else:
         print("Beets will ask you to confirm each MusicBrainz match.\n")
 
-    def beets_import(folders: list[Path], release: str = "", **options) -> int:
+    def beets_import(folders: list[Path], release: str = "", **settings) -> int:
         """One beets run: its threaded pipeline reads, fingerprints and looks up the next
         albums while you answer the prompt for the current one."""
-        if problem := lacks_space(folders, destination, args.move):
+        if problem := lacks_space(folders, destination, options.move):
             print(problem, file=sys.stderr)
             progress.finish(folders, True)
             return 1
-        options = {"force": args.force, "partial": args.partial, "as_is": as_is} | options
+        settings = {"force": options.force, "partial": options.partial, "as_is": as_is} | settings
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
         ) as run_config:
             run_config.write(make_config(
-                destination, library_db, move=args.move, auto=args.auto or bool(release),
-                fingerprint=args.fingerprint, **options,
+                destination, library_db, move=options.move, auto=options.auto or bool(release),
+                fingerprint=options.fingerprint, **settings,
             ))
         try:
             returncode = run_beets(beet_import_command(Path(run_config.name), folders, import_log, release))
@@ -465,7 +482,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         finished = all([gather_albums(config_path, library_db, destination, import_started),
                         level_album_gain(config_path, library_db, destination, import_started),
                         write_late_gain(config_path, Library(str(library_db), directory=str(destination)), import_started)])
-        if args.force and not failures and import_log.exists():
+        if options.force and not failures and import_log.exists():
             with import_log.open(encoding="utf-8", errors="surrogateescape") as log:
                 log.seek(log_start)
                 skipped = skipped_albums(log.read())
@@ -504,6 +521,6 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         print("\n".join(f"  {album}" for album in downloading))
     print(f"Full log: {import_log}. Run `tunedex retry` to choose matches for the skipped albums.")
 
-    return finish_new_tracks(args, destination, library_db, config_path, data_dir, import_started,
+    return finish_new_tracks(options, destination, library_db, config_path, data_dir, import_started,
                              interrupted=interrupted, failed=bool(failures))
 

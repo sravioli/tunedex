@@ -1004,8 +1004,7 @@ def test_loudness_measured_too_late_reaches_the_file(tmp_path, monkeypatch):
 
 
 def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):
-    import argparse
-
+    
     from tunedex import auto, discography, strays
     from tunedex.config import organizer_library_db
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
@@ -1034,15 +1033,13 @@ def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):
     monkeypatch.setattr(auto, "user_setting", lambda name: "key")
     monkeypatch.setattr(auto.strays, "read_folder", lambda path: next(folder for folder in folders if folder.path == path))
     monkeypatch.setattr(auto, "import_and_notify", lambda sources, destination, due, *rest: tried.extend(due) or 0)
-    auto.run([source], library, argparse.Namespace(), tmp_path)
+    auto.run([source], library, importer.Options(), tmp_path)
     assert tried == [source / "Showbiz"]
     second = "Completed, Errored"  # It will not come: the rest can be imported.
     assert discography.arriving(folders, library, db, [source]) == set()
 
 
 def test_auto_records_what_it_did(tmp_path, monkeypatch):
-    import argparse
-
     from beets.library import Library
 
     from tunedex import auto, notify
@@ -1059,7 +1056,7 @@ def test_auto_records_what_it_did(tmp_path, monkeypatch):
     monkeypatch.setattr(notify, "send", lambda text: None)
     monkeypatch.setattr(notify, "not_imported", lambda folders, state: folders)
     monkeypatch.setattr(notify, "run_import", lambda *a: 0)
-    options = ([tmp_path / "src"], destination, argparse.Namespace(), tmp_path)
+    options = ([tmp_path / "src"], destination, importer.Options(), tmp_path)
     assert auto.run(*options) == 0
     [run] = auto.read_runs(db)
     assert run["waiting"] == [str(album)] and run["added"] == [] and not run["failed"] and run["log"] == ""
@@ -2359,7 +2356,7 @@ def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
     for name in "ABC":
         (tmp_path / "src" / name).mkdir(parents=True)
         (tmp_path / "src" / name / "1.flac").touch()
-    ran, gate = [], threading.Event()
+    ran, started, gate = [], threading.Event(), threading.Event()
 
     class Command:
         """In place of tunedex itself: runs until it is allowed to end."""
@@ -2367,6 +2364,7 @@ def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
 
         def __init__(self, command, **options):
             ran.append([word.rpartition("/")[2] for word in command if word.startswith(("--only=", "--album="))])
+            started.set()
 
         def wait(self):
             gate.wait(5)
@@ -2389,6 +2387,7 @@ def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="in the queue"):
         first.trash([str(tmp_path / "src" / "B")])
     first.job.stop(wants("B"))
+    assert started.wait(5)
     first.job.close()  # Ctrl+C.
     gate.set()
     first.job.thread.join(5)

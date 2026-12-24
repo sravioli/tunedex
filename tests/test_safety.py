@@ -195,7 +195,8 @@ time.sleep(10)
     parent.write_text(f"""
 import sys
 from tunedex import cli, config
-cli.run = lambda: config.run_beets([sys.executable, {str(child)!r}])
+cli.command("beets", "")(lambda: config.run_beets([sys.executable, {str(child)!r}]))
+sys.argv = ["tunedex", "beets"]
 sys.exit(cli.main())
 """)
     run = subprocess.Popen([sys.executable, parent], stderr=subprocess.DEVNULL)
@@ -213,9 +214,7 @@ def test_an_import_stopped_before_the_first_album_says_so(tmp_path, monkeypatch)
     def stopped(*_, **__):
         raise KeyboardInterrupt
     monkeypatch.setattr(importer, "run_beets", stopped)
-    from tunedex.cli import build_parser
-    args = build_parser().parse_args(["import", str(source.parent), str(root), "--auto"])
-    assert importer.run([source.parent], root, [source], args, config.organizer_data_dir()) == 130
+    assert importer.run([source.parent], root, [source], importer.Options(auto=True), config.organizer_data_dir()) == 130
 
 
 def test_a_stopped_automatic_import_is_tried_again_soon(tmp_path, monkeypatch):
@@ -226,10 +225,10 @@ def test_a_stopped_automatic_import_is_tried_again_soon(tmp_path, monkeypatch):
     monkeypatch.setattr(notify, "send", sent.append)
     monkeypatch.setattr(notify, "run_import", lambda *_: code)
     db = config.organizer_library_db(root)
-    assert auto.run([source.parent], root, None, config.organizer_data_dir()) == 130
+    assert auto.run([source.parent], root, importer.Options(), config.organizer_data_dir()) == 130
     assert not auto.record_path(db).exists() and not any("problems" in text for text in sent)
     code = 1
-    auto.run([source.parent], root, None, config.organizer_data_dir())
+    auto.run([source.parent], root, importer.Options(), config.organizer_data_dir())
     assert auto.record_path(db).exists() and "problems" in sent[-1]
 
 

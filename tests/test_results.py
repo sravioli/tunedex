@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 import time
@@ -80,7 +79,7 @@ def test_last_steps_of_an_import_report_a_failure(library, tmp_path, monkeypatch
     monkeypatch.setattr(importer, "run_beets", beets)
     monkeypatch.setattr(importer, "not_imported", lambda folders, state: folders)
     monkeypatch.setattr(importer.Item, "from_path", classmethod(lambda cls, path: Item()))
-    args = argparse.Namespace(dry_run=False, force=False, auto=True, move=False, fingerprint=False, partial=False, no_lyrics=True, no_check=True)
+    args = importer.Options(dry_run=False, force=False, auto=True, move=False, fingerprint=False, partial=False, no_lyrics=True, no_check=True)
     assert importer.run([tmp_path / "src"], root, [folder], args, config.organizer_data_dir()) == 1
     assert {"import", "move", "replaygain", "write"} <= set(ran)
 
@@ -88,7 +87,7 @@ def test_last_steps_of_an_import_report_a_failure(library, tmp_path, monkeypatch
 def test_lyrics_that_failed_are_a_problem_of_the_import(library, monkeypatch):
     root, db = library
     monkeypatch.setattr(importer, "lyrics_pass", lambda *_, **__: False)
-    args = argparse.Namespace(no_lyrics=False, no_check=True, partial=False, force=False, lyrics_jobs=1)
+    args = importer.Options(no_lyrics=False, no_check=True, partial=False, force=False, lyrics_jobs=1)
     assert importer.finish_new_tracks(args, root, db, root, root, 0.0, interrupted=False, failed=False) == 1
 
 
@@ -137,9 +136,9 @@ def test_a_notification_counts_only_its_own_albums(library, monkeypatch):
         add("mine.flac")
         return 0
     monkeypatch.setattr(notify, "run_import", waits_and_imports)
-    notify.import_and_notify([], root, [], argparse.Namespace(), root)
+    notify.import_and_notify([], root, [], importer.Options(), root)
     monkeypatch.setattr(notify, "run_import", lambda *_: add("again another.flac") or 0)  # It had nothing to import.
-    notify.import_and_notify([], root, [], argparse.Namespace(), root)
+    notify.import_and_notify([], root, [], importer.Options(), root)
     assert sent == ["Added music to 1 album", ""]
 
 
