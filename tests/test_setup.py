@@ -6,6 +6,7 @@ import json
 import os
 import pty
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 from test_tunedex import flac
 
-from tunedex import ask, auto, cli, config, records, setup
+from tunedex import ask, auto, cli, config, records, setup, soulseek, ui
 
 MAIN = "import sys; from tunedex.cli import main; sys.exit(main())"
 KEY = "a-key-of-16-chars-or-more"
@@ -153,6 +154,28 @@ def test_missing_programs(answer, tmp_path, monkeypatch):
     assert "not installed" not in answer(*KEEP, *NO_SERVICES, ("by itself", ""))[1]
 
 
+def test_the_programs_that_the_page_shows(monkeypatch):
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None)
+    assert setup.missing_programs() == [(name, without) for _, name, without in setup.HELPERS]
+    monkeypatch.setattr(setup.shutil, "which", lambda name: name if name != "magick" else None)
+    assert setup.missing_programs() == []
+
+
+def test_why_slskd_does_not_answer(slskd, monkeypatch):
+    assert setup.slskd_problem(slskd, KEY) == ""
+    assert "refused the API key" in setup.slskd_problem(slskd, KEY + "2")
+    assert "slskd_key" in setup.slskd_problem(slskd, "")
+    assert "does not answer" in setup.slskd_problem("http://127.0.0.1:9", KEY)
+    with socket.create_server(("127.0.0.1", 0)) as silent:  # It takes the call, and says nothing.
+        monkeypatch.setattr(setup, "PATIENCE", 0.2)
+        start = time.monotonic()
+        assert "does not answer" in setup.slskd_problem(f"http://127.0.0.1:{silent.getsockname()[1]}", KEY) and time.monotonic() - start < 5
+    for other in ({"error": "x"}, [1], [{"name": "x"}]):  # Another program, that also speaks JSON.
+        monkeypatch.setattr(soulseek.Slskd, "call", lambda *_, answer=other, **__: answer)
+        assert "is not slskd" in setup.slskd_problem(slskd, KEY)
+    records.secrets.clear()
+
+
 def test_a_timer_that_cannot_start(answer, tmp_path, monkeypatch):
     def switch(on):
         raise ValueError("no user bus")
@@ -194,11 +217,13 @@ def test_without_a_terminal():
     assert result.returncode == 2 and "tunedex config" in result.stderr and not result.stdout and not config.CONFIG_PATH.exists()
 
 
-@pytest.mark.parametrize(("reply", "code"), [("n", 2), (EOFError, 2), (KeyboardInterrupt, 130)])
-def test_plain_tunedex_offers_it(answer, reply, code, calls):
-    found, text = answer(("Set up tunedex now", reply), words=())
-    assert found == code and calls() == [] and not config.CONFIG_PATH.exists()
-    assert code == 130 or "tunedex setup" in text
+@pytest.mark.parametrize(("reply", "code"), [("n", 0), (EOFError, 0), (KeyboardInterrupt, 130)])
+def test_plain_tunedex_offers_it(answer, monkeypatch, reply, code):
+    """Without it, the page opens with its own setup."""
+    opened = []
+    monkeypatch.setattr(ui, "run", lambda library, sources, *_: opened.append((library, sources)) or 0)
+    assert answer(("Set up tunedex now", reply), words=())[0] == code
+    assert opened == ([] if code else [(None, [])]) and not config.CONFIG_PATH.exists()
 
 
 def in_a_terminal(words, answers):

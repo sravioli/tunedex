@@ -74,15 +74,24 @@ def person(tmp_path, monkeypatch, capfd):
     return run
 
 
+def wrong_values(folder) -> list[dict[str, str]]:
+    """What `config` refuses, of the settings that the setup screen of the page can send too. A line for each source."""
+    return [{"source": f"{folder}/gone"}, {"source": f"{folder}/lib/x"}, {"source": f"{folder}/in\n{folder}/in/A"}, {"library": ""},
+            {"slskd_url": "localhost:5030"}, {"slskd_url": "file:///etc"}]
+
+
+def as_words(values: dict[str, str]) -> list[str]:
+    return [f"{name}={line}" for name, value in values.items() for line in value.split("\n")]
+
+
 def test_config_sets_all_or_none(tmp_path, person):
     library, source = tmp_path / "lib", tmp_path / "in"
     assert person(f"library={library}", f"source={source}", "keep=clean")[0] == 0
     before = config.CONFIG_PATH.read_text()
     (tmp_path / "in2").mkdir()
-    for wrong in (["keep=radio", "prefer=small"], ["keep=loud"], ["keep=radio", f"source={tmp_path}/gone"], ["keep=radio", f"source={library}/x"],
-                  ["keep=radio", "library="], ["slskd_url=localhost:5030"], ["slskd_url=file:///etc"], ["bad=1"], ["keep=radio", "library"],
+    for wrong in (["keep=radio", "prefer=small"], ["keep=loud"], ["bad=1"], ["keep=radio", "library"],
                   ["keep=radio", "keep=clean"], ["keep=radio", "slskd_key=secret"], ["keep=radio", "slskd_key=-"],
-                  [f"source={source}", f"source={source}/A"]):
+                  *(["keep=radio", *as_words(values)] for values in wrong_values(tmp_path))):
         code, out, err = person(*wrong)
         assert code == 2 and err and config.CONFIG_PATH.read_text() == before, wrong
     assert person("keep=", f"source={source}", f"source={tmp_path}/in2")[0] == 0

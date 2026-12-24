@@ -418,20 +418,32 @@ function country(code) {
 // ---- Settings
 const field = (id, label, hint = '', more = '') => `<div class="field"><label for="${id}">${label}</label><input type="text" id="${id}" ${more}>${hint && `<p class="muted">${hint}</p>`}</div>`;
 const choice = (id, label, options, hint) => `<div class="field"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select><p class="muted">${hint}</p></div>`;
+const part = (title, about, fields) => `<section class="about"><div><h2>${title}</h2><p class="muted">${about}</p></div><div class="panel">${fields}</div></section>`;
+const secret = (id, label, saved, yes, no) => field(id, label, saved ? yes : no, `autocomplete="off" ${saved ? 'placeholder="••••••••••••"' : ''}`).replace('type="text"', 'type="password"');
+const folders = (more = '') => field('set-library', 'Library folder', `tunedex ties its records to this path, so do not rename the folder later.${more}`, 'required')
+  + '<div class="field"><label for="set-source">Source folders</label><textarea class="textarea" id="set-source" rows="1"></textarea><p class="muted">Where the album folders to import are. One folder per line.</p></div>';
+const services = ({slskd_key: slskd, genius_token: token}, check = '') => secret('set-slskd_key', 'slskd API key', slskd, 'A key is saved. Type a new one to replace it.', 'Downloads from Soulseek. The README tells how to make one.')
+  + field('set-slskd_url', 'slskd address', 'Leave it as it is if slskd runs on this computer.', 'placeholder="http://127.0.0.1:5030"') + check
+  + secret('set-genius_token', 'Genius token', token, 'A token is saved. Genius is the last source of lyrics.', 'Adds Genius as the last source of lyrics.');
+const byItself = (timer = true) => `<label class="toggle"><span><b>Import new folders by themselves</b><span class="muted">${timer ? 'Every 5 minutes, sure matches only. Folders wait until nothing new arrived for half an hour.' : 'This needs systemd, which is not here.'}</span></span><input class="input" type="checkbox" role="switch" id="set-auto" ${timer ? '' : 'disabled'}></label>`;
+// While there is no library: in place of every page. The form is the one of Settings.
+function setup() {
+  return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
+    ${part('Folders', 'Where your music is and where new music arrives.', folders(' If it is not there yet, the first import makes it.') + byItself(state.setup.timer))}
+    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, `<div class="actions">${button('Check slskd', 'outline', 'data-check-slskd')}</div>`))}
+    ${part('Programs', 'tunedex uses them for some of its work.', (state.setup.programs.map(({name, without}) => `<div><b>${e(name)} is not installed</b><p class="muted">Without it: ${e(without).replace(/`([^`]+)`/g, '<code>$1</code>')}.</p></div>`).join('') || '<p class="muted">All of them are installed.</p>')
+      + `<div class="actions">${button('Check again', 'outline', 'data-refresh')}</div>`)}
+    <div class="head"><div><p class="muted">Will be saved in ${e(state.settings.path)}</p></div><button class="btn">Save</button></div></form>`;
+}
 function general() {
   const {genius_token: token, slskd_key: slskd} = state.settings.values;
-  const part = (title, about, fields) => `<section class="about"><div><h2>${title}</h2><p class="muted">${about}</p></div><div class="panel">${fields}</div></section>`;
-  const secret = (id, label, saved, yes, no) => field(id, label, saved ? yes : no, `autocomplete="off" ${saved ? 'placeholder="••••••••••••"' : ''}`).replace('type="text"', 'type="password"');
   return `<form id="settings" style="display:contents">
-    ${part('Folders', 'Where your music is and where new music arrives.', field('set-library', 'Library folder', 'tunedex ties its records to this path, so do not rename the folder later.', 'required')
-      + '<div class="field"><label for="set-source">Source folders</label><textarea class="textarea" id="set-source" rows="1"></textarea><p class="muted">Where the album folders to import are. One folder per line.</p></div>'
+    ${part('Folders', 'Where your music is and where new music arrives.', folders()
       + field('set-old', 'Old library', 'The library that this one replaces. Sets up the “Left to rebuild” filter in Library.', 'placeholder="Not set"')
-      + '<label class="toggle"><span><b>Import new folders by themselves</b><span class="muted">Every 5 minutes, sure matches only. Folders wait until nothing new arrived for half an hour.</span></span><input class="input" type="checkbox" role="switch" id="set-auto"></label>')}
+      + byItself())}
     ${part('What to keep', 'Used when a song or album exists in several versions.', choice('set-keep', 'Version of a song', [['', 'No preference'], ['explicit', 'Explicit (album version)'], ['clean', 'Clean'], ['radio', 'Radio edit']], 'For missing songs and duplicate albums.')
       + choice('set-prefer', 'Edition of an album', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.'))}
-    ${part('Connections', 'Optional services. Saved keys are never shown.', secret('set-slskd_key', 'slskd API key', slskd, 'A key is saved. Type a new one to replace it.', 'Downloads from Soulseek. The README tells how to make one.')
-      + field('set-slskd_url', 'slskd address', 'Leave it as it is if slskd runs on this computer.', 'placeholder="http://127.0.0.1:5030"')
-      + secret('set-genius_token', 'Genius token', token, 'A token is saved. Genius is the last source of lyrics.', 'Adds Genius as the last source of lyrics.')
+    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values)
       + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
@@ -469,8 +481,8 @@ function draw() {
   }
   if (!state) return;
   const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== (location.hash || '#library');
-  const inbox = arrived().length + onTheWay().length + broken().length + importRows().length + stuck().length;
-  const nav = [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
+  const inbox = state.setup ? 0 : arrived().length + onTheWay().length + broken().length + importRows().length + stuck().length;
+  const nav = state.setup ? '' : [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
   if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
   if (!moved && holding()) { late = true; return; }
@@ -478,9 +490,9 @@ function draw() {
     seen[place] = scrollY;
     if (location.hash === '' || location.hash.startsWith('#library')) from = location.hash || '#library';
   }
-  if (page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!['genius_token', 'slskd_key'].includes(k) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
+  if (state.setup || page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!['genius_token', 'slskd_key', ...(state.setup ? ['old', 'keep', 'prefer'] : [])].includes(k) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
   form.group ??= 'artist'; form.which ??= 'all'; form['check-unchecked'] ??= true;
-  const html = pages[page](rest);
+  const html = state.setup ? setup() : pages[page](rest);
   if (html !== shown || moved) keepFocus(() => {
     $('view').innerHTML = shown = html;
     for (const [id, value] of Object.entries(form)) { const input = $(id); if (input?.type === 'checkbox') input.checked = value; else if (input) input.value = value; }
@@ -645,7 +657,14 @@ async function load() {
     const now = await call(`/api/state?${have()}`);
     if (mine !== loads) return true;
     now.looking ??= []; // An older tunedex does not send them.
+    if (state?.setup && !now.setup) { // It has a library now, from here or from a terminal.
+      Object.keys(form).filter(name => name.startsWith('set-')).forEach(name => { delete form[name]; edited.delete(name); });
+      place = '#setup';
+      location.hash = now.sources.length ? '#inbox' : '#library';
+    }
+    const first = !state || state.setup;
     state = now;
+    if (first && !state.setup) loadRecent();
     for (const w of state.waiting) w.folders?.forEach((folder, i) => { const songs = w.parts?.[folder]; names[folder] = songs ? [by(list(songs), w.artist), w.joins ? w.joins.split(' – ').slice(1).join(' – ') : w.album] : [i ? folder.split('/').pop() : by(w.album || w.name, w.artist)]; });
     takeJob(state.job); draw(); loadDownloads(); follow();
     return true;
@@ -663,7 +682,7 @@ async function poll() {
 }
 let looking = false, idle = 0;
 async function loadDownloads() {
-  if (looking || !state?.settings.values.slskd_key || document.hidden || route()[0] === 'settings') return;
+  if (looking || state?.setup || !state?.settings.values.slskd_key || document.hidden || route()[0] === 'settings') return;
   looking = true;
   let now;
   try { now = await call('/api/downloads'); } catch (error) { now = {error: error.message}; }
@@ -680,6 +699,7 @@ async function loadDownloads() {
 async function look() {
   if (away || !state) return load();
   if (document.hidden) return;
+  if (state.setup) return load(); // A terminal may set the library.
   if (!polling && !starting) try { // Another window, or the repair of the downloads, may have started a task.
     const now = await getJob();
     if (!polling && now.number !== job.number) { takeJob(now); draw(); follow(); load(); } // Which folders are ready depends on it.
@@ -794,8 +814,23 @@ async function saveSettings(values) {
     Object.keys(values).forEach(k => { delete form[`set-${k}`]; edited.delete(`set-${k}`); }); // Not what was typed in other fields.
     shown = ''; // The fields go back to what is saved.
     await load(); say('Settings saved');
-  } catch (error) { fail(error.message); }
+  } catch (error) { await load(); fail(error.message); } // All but the automatic import may be saved.
   finally { if (save) save.disabled = false; }
+}
+// A button that is off loses the focus: give it back, unless the person went on.
+async function hold(b, work) {
+  const signed = sign(b), had = document.activeElement === b;
+  b.disabled = true;
+  await work();
+  b.disabled = false;
+  if (had && [document.body, b].includes(document.activeElement)) twin('button', signed)?.focus({preventScroll: true});
+}
+async function checkSlskd() {
+  say('Asking slskd…');
+  try {
+    const {problem} = await call('/api/slskd', {url: form['set-slskd_url'] || '', key: form['set-slskd_key'] || ''});
+    if (problem) fail(problem); else say('slskd answers');
+  } catch (error) { fail(error.message); }
 }
 
 // ---- Events
@@ -838,7 +873,7 @@ document.addEventListener('click', async event => {
   else if ('done' in d) { closed = true; drawJob(job); }
   else if ('undo' in d) { $('notice').hidePopover(); undoing?.(); }
   else if ('hush' in d) $('notice').hidePopover();
-  else if ('refresh' in d) { b.disabled = true; if (await load()) say('The list is up to date'); b.disabled = false; }
+  else if ('refresh' in d) hold(b, async () => { if (await load()) say('The list is up to date'); });
   else if ('options' in d) openOptions();
   else if (d.copy) { try { await navigator.clipboard.writeText(d.copy); say(d.said); } catch { fail('The browser did not allow copying'); } }
   else if (d.clear) { form[d.clear] = ''; draw(); $(d.clear)?.focus(); }
@@ -849,6 +884,7 @@ document.addEventListener('click', async event => {
   else if ('retryall' in d) askFor(broken().map(retryOf));
   else if (d.hide) { delete downloads[d.hide]; state.looking = state.looking.filter(l => l.id !== d.hide); draw(); if (await act('/api/hide-download', {id: d.hide})) say('Removed from the list'); }
   else if (d.spectrum) openSpectrum(d.spectrum);
+  else if ('checkSlskd' in d) hold(b, checkSlskd);
   else if (d.ok) { $('spectrum').close(); mark(d.ok, true); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
   else if (d.notok) { mark(d.notok, false); act('/api/ok', {path: d.notok, ok: false}); }
   else if (d.nohires) { state.noHires.push(d.nohires); draw(); hide('/api/no-hires', {name: d.nohires, recorded: true}, {name: d.nohires, recorded: false}, `“${d.nohires}”`); }
@@ -945,4 +981,3 @@ setInterval(look, 5000);
 setInterval(() => { if (state?.automatic && !document.hidden && !busy()) load(); }, 60000); // The timer imports without this page.
 $('view').innerHTML = LOADING;
 load();
-loadRecent();

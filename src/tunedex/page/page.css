@@ -26,7 +26,7 @@ svg.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 
 main{display:flex;flex-direction:column;gap:24px;padding:32px;width:100%;max-width:1600px;outline:none!important}
 .head{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
-.head>div:first-child{flex:1 1 240px;display:grid;gap:4px}
+.head>div:first-child{flex:1 1 240px;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
 h1,.head h2{font-size:24px;line-height:32px;font-weight:600}
 h2,h3{font-size:16px;line-height:24px;font-weight:500}
 .search{position:relative;width:320px;max-width:100%}
@@ -87,7 +87,7 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 .release .text{flex:1 1 240px;display:grid;gap:3px}
 
 .about{display:grid;grid-template-columns:300px minmax(0,1fr);gap:40px;align-items:start}
-.about>div:first-child{display:grid;gap:4px}.about>.panel{gap:20px}
+.about>div:first-child{display:grid;gap:4px}.about>.panel{gap:20px;grid-template-columns:minmax(0,1fr)}
 .field{gap:6px}.field>label,.field label b{font-size:14px;line-height:20px;font-weight:500}
 .field>textarea{min-height:38px;resize:vertical;field-sizing:content}.field>select{width:100%}
 .toggle{display:flex;gap:16px;align-items:center}.toggle>span{flex:1;display:grid;gap:4px}
@@ -146,7 +146,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 .songs.plain td:nth-child(2){width:100%}
 .ghosted{background:var(--muted);border-radius:8px;aspect-ratio:1}.line{height:12px;border-radius:6px;background:var(--muted);width:70%}
 
-@media(max-width:1000px){.about{grid-template-columns:1fr;gap:14px}}
+@media(max-width:1000px){.about{grid-template-columns:minmax(0,1fr);gap:14px}}
 @media(max-width:767px){
   html{scroll-padding-bottom:160px} /* What gets the focus is not behind the bar. */
   body{display:block}
@@ -159,7 +159,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   #side{position:fixed;z-index:4;inset:auto 0 0;height:auto;padding:0;gap:0;flex-direction:column-reverse;overflow:visible}
   #nav{grid-template-columns:repeat(4,1fr);width:100%;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:0;border-top:1px solid var(--border)}
   #nav a{flex-direction:column;gap:4px;padding:8px 4px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
-  #nav a[aria-current]{color:var(--foreground)}#nav small{display:none}
+  #nav a[aria-current]{color:var(--foreground)}#nav small,#nav:empty{display:none}
   #activity{width:100%;display:flex;gap:12px;align-items:center;padding:8px 16px;border:0;border-radius:0;background:var(--card)}
   #activity>div:first-child{flex:1;min-width:0}#activity .what,#activity .who{display:inline;font-size:14px;line-height:20px;font-weight:500;color:var(--foreground)}
   #activity .who{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

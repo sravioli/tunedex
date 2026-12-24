@@ -1,5 +1,6 @@
 """The page runs the commands and reads their records."""
 
+import inspect
 import json
 import os
 import re
@@ -11,14 +12,17 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 from beets.library import Item, Library
+from test_config import as_words, wrong_values
+from test_setup import KEY, slskd  # noqa: F401 (a fixture)
+from test_tunedex import flac
 
-from tunedex import cli, config, importer, records, ui
+from tunedex import auto, cli, config, discography, importer, records, setup, ui
 
 
 @pytest.fixture
@@ -180,8 +184,44 @@ def test_plain_tunedex_when_another_program_has_the_port(person, plain, calls, c
     assert calls() == [] and "Another program" in capsys.readouterr().err
 
 
-def test_plain_tunedex_without_a_library(plain, calls, capsys):
-    assert plain(0) == 2 and "tunedex setup" in capsys.readouterr().err and calls() == []
+@pytest.mark.parametrize("words", [[], ["ui", "--port=0"]])
+def test_tunedex_without_a_library_opens_the_setup(words, calls):
+    script = f"import sys; from tunedex import cli, ui; ui.PORT = 0; sys.argv = ['tunedex', *{words}]; sys.exit(cli.main())"
+    with subprocess.Popen([sys.executable, "-u", "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True) as run:
+        lines = [run.stdout.readline() for _ in range(3)]
+        until(calls)
+        url = lines[2].split()[1]
+        with urllib.request.urlopen(f"{url}api/state") as answer:
+            state = json.load(answer)
+        run.terminate()
+    assert "set it on the page" in lines[0] and run.returncode == 0 and calls()[0] == f"browser {url}"
+    assert state["library"] == "" and state["setup"] and not config.CONFIG_PATH.exists()
+
+
+def test_folders_without_a_library(tmp_path, monkeypatch, capsys):
+    opened = []
+    monkeypatch.setattr(ui, "run", lambda library, *_: opened.append(library) or 0)
+    for words, code in ((["--source", str(tmp_path)], 2), (["--old", str(tmp_path)], 2), (["--library", str(tmp_path / "lib")], 0)):
+        monkeypatch.setattr(sys, "argv", ["tunedex", "ui", *words])
+        assert cli.main() == code and ("--library" in capsys.readouterr().err) == bool(code)
+    assert opened == [tmp_path / "lib"]
+
+
+@pytest.mark.parametrize("text", ["library = [", "library = 3", "source = 5"])
+def test_settings_that_cannot_be_read(plain, calls, capsys, text):
+    config.CONFIG_PATH.parent.mkdir(parents=True)
+    config.CONFIG_PATH.write_text(text)
+    assert plain(0) == 2 and str(config.CONFIG_PATH) in capsys.readouterr().err and calls() == []
+
+
+def test_a_second_start_without_a_library(tmp_path, plain, calls, capsys):
+    with served(ui.Site(None, [], None)) as ask:
+        assert plain(ask.port) == 0 and calls() == [f"browser http://127.0.0.1:{ask.port}/"]
+        with pytest.raises(config.Failed, match="without a library"):
+            ui.run(tmp_path / "lib", [], None, ask.port, True, ("library",))
+    with served(ui.Site(tmp_path / "lib", [], None, ("library",))) as ask:
+        assert plain(ask.port) == 1 and str(tmp_path / "lib") in capsys.readouterr().err
+    assert len(calls()) == 1
 
 
 def test_plain_tunedex_opens_the_page(person, calls):
@@ -200,21 +240,32 @@ def opened(folder, given=()):
     return site
 
 
-def asks(site, path, body=None, **headers):
-    """A request to the page: (status, answer, headers)."""
+@contextmanager
+def served(site):
+    """The page of `site`. Gives what asks it: (status, answer, headers)."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
     server.RequestHandlerClass = ui.handler(site, server.server_port)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    names = {name.replace("_", "-"): value for name, value in headers.items()} | ({"X-Tunedex": "1"} if body is not None else {})
-    request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}", None if body is None else json.dumps(body).encode(), names)
+
+    def ask(path, body=None, **headers):
+        names = {name.replace("_", "-"): value for name, value in headers.items()} | ({"X-Tunedex": "1"} if body is not None else {})
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}", None if body is None else json.dumps(body).encode(), names)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return answer.status, answer.read().decode(errors="replace"), answer.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode(), exc.headers
+    ask.port = server.server_port
     try:
-        with urllib.request.urlopen(request, timeout=30) as answer:
-            return answer.status, answer.read().decode(), answer.headers
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode(), exc.headers
+        yield ask
     finally:
         server.shutdown()
         server.server_close()
+
+
+def asks(site, path, body=None, **headers):
+    with served(site) as ask:
+        return ask(path, body, **headers)
 
 
 def test_small_things_do_not_wait_for_a_long_task(person):
@@ -494,3 +545,143 @@ def test_the_spectrum_of_a_short_song(person, seconds):
     site = opened(person)
     site.verdicts_record.write_text(json.dumps({str(path): {"stamp": "s", "notes": [], "ok": False, "limit": 0} for path in (song, person / "lib/gone.flac")}))
     assert site.spectrogram(str(song)).startswith(b"\x89PNG") and site.spectrogram(str(person / "lib/gone.flac")) is None
+
+
+# ---- Without a library: the setup
+
+MINE = '# mine\nkeep = "clean"  # for the car\n'
+
+
+@pytest.fixture
+def new(tmp_path):
+    """The page of a person who has no library yet, but some settings."""
+    (tmp_path / "in/Muse").mkdir(parents=True)
+    config.CONFIG_PATH.parent.mkdir(parents=True)
+    config.CONFIG_PATH.write_text(MINE)
+    return ui.Site(None, [], None)
+
+
+def test_without_a_library_only_the_setup_answers(new, tmp_path):
+    config.CONFIG_PATH.write_text(f'{MINE}source = "{tmp_path}/in"\nslskd_key = "a-secret-key"\n')
+    before = config.CONFIG_PATH.read_bytes()
+    ours = {"/api/state", "/api/settings", "/api/slskd"}
+    paths = set(re.findall(r'"(/[\w/-]+)"', inspect.getsource(ui.handler)))
+    assert paths > {"/api/run", "/api/queue", "/api/job", "/api/trash", "/cover", "/file"}
+    with served(new) as ask:
+        start = time.monotonic()
+        status, text, _ = ask("/api/state")
+        assert time.monotonic() - start < 1  # SC-005
+        state = json.loads(text)
+        assert status == 200 and state["library"] == "" and set(state["setup"]) == {"programs", "timer"}
+        assert state["sources"] == state["albums"] == state["waiting"] == [] and not state["job"]["running"]
+        assert state["settings"]["values"]["source"] == f"{tmp_path}/in" and state["settings"]["values"]["slskd_key"] is True and "a-secret" not in text
+        for path in paths - ours:
+            for body in (None, {"folder": "x", "name": "x"}):
+                status, text, _ = ask(path, body)
+                assert status == 409 and "library" in json.loads(text)["error"], path
+        for path in ours:
+            assert ask(path, {}, Sec_Fetch_Site="cross-site")[0] == 403, path
+        for path in ui.PAGE_FILES:
+            assert ask(path)[0] == 200
+    assert config.CONFIG_PATH.read_bytes() == before and not new.job.running
+    assert "setup" not in ui.Site(tmp_path / "lib", [], None).state()
+
+
+def test_a_refused_setup_changes_nothing(new, tmp_path):
+    right = {"library": f"{tmp_path}/lib", "source": f"{tmp_path}/in", "slskd_url": ""}
+    with served(new) as ask:
+        for text in (MINE, None):
+            config.CONFIG_PATH.write_text(text) if text else config.CONFIG_PATH.unlink()
+            for wrong in wrong_values(tmp_path) if text else wrong_values(tmp_path)[:1]:
+                status, answer, _ = ask("/api/settings", right | wrong | {"auto": False})
+                with pytest.raises(ValueError) as said:
+                    ui.call("config", *as_words(right | wrong))
+                assert status == 400 and json.loads(answer)["error"] == str(said.value), wrong
+                assert (config.CONFIG_PATH.read_text() if config.CONFIG_PATH.exists() else None) == text
+    assert new.library is None and "setup" in new.state()
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_from_the_setup_to_an_import(new, tmp_path):
+    flac(tmp_path / "in/Muse/1.flac", 44100, title="Uno", artist="Muse", albumartist="Muse", album="Showbiz", track=1)
+    with served(new) as ask:
+        # Two windows: the last one counts. The library folder is not there yet.
+        for library in ("first", "lib"):
+            assert ask("/api/settings", {"library": f"{tmp_path}/{library}", "source": f"{tmp_path}/in", "slskd_url": "", "auto": False})[0] == 200
+        state = json.loads(ask("/api/state")[1])
+        assert state["library"] == f"{tmp_path}/lib" and "setup" not in state and [folder["album"] for folder in state["waiting"]] == ["Showbiz"]
+        assert config.CONFIG_PATH.read_text().startswith(MINE)
+        assert new.job.queue_file == ui.inbox.queue_path(config.organizer_library_db(tmp_path / "lib"))
+        assert ask("/api/run", {"tool": "import", "folders": [f"{tmp_path}/in/Muse"], "as-is": True, "no-lyrics": True, "no-check": True})[0] == 200
+        new.job.thread.join(60)
+        assert [album["album"] for album in json.loads(ask("/api/state")[1])["albums"]] == ["Showbiz"], new.job.lines
+
+
+def test_a_library_from_the_terminal_ends_the_setup(new, tmp_path, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(ui, "REPAIR_CHECK", 0.01)
+    monkeypatch.setattr(discography, "read_record", lambda library_db: seen.append(library_db) or {})
+    threading.Thread(target=new.watch_downloads, daemon=True).start()
+    assert "setup" in new.state()
+    time.sleep(0.1)
+    assert seen == [] and capsys.readouterr().err == ""
+    ui.call("config", f"library={tmp_path / 'lib'}")
+    state = new.state()
+    assert state["library"] == str(tmp_path / "lib") and "setup" not in state and new.job.queue_file
+    until(lambda: new.library_db in seen)
+
+
+@pytest.mark.parametrize("library", [None, "lib"])
+def test_the_check_of_slskd(new, tmp_path, slskd, library):  # noqa: F811
+    site = ui.Site(tmp_path / library, [], None) if library else new
+    with served(site) as ask:
+        def problem(url, key):
+            before = config.CONFIG_PATH.read_bytes()
+            status, text, _ = ask("/api/slskd", {"url": url, "key": key})
+            assert KEY not in text and config.CONFIG_PATH.read_bytes() == before
+            return status, next(iter(json.loads(text).values()))
+        assert problem(slskd, KEY) == (200, "")
+        assert "refused the API key" in problem(slskd, KEY + "2")[1]
+        assert problem(slskd, "")[1] != ""  # None is saved.
+        status, text = problem("localhost:5030", KEY)
+        assert status == 400 and "such as http" in text
+        # The saved key counts if none is typed, but not the saved address: the empty field is what would be saved.
+        config.save_user_settings({"slskd_key": KEY, "slskd_url": slskd})
+        assert problem(slskd, "") == (200, "")
+        ui.soulseek.DEFAULT_URL, usual = "http://127.0.0.1:9", ui.soulseek.DEFAULT_URL
+        try:
+            assert "does not answer at http://127.0.0.1:9" in problem("", "")[1]
+        finally:
+            ui.soulseek.DEFAULT_URL = usual
+    records.secrets.clear()
+
+
+def test_the_setup_is_saved_without_slskd_and_programs(new, tmp_path, monkeypatch):
+    which = shutil.which
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None if name in ("fpcalc", "systemctl") else which(name) or name)
+    state = new.state()["setup"]
+    assert [program["name"] for program in state["programs"]] == ["fpcalc (Chromaprint)"] and "sound" in state["programs"][0]["without"] and not state["timer"]
+    monkeypatch.setattr(setup.shutil, "which", lambda name: which(name) or name)
+    assert new.state()["setup"] == {"programs": [], "timer": True}
+    monkeypatch.setattr(setup.shutil, "which", lambda name: None)
+    assert len(new.state()["setup"]["programs"]) == len(setup.HELPERS)
+    new.save_settings({"library": f"{tmp_path}/lib", "source": "", "slskd_url": "http://127.0.0.1:9", "slskd_key": KEY, "auto": False})
+    assert new.library == tmp_path / "lib" and config.user_setting("slskd_key") == KEY
+    records.secrets.clear()
+
+
+def test_the_automatic_import_of_the_setup(new, tmp_path, monkeypatch):
+    form = {"library": f"{tmp_path}/lib", "source": "", "slskd_url": "", "auto": True}
+    with pytest.raises(ValueError, match="needs a source folder"):
+        new.save_settings(dict(form))
+    assert config.CONFIG_PATH.read_text() == MINE and new.library is None and not auto.is_on()
+    call = ui.call
+
+    def without_systemd(*command, **options):
+        if command[0] == "auto":
+            raise ValueError("no systemd here")
+        return call(*command, **options)
+    monkeypatch.setattr(ui, "call", without_systemd)
+    with pytest.raises(ValueError, match="settings are saved, but not the automatic import: no systemd"):
+        new.save_settings(form | {"source": f"{tmp_path}/in"})
+    assert new.library == tmp_path / "lib" and "setup" not in new.state() and not auto.is_on()

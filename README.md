@@ -19,6 +19,9 @@ every update: a `git pull` brings the new code, but not the packages that it nee
 Ctrl+C changes nothing. It also names the helper programs that are missing, which you install yourself:
 without ffmpeg nothing can be imported; flac, fpcalc (Chromaprint) and ImageMagick are optional.
 
+You can do the same in the browser: while no library is set, `tunedex ui` opens the page with a setup screen. It saves
+everything at once, and the page goes on to the Inbox. "Check slskd" tries the address and the key before you save.
+
 ## Configuration
 
 The settings are in `~/.config/tunedex/config.toml`. The commands work on its `library`. `tunedex config` shows
@@ -67,7 +70,7 @@ lyrics, but never takes less sure ones.
 tunedex COMMAND [OPTIONS] [ARGUMENTS]
 ```
 
-`tunedex` alone opens the page, or the one that runs already. Without a library it offers the setup. `tunedex -h` lists the commands, `tunedex COMMAND -h` the options of
+`tunedex` alone opens the page, or the one that runs already. Without a library it offers the setup in a terminal; otherwise, or after a no, the page has it. `tunedex -h` lists the commands, `tunedex COMMAND -h` the options of
 one. The commands work on the `library` of the settings; `--library DIR` names another one (not for `auto`, `config` and `setup`).
 
 **Everyday**
@@ -80,7 +83,7 @@ one. The commands work on the `library` of the settings; `--library DIR` names a
 | `tunedex check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. `--new-audio` only looks for fake quality in the tracks that were not analyzed yet. `--fine FILE` says that a suspect track is genuine, `--not-fine FILE` takes that back. |
 | `tunedex download` | Find, from MusicBrainz, the songs that your albums lack, show them, ask, and download them from Soulseek with slskd (see below). `--list` stops after the list. `--output FILE.csv` also writes it to a file with Exportify's columns, `--output FILE.m3u8` as an M3U of MusicBrainz links. Leaves out the songs you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live songs; with `--keep VERSION` (or `keep` in the settings), also the other versions of a song you have in that version. `--live` keeps live songs, `--no-fingerprint` matches by title and length only. |
 | `tunedex auto` | Import what arrives in `source` by itself: `--on` and `--off` (see below). |
-| `tunedex ui` | The page, with options: `--source DIR`, `--old DIR`, `--port N`, `--no-browser`. |
+| `tunedex ui` | The page, also without a library: it then sets one up. Options: `--source DIR`, `--old DIR`, `--port N`, `--no-browser`. |
 
 **One album**, by its folder
 
@@ -280,7 +283,7 @@ imports with their logs, as long as systemd keeps those.
 
 ## The page
 
-`tunedex ui` runs the commands above from the browser: each button is a command that you can also type. It has four sections:
+`tunedex ui` runs the commands above from the browser: each button is a command that you can also type. Without a library it shows only the setup. It has four sections:
 
 - **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
   (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
@@ -385,7 +388,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/cli.py` | Command line: parses the commands and calls the modules below. |
 | `src/tunedex/moved.py` | The commands of version 0.4.0 that have another form now. |
 | `src/tunedex/config.py` | Paths, the `config` command and `config.toml`, and the beets config that tunedex writes. |
-| `src/tunedex/setup.py` | The `setup` command, and the check for helper programs. |
+| `src/tunedex/setup.py` | The `setup` command, and the checks for helper programs and slskd, also for the page. |
 | `src/tunedex/records.py`, `ask.py` | What `--json` writes; the questions to the person. |
 | `src/tunedex/status.py` | The `status` command. |
 | `src/tunedex/scan.py` | Finds the album folders in a source. |

@@ -15,6 +15,23 @@ HELPERS = (
     (("fpcalc",), "fpcalc (Chromaprint)", "songs are not compared by their sound"),
     (("magick", "convert"), "ImageMagick", "nothing is lost, large covers are made smaller with Pillow, which tunedex has"),
 )
+PATIENCE = 10  # Seconds that slskd has to answer.
+
+
+def missing_programs() -> list[tuple[str, str]]:
+    """The helper programs that are not installed, each with what does not work without it."""
+    return [(name, without) for programs, name, without in HELPERS if not any(map(shutil.which, programs))]
+
+
+def slskd_problem(url: str, key: str) -> str:
+    """Why slskd does not work with these. "" if it does."""
+    try:
+        soulseek.connect(url, key).transfers(timeout=PATIENCE)
+    except soulseek.SlskdError as exc:
+        return str(exc)
+    except (AttributeError, KeyError, TypeError):  # Another program, that also speaks JSON.
+        return f"what answers at {url} is not slskd"
+    return ""
 
 
 def questions() -> tuple[dict, bool]:
@@ -62,14 +79,10 @@ def questions() -> tuple[dict, bool]:
         while not fits(slskd_url=(typed := ask.text("slskd address", url) or soulseek.DEFAULT_URL)):
             pass
         url = typed
-        try:
-            soulseek.connect(url, key).transfers(timeout=10)
-            print("  slskd answers.")
+        problem = slskd_problem(url, key)
+        print(f"  {problem or 'slskd answers.'}")
+        if not problem or not ask.yes("Try again?", default=True):
             break
-        except soulseek.SlskdError as exc:
-            print(f"  {exc}")
-            if not ask.yes("Try again?", default=True):
-                break
     if key != known("slskd_key"):
         given["slskd_key"] = key
     if key and url != (known("slskd_url") or soulseek.DEFAULT_URL):
@@ -88,9 +101,8 @@ def questions() -> tuple[dict, bool]:
             given[name] = before if name == "source" else ""
 
     print()
-    for programs, name, without in HELPERS:
-        if not any(map(shutil.which, programs)):
-            print(f"{name} is not installed: {without}.")
+    for name, without in missing_programs():
+        print(f"{name} is not installed: {without}.")
     if not sources:
         return given, False
     if not shutil.which("systemctl"):
