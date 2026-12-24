@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from beets.library import Item, Library
 
-from tunedex import config, importer, records, ui
+from tunedex import cli, config, importer, records, ui
 
 
 @pytest.fixture
@@ -134,6 +134,63 @@ def person(tmp_path):
         (tmp_path / "in" / name / "1.flac").touch()
     config.save_user_settings({"library": str(tmp_path / "lib"), "source": str(tmp_path / "in")})
     return tmp_path
+
+
+@pytest.fixture
+def plain(monkeypatch):
+    """Runs `tunedex` alone, with the page on this port."""
+    def run(port):
+        monkeypatch.setattr(ui, "PORT", port)
+        monkeypatch.setattr(sys, "argv", ["tunedex"])
+        monkeypatch.setattr(sys, "stdin", None)  # As from a menu.
+        return cli.main()
+    return run
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_plain_tunedex_when_a_page_runs(person, plain, calls, capsys, same):
+    if not same:
+        config.save_user_settings({"library": str(person / "more"), "source": str(person / "in")})
+    site = opened(person)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)
+    server.RequestHandlerClass = ui.handler(site, server.server_port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        code = plain(server.server_port)
+    finally:
+        server.shutdown()
+        server.server_close()
+    out, err = capsys.readouterr()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    if same:
+        assert code == 0 and calls() == [f"browser {url}"] and url in out
+    else:  # Its buttons would change the other library.
+        assert code == 1 and calls() == [] and str(person / "lib") in err and "--port" in err
+
+
+def test_plain_tunedex_when_another_program_has_the_port(person, plain, calls, capsys):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)  # It answers with an error.
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert plain(server.server_port) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert calls() == [] and "Another program" in capsys.readouterr().err
+
+
+def test_plain_tunedex_without_a_library(plain, calls, capsys):
+    assert plain(0) == 2 and "tunedex config library=" in capsys.readouterr().err and calls() == []
+
+
+def test_plain_tunedex_opens_the_page(person, calls):
+    script = "import sys; from tunedex import cli, ui; ui.PORT = 0; sys.exit(cli.main())"
+    with subprocess.Popen([sys.executable, "-u", "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True) as run:
+        lines = [run.stdout.readline() for _ in range(3)]
+        until(calls)
+        run.terminate()
+    assert f"Library: {person / 'lib'}\n" == lines[0] and run.returncode == 0
+    assert calls() == [f"browser {lines[2].split()[1]}"]
 
 
 def opened(folder, given=()):

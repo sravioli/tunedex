@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
+import http.client
 import io
 import json
 import os
@@ -32,6 +34,7 @@ from .config import (
     PREFERENCES,
     SECRETS,
     SETTINGS,
+    Failed,
     configured_library,
     missing_list,
     organizer_library_db,
@@ -61,6 +64,7 @@ PAGE_FILES = {
 }
 ENVIRONMENT = {"PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
+PORT = 8765
 LOG_LINES = 2000
 # What the page may load. MusicBrainz's covers come from the Internet Archive, the artists' pictures from Wikimedia.
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self'; "
@@ -1036,13 +1040,34 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+def shown_at(port: int) -> str | None:
+    """The library of the page that runs at this port. None if there is another program."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        connection.request("GET", "/api/state")
+        return json.loads(connection.getresponse().read())["library"]
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return None
+    finally:
+        connection.close()
+
+
 def run(library: Path, sources: list[Path], old: Path | None, port: int, open_browser: bool, given: tuple[str, ...] = ()) -> int:
-    site = Site(library, sources, old, given)
+    """Start the page. If it runs already, open that one, unless the person named folders: it may have others."""
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     except OSError as exc:
-        print(f"Cannot use port {port}: {exc}. Choose another one with --port.", file=sys.stderr)
-        return 1
+        if exc.errno != errno.EADDRINUSE:
+            raise Failed(f"cannot use port {port}: {exc}. Choose another one with `tunedex ui --port N`.") from exc
+        shown = shown_at(port)
+        if shown == str(library) and not given:
+            print(f"The page runs already: http://127.0.0.1:{port}/")
+            if open_browser:
+                webbrowser.open(f"http://127.0.0.1:{port}/")
+            return 0
+        what = f"The page of {shown} runs" if shown else "Another program runs"
+        raise Failed(f"{what} on port {port}. Stop it, or choose another port with `tunedex ui --port N`.") from exc
+    site = Site(library, sources, old, given)
     server.daemon_threads = True
     port = server.server_address[1]
     server.RequestHandlerClass = handler(site, port)

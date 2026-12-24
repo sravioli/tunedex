@@ -90,7 +90,8 @@ def main() -> int:
         if signal.getsignal(name) != signal.SIG_IGN:  # nohup
             signal.signal(name, stop)
     try:
-        return app(prog_name="tunedex", standalone_mode=False) or 0
+        # Alone, also from a menu: the page.
+        return app(sys.argv[1:] or ["ui", f"--port={ui.PORT}"], prog_name="tunedex", standalone_mode=False) or 0
     except WrongUse as exc:
         print(f"tunedex: {exc.format_message()}", file=sys.stderr)
         return exc.exit_code
@@ -656,7 +657,7 @@ def ui_command(
     library: LibraryFolder = None,
     source: Annotated[list[Path], typer.Option("--source", metavar="DIR", help="Folder of album folders to import from (repeatable)")] = [],  # noqa: B006
     old: Annotated[Path | None, typer.Option("--old", metavar="DIR", help="Library that LIBRARY replaces, to see what is left")] = None,
-    port: Annotated[int, typer.Option("--port", help="Port of the page (0: any free one)")] = 8765,
+    port: Annotated[int, typer.Option("--port", help="Port of the page (0: any free one)")] = ui.PORT,
     no_browser: Annotated[bool, typer.Option("--no-browser", help="Do not open the browser")] = False,
 ) -> int:
     """Open a local web page with the albums of LIBRARY, what they miss, the folders of a source to import, the tracks of suspect
