@@ -1,0 +1,260 @@
+# Tasks: CLI as a standalone tool and the engine of the page
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md), [data-model.md](./data-model.md),
+[contracts/commands.md](./contracts/commands.md), [contracts/records.md](./contracts/records.md), [quickstart.md](./quickstart.md)
+
+**Tests**: included. The spec (FR-014) and the constitution (IV) ask for them. A test comes first and fails
+before the code is written. A task that names a test and code in one line also starts with the test.
+
+**Order**: by user story, in the order of the plan's stages. Two stories are not in the order of their priority:
+
+- US2 (P1) comes before US1 (P1): the page's actions become commands first, then all commands get their final names.
+- US5 (P3) comes right after US1: a renamed command must name its replacement from the first day (constitution III).
+
+| Phase | Stage in the plan | Lands on `main` |
+|---|---|---|
+| 1 and 2 | 1: packages and records | together |
+| 3 (US2) | 2: the same actions in both | by itself |
+| 4 (US1) and 5 (US5) | 3: new structure | together |
+| 6 (US3) | 3: the guarantees for scripts | by itself |
+| 7 (US4) | 4: setup | by itself |
+| 8 | 5: small page fixes and release | by itself |
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run at the same time as the other [P] tasks next to it: other files, no waiting for an open task
+- **[US1]** to **[US5]**: the user story in spec.md
+
+## Rules for every task
+
+- Work in a git worktree, never in the main checkout: the installed `tunedex` runs from there.
+- `uv run pytest` and `uv run ruff check .` pass before each commit. Commits have no attribution lines.
+- Never use the real library, settings or network in a test. `tests/conftest.py` gives each test its own folders.
+
+---
+
+## Phase 1: Setup
+
+**Purpose**: the new packages, and an installation with the tested versions
+
+- [ ] T001 Add Typer (below its next minor version), tomlkit, Send2Trash and platformdirs with `uv add` to `pyproject.toml` and `uv.lock`, with the reason for each in the commit message
+- [ ] T002 [P] Give the versions of `uv.lock` to `uv tool install` as constraints in `install.sh` (`uv export`), and do not remove the working command before the new one is installed. Try the whole way with a home folder of its own
+- [ ] T003 [P] Create `tests/test_cli.py` with a helper that runs a command as a real process without a terminal and returns exit code, standard output and error output
+
+---
+
+## Phase 2: Foundational
+
+**Purpose**: Typer, and records, questions and exit codes that every command shares. Command names stay as in 0.4.0.
+
+**⚠️ No user story can start before this phase is done**
+
+### Pin the present behavior
+
+- [ ] T004 Write a table of all 19 commands of 0.4.0 with every option and the place of the library in `tests/test_cli.py`, and test that each form is accepted. It must pass before T007 starts
+- [ ] T005 [P] Test `import SOURCE --auto --notify` as `qbittorrent-hook.sh` calls it, and `auto` as the timer calls it, in `tests/test_hook.py`: the repair first, quiet folders only, a folder without a match again after a day, hidden folders passed over
+- [ ] T006 [P] Test the paths of settings, data and systemd unit folders with and without `XDG_CONFIG_HOME` and `XDG_DATA_HOME` in `tests/test_config.py`, as they are today
+
+### Packages
+
+- [ ] T007 Move the commands from argparse to Typer in `src/tunedex/cli.py` with their present names, options and rules between options: `-h`, no completion options, no decorated traces, no cut-off option names, names of music only as `rich.text.Text`. Replace the parsed `import` arguments that `auto` gets with plain values in `src/tunedex/auto.py` and `src/tunedex/importer.py`
+- [ ] T008 Save settings with tomlkit in `src/tunedex/config.py`, and drop `value_end`. Test in `tests/test_config.py` that comments at the end of a line and inside lists stay, that the file keeps mode 0600 and that a link is followed
+- [ ] T009 Take the settings, data and downloads folders from platformdirs in `src/tunedex/config.py`, `src/tunedex/auto.py` and `src/tunedex/playlist.py`. T006 still passes
+- [ ] T010 Add one shared function for safe writing to `src/tunedex/config.py` and use it instead of the copies in `src/tunedex/strays.py`, `src/tunedex/spectrum.py`, `src/tunedex/discography.py`, `src/tunedex/auto.py`, `src/tunedex/playlist.py` and `src/tunedex/ui.py`
+- [ ] T011 Move folders to the trash with Send2Trash instead of `gio` in `src/tunedex/ui.py`. Test in `tests/test_results.py` that a trash that fails is reported and deletes nothing
+
+### Records
+
+- [ ] T012 Write contract tests in `tests/test_records.py` for the form in `contracts/records.md`: one object per line, only ASCII, names with line breaks, emoji and bytes that are not UTF-8, unknown types and fields passed over, lines of two processes that never mix, a closed pipe
+- [ ] T013 Create `src/tunedex/records.py` to write and read records, with the rules of `data-model.md` for `ProgressRecord.v`, `ProgressRecord.type`, `ProgressRecord.step`, `ProgressRecord.path`, `ProgressRecord.done`, `ProgressRecord.total`, for `ProblemRecord.v`, `ProblemRecord.type`, `ProblemRecord.problem`, `ProblemRecord.path`, `ProblemRecord.text`, and for `ResultRecord.v`, `ResultRecord.type`, `ResultRecord.command`, `ResultRecord.outcome`, `ResultRecord.code`, `ResultRecord.problems`, `ResultRecord.error`, `ResultRecord.data`
+- [ ] T014 Add `--json` to every command but `ui` in `src/tunedex/cli.py`: standard output for records only (`os.dup2`), exactly one result at the end (`data-model.md` `ResultRecord.outcome` and `ResultRecord.code`), also for errors and stops, none for wrong use
+- [ ] T015 Hand the record channel and its lock file to beets in `run_beets` in `src/tunedex/config.py` (`pass_fds`, environment variable), and write the steps of an album through it in `src/beetsplug/album_progress.py`
+- [ ] T016 Create `src/tunedex/ask.py`, the only place that asks: without a terminal or with `--json` a command that will need an answer ends with code 2 before its work starts, so also before a long search, and names the option that answers; a "no" ends with code 1 and outcome `declined`. Use it for the questions in `src/tunedex/albums.py`, `src/tunedex/dedupe.py`, `src/tunedex/playlist.py` and `src/tunedex/hires.py`, for `import` without `--auto` and for `playlist` without a CSV. Tests in `tests/test_cli.py`
+
+### Every command reports
+
+- [ ] T017 Write progress, problems and `data` of `import` and `auto` in `src/tunedex/importer.py`, `src/tunedex/notify.py` and `src/tunedex/auto.py`. Albums that `--auto` skips, with the reason, and videos that were left out are in `data` and leave the code at 0. An error of beets in a late step is the problem `step failed`. Test both in `tests/test_results.py`
+- [ ] T018 [P] Write progress, problems and `data` of `check` and `lyrics` in `src/tunedex/check.py` and `src/tunedex/lyrics/__init__.py`, with the counts `word`, `line`, `plain`, `none` and `kept`. The warnings of `check` are in `data`, not problems
+- [ ] T019 [P] Write progress, problems (`not downloaded`, `service`) and `data` of `missing`, `download`, `repair`, `better` and `discography` in `src/tunedex/missing.py`, `src/tunedex/soulseek.py` and `src/tunedex/discography.py`
+- [ ] T020 [P] Write progress, problems (`not removed`) and `data` of `dedupe`, `remove`, `rematch` and `replaced` in `src/tunedex/dedupe.py` and `src/tunedex/albums.py`
+- [ ] T021 [P] Write `data` of `backup`, `playlist`, `diff` and `hi-res` in `src/tunedex/backup.py`, `src/tunedex/playlist.py`, `src/tunedex/diff.py` and `src/tunedex/hires.py`
+- [ ] T022 Test in `tests/test_records.py` that each command that exists by now gives every `data` key, step and problem name that `contracts/records.md` lists for it, and no other, also when there is nothing to report. An old command uses the name and the `data` of its new form
+- [ ] T023 Test Ctrl+C, SIGTERM and SIGHUP for each long command in `tests/test_safety.py`: code 130, outcome `stopped`, a library that stays usable, and a second run that finishes. Correct `src/tunedex/cli.py` where one fails
+
+### The page reads the records
+
+- [ ] T024 Run commands with `--json` in `Site.run_commands` in `src/tunedex/ui.py`: read records and log at the same time, ask for no colors, count a missing result as failed, and delete `src/tunedex/progress.py`
+- [ ] T025 Take steps, problems, `Stopped` and failure from the job's records in `src/tunedex/page/page.js`, with a text for each problem name of `contracts/records.md`. Test in `tests/test_page.py` that a step is in the page's state within 2 seconds (SC-008)
+- [ ] T026 Describe `--json` and the exit codes in `README.md`, do "Stage 1" and "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
+
+**Checkpoint**: tunedex works as before, and each command can be read by a program
+
+---
+
+## Phase 3: User Story 2 - The page runs on the CLI (Priority: P1) 🎯 MVP
+
+**Goal**: each button of the page runs a command that a person can type, and the page has no copy of what it does.
+
+**Independent Test**: do each action of the page and its command on two identical copies of a test library. Both
+give the same files, database, records and result.
+
+### Tests for User Story 2
+
+- [ ] T027 [US2] Write a comparison test in `tests/test_page.py` with a table of all actions of the page (each `/api/` request that changes something or starts a task) and the command for each. An action without a command fails the test (SC-001, SC-002)
+
+### New commands, with `--library` from the start
+
+- [ ] T028 [P] [US2] Turn `src/tunedex/matches.py` into `album matches FOLDER...` with `--artist`, `--album` and `--release`, for source folders and library albums. "MusicBrainz did not answer" is a failure, not an empty list. Test in `tests/test_matches.py`
+- [ ] T029 [P] [US2] Create `src/tunedex/inbox.py` from `waiting`, `hidden_folders`, `hide_folders` and `trash` of `src/tunedex/ui.py`: list with `data-model.md` `WaitingFolder.path` and `WaitingFolder.state`, `--hide`, `--show`, `--trash` with `--yes` and `--dry-run`. The trash refuses folders that download, hold other albums or are in the page's saved queue. Test in `tests/test_inbox.py`
+- [ ] T030 [US2] Add the command `config` to `src/tunedex/config.py` with the checks of `save_settings` in `src/tunedex/ui.py` and the rules of `data-model.md` for `Setting.library`, `Setting.source`, `Setting.old`, `Setting.keep`, `Setting.prefer`, `Setting.slskd_url`, `Setting.slskd_key` and `Setting.genius_token`: show, and set one or several with `NAME=VALUE`, checked together and saved all or none; secrets only with `NAME=-`. Test in `tests/test_config.py` that a wrong value saves none of them, that library and sources can move at once, and that no output shows a key
+- [ ] T031 [P] [US2] Add `--new-audio`, `--fine FILE` and `--not-fine FILE` to `check` in `src/tunedex/check.py`, from `start_analysis` and `set_ok` of `src/tunedex/ui.py`. Test in `tests/test_check.py`, with a stop halfway that keeps what was analyzed
+- [ ] T032 [P] [US2] Add `--hide ALBUM` and `--show ALBUM` to `hi-res` in `src/tunedex/hires.py`, from `set_no_hires` of `src/tunedex/ui.py`. Test in `tests/test_results.py`
+- [ ] T033 [US2] Add `--hide ID` and `--show ID` to `download` in `src/tunedex/discography.py`, and show a hidden song or album again when it is downloaded, which only the page does now. `--hide` also ends the daily search for it ("Stop looking"), and `discography ARTIST` remembers the artist as the page does. Test in `tests/test_downloads.py`
+- [ ] T034 [US2] Give `dedupe` in `src/tunedex/dedupe.py` the rows that the page shows (kept folder, reasons, lost titles, songs), incomplete albums with their reason, and `--only FOLDER`. It refuses an album that changed since it was listed. Test in `tests/test_safety.py`
+- [ ] T035 [US2] Keep one list of missing songs per library, `missing.csv` in the output folder, with the rules of `data-model.md` `MissingList`, in `src/tunedex/missing.py`. Each search writes it, and `--output` writes a copy. The page, the download and the daily search in `src/tunedex/discography.py` read it. Test in `tests/test_downloads.py`
+- [ ] T036 [US2] Connect the new commands and options in `src/tunedex/cli.py`, and add their records and `data` to the tests in `tests/test_records.py`
+
+### The page uses them
+
+- [ ] T037 [US2] Start `album matches`, `inbox`, `config`, `check --new-audio`, `--fine`, `--not-fine`, `hi-res --hide` and `download --hide` from `src/tunedex/ui.py`, and delete its own versions. A saved form is one `config` call with all its values, then `auto --on` or `--off` if that changed. Keys go through the standard input, and names that start with `-` are safe
+- [ ] T038 [US2] Run `dedupe --dry-run` for "find" and `dedupe --only FOLDER --yes` for "remove" in `src/tunedex/ui.py`, and delete `find_duplicates`, `remove_duplicates` and the page's own missing list
+- [ ] T039 [US2] Show incomplete duplicates with their reason and not ticked, drop "Also incomplete albums", and take from the server which folders are ready and that an album is asked for once, in `src/tunedex/ui.py` and `src/tunedex/page/page.js`. Test in `tests/test_page.py` what the page's state says of ready folders and of duplicates that cannot be removed
+- [ ] T040 [US2] Let settings changed in the terminal reach the open page, and do not switch the library when a page that was started with another one saves a setting, in `src/tunedex/ui.py`. Test in `tests/test_page.py`
+- [ ] T041 [US2] Start queue entries saved by 0.4.0, and keep and show one that cannot start with its reason, by the rules of `data-model.md` `QueueEntry`, in `src/tunedex/ui.py` and `src/tunedex/page/page.js`. Test in `tests/test_page.py`
+- [ ] T042 [US2] Send a Content-Security-Policy and refuse requests from other sites by `Sec-Fetch-Site`, also for reading, in `src/tunedex/ui.py`. Move the script inside `src/tunedex/page/index.html` to a file, and allow the picture sites that the page uses. Test in `tests/test_page.py`
+- [ ] T043 [US2] Show the first view in under 2 seconds with 1,000 made-up albums and under 5 seconds with 5,000: read the songs once, remember the old library, keep the log short, in `src/tunedex/ui.py`. Measure before and after, and write both numbers in the commit message
+- [ ] T044 [US2] Do "Stage 2" and "Safety" of `quickstart.md`, bring the new commands into `README.md` and the changes of the page into `UI-LEDGER.md`, land on `main`, run `./install.sh` and restart the page
+
+**Checkpoint**: the comparison test passes for every action of the page
+
+---
+
+## Phase 4: User Story 1 - Look after the library from the terminal alone (Priority: P1)
+
+**Goal**: the final commands, a help that shows where to start, `status`, and plain `tunedex`.
+
+**Independent Test**: with a test library and test sources, do every task of the page from the terminal,
+without starting the page.
+
+**Lands together with Phase 5.** T048 to T050 only add something and are commits of their own. T051 to T058 are one
+commit, with the tests of T045: all callers change with the names.
+
+### Tests for User Story 1
+
+- [ ] T045 [US1] Test the final structure in `tests/test_cli.py` against `contracts/commands.md`: each command and option, `--library` everywhere and never positional, each short flag with one meaning, groups in the help, at most 8 everyday commands and 40 lines (SC-003)
+- [ ] T046 [P] [US1] Test `status` in `tests/test_status.py`: the six parts, a command named for each, no network and no slskd, no list of missing songs yet, nothing set up, a drive that is not connected, under 2 seconds with 1,000 made-up albums (SC-005)
+- [ ] T047 [P] [US1] Test plain `tunedex` in `tests/test_page.py`: it opens the page, or the running one, also without a terminal
+
+### Implementation for User Story 1
+
+- [ ] T048 [US1] Add `--dry-run` to `remove`, `rematch`, `replaced`, `backup --restore`, `lyrics` and `playlist` in `src/tunedex/albums.py`, `src/tunedex/backup.py`, `src/tunedex/lyrics/__init__.py` and `src/tunedex/playlist.py`. Test in `tests/test_safety.py` that files, database and records stay the same
+- [ ] T049 [US1] Create `src/tunedex/status.py` from the saved records alone, with failed downloads as FR-005 defines them and `missing` as null without a list. Connect it in `src/tunedex/cli.py`, name the final commands, and add its `data` to `tests/test_records.py`
+- [ ] T050 [US1] Open the page with plain `tunedex`, or the one that runs, in `src/tunedex/cli.py` and `src/tunedex/ui.py`
+- [ ] T051 [US1] Give the commands their final names, groups, `--library` and short flags in `src/tunedex/cli.py`, with `-V` and the exit codes explained in the help
+- [ ] T052 [US1] Make `download` find, show, ask and download in `src/tunedex/missing.py` and `src/tunedex/soulseek.py`, with `--list`, `--from FILE`, `--suspects`, `--repair` and `--album`. It asks only for the missing songs that it found itself (FR-006). `--repair` stays silent when there is nothing to do. Test in `tests/test_downloads.py`: the songs shown and a yes, a no, `--yes`, `--list` with and without `--output`, `--from`, and no terminal, which ends before the search
+- [ ] T053 [US1] Make `import --skipped` replace `retry` in `src/tunedex/cli.py`, with `--list` and the options of `retry`. Test in `tests/test_cli.py`: skipped folders offered, none left, and a folder that is gone
+- [ ] T054 [US1] Use the new forms in `src/tunedex/ui.py`, `src/tunedex/auto.py` and `qbittorrent-hook.sh`. The calls `import SOURCE --auto --notify` and `auto` stay as they are, and T005 still passes
+- [ ] T055 [US1] Name the new commands in all messages of `src/tunedex/`, in `src/beetsplug/` and in `src/tunedex/page/page.js`. Test in `tests/test_cli.py` that no message names a command that does not exist
+- [ ] T056 [US1] Describe the new commands in `README.md` (FR-025)
+
+**Checkpoint**: every task of the page can be done from the terminal
+
+---
+
+## Phase 5: User Story 5 - Move over from the old commands (Priority: P3)
+
+**Goal**: an old command names the new one and does nothing.
+
+**Independent Test**: run each form of the table from T004 that no longer exists, and check the answer.
+
+- [ ] T057 [US5] Change the table of T004 in `tests/test_cli.py`: each form either works as before or prints its replacement with code 2 and changes nothing, also with a library in its old place, `retry --list`, `import SOURCE DESTINATION`, `playlist -n` and cut-off names (SC-009)
+- [ ] T058 [US5] Print the full new command for each old form of `contracts/commands.md` in `src/tunedex/cli.py`, with the values that the person typed, quoted for the shell
+- [ ] T059 [US5] Do "Stage 3" and "Safety" of `quickstart.md`. Land Phases 4 and 5 on `main`, run `./install.sh`, restart the page, and check that the installed timer still runs
+
+**Checkpoint**: old habits lead to the new commands
+
+---
+
+## Phase 6: User Story 3 - Use tunedex in scripts and timers (Priority: P2)
+
+**Goal**: no command waits for an answer that nobody can give, and a script can tell what happened.
+
+**Independent Test**: run every command without a terminal and with `--json`. Each ends by itself, with valid
+records and the right exit code.
+
+The parts are made in Phase 2. Here the final commands are held to them, and what fails is corrected.
+
+- [ ] T060 [US3] Test every final command in `tests/test_cli.py` without a terminal, with and without `--json`: it ends by itself, asks nothing, gives valid records with one result at the end, and has the right exit code (SC-006)
+- [ ] T061 [P] [US3] Test in `tests/test_safety.py` a killed process, a full disk, a source or library drive that is not connected, an album that changed since it was listed, and a reader of the text that goes away (`tunedex check | head`): nothing is lost, nothing counts as success, no error trace and no half-written file
+- [ ] T062 [P] [US3] Test in `tests/test_config.py` that no command, error, record, log or backup shows `slskd_key` or `genius_token`, also when a service answers with an error
+- [ ] T063 [P] [US3] Test in `tests/test_hook.py` that a command says it waits while another one or the page changes the library, and then goes on, and that the hook and the timer unit of 0.4.0 work unchanged (SC-007)
+- [ ] T064 [US3] Correct what T060 to T063 find in `src/tunedex/`, add an example for scripts to `README.md`, do "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
+
+**Checkpoint**: tunedex can be used by a program without surprises
+
+---
+
+## Phase 7: User Story 4 - Set up tunedex in one go (Priority: P2)
+
+**Goal**: from no settings to a first import with 2 commands.
+
+**Independent Test**: start without a settings file, run `tunedex setup`, then import an album without opening
+a settings file.
+
+- [ ] T065 [US4] Test `setup` in `tests/test_setup.py`: from nothing to an import, all present values accepted with an unchanged file, a cancel halfway that changes nothing, a missing helper program, a wrong folder, no terminal
+- [ ] T066 [US4] Create `src/tunedex/setup.py`: library, sources, slskd and Genius with the checks of `config`, helper programs with what does not work without each (ffmpeg, flac, fpcalc, ImageMagick), whether slskd answers, and the automatic import. It saves once, at the end, in a private file
+- [ ] T067 [US4] Connect `setup` in `src/tunedex/cli.py`, let commands without a library name it, and let plain `tunedex` in a terminal offer it when there are no settings
+- [ ] T068 [US4] Begin `README.md` with `setup`, do "Stage 4" and "Safety" of `quickstart.md`, land on `main` and run `./install.sh`
+
+**Checkpoint**: a new user needs no settings file
+
+---
+
+## Phase 8: Polish and release
+
+- [ ] T069 [P] Correct the page for keyboard and screen reader in `src/tunedex/page/page.js` and `src/tunedex/page/page.css`: contrast of small counts, messages in Discover, buttons that say which album, focus behind the bottom bar. Test the contrast and the names of the buttons in `tests/test_accessibility.py`; try keyboard and screen reader by hand, and write what was tried in the commit message
+- [ ] T070 Let Stop work a second time if a task hangs, draw the spectrum of songs under 30 seconds, and let "Preview only" work with a chosen release, in `src/tunedex/ui.py` and `src/tunedex/cli.py`. Test in `tests/test_page.py`
+- [ ] T071 [P] Write `CHANGELOG.md` with the renamed commands, bring the changes of this phase into `UI-LEDGER.md`, and say in `README.md` that `./install.sh` runs after every update
+- [ ] T072 Open settings, database, records and a backup made by 0.4.0 with the new version, in `tests/test_safety.py` (FR-024)
+- [ ] T073 Do all of `quickstart.md` on a copy of a small library with folders of its own, and check SC-001 to SC-009 one by one
+- [ ] T074 Set version 0.5.0 in `pyproject.toml` and `uv.lock`, land on `main`, tag `v0.5.0`, run `./install.sh` and restart the page
+
+---
+
+## Dependencies
+
+```text
+Phase 1 -> Phase 2 -> Phase 3 (US2) -> Phases 4 + 5 (US1, US5) -> Phase 6 (US3) -> Phase 8
+                                                              \-> Phase 7 (US4) -/
+```
+
+- **Phase 2** stops everything else. In it: T004 before T007; T008 before T009 and T010; T012 before T013; T013
+  before T014 to T016; T014 to T016 before T017 to T021; T017 to T021 before T022 and T023; T024 before T025.
+- **US2** needs the records. In it: T028 to T035 before T036; T036 before T037 and T038; T030 before T040.
+- **US1** needs the new commands of US2, as they get their place in the structure. T045 to T047 come first.
+- **US5** is one commit with T051 to T056 of US1.
+- **US3 and US4** need the final names, but not each other.
+
+## At the same time
+
+- **Phase 1**: T002 and T003, after T001.
+- **Phase 2**: T005 and T006 next to T004. T018 to T021 are four groups of files.
+- **US2**: T028, T029, T031 and T032 are different modules.
+- **US1**: T046 and T047, while T045 is written.
+- **US5**: none, as both tasks are in one commit with T051.
+- **US3**: T061 to T063 are three test files.
+- **US4**: none, but the phase can run next to US3.
+- **Phase 8**: T069 and T071.
+
+Several tasks change `src/tunedex/cli.py` or `src/tunedex/ui.py`. Those never run at the same time.
+
+## How to go about it
+
+1. **First goal (MVP)**: Phases 1 to 3. The page then runs on the CLI, and nothing has a new name yet. Use it for some
+   days before going on.
+2. **The new structure**: Phases 4 and 5 in one step. This is the change that a person notices.
+3. **Scripts, then setup**: Phases 6 and 7, each by itself.
+4. **Release**: Phase 8.
+
+Stop at each checkpoint: tests pass, `quickstart.md` is done for that stage, and tunedex works from `main`. To go
+back, use the tag `v0.4.0` and the backup made before stage 0.

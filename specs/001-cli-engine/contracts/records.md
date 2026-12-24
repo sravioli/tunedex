@@ -34,16 +34,23 @@ Other commands may give no progress.
 
 `no track gain`, `no album gain`, `no cover`, `decode errors`, `unreadable`, `missing tags`, `PMEDIA tags left`, `a video, not a song`,
 `not in the beets database`, `in the beets database but the file is gone`,
-`never copied to the library, import the album again`: from the check. `not removed`, `not downloaded` and
-`service`: from the other commands. The page has a text for each.
+`never copied to the library, import the album again`: from the check.
+
+From the other commands: `not removed`, `not downloaded`, `service` (a service did not answer; with the folder it
+was asked for, if any) and `step failed` (beets reported an error in a late step, such as the loudness or the lyrics).
+
+The page has a text for each.
 
 ## `data` of the result
 
+As long as an old command still runs, it uses the name and the `data` of its new form: `remove` those of
+`album remove`, `missing` those of `download --list`.
+
 | Command | `data` |
 |---|---|
-| `status` | `waiting`, `skipped`, `missing`, `suspect`, `failed_downloads`, `auto` |
-| `import` | `added` (artist, album, folder), `skipped` (folders) |
-| `check` | `checked`, `lyrics` (counts by kind) |
+| `status` | `waiting`, `skipped`, `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`, `auto` |
+| `import` | `added` (artist, album, folder), `skipped` (folder, reason), `videos` (files left out) |
+| `check` | `checked`, `lyrics` (counts by kind), `warnings` (kind, path, text) |
 | `download --list` | `songs` (artist, album, title, seconds) |
 | `download` | `asked`, `not_found` (song IDs) |
 | `album matches` | `matches` (what the page's match list shows today) |
@@ -60,5 +67,8 @@ Other commands may give no progress.
 | `diff` | `only_first`, `only_second`, `missing`, `better` |
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |
 | `auto`, `album better` | As `import`, as `download` |
+
+The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a
+warning, is a problem: the exit code stays 0.
 
 Every listed key is always there, empty if there is nothing.
