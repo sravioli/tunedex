@@ -25,7 +25,7 @@ ID = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
 
 # The action of the page: (its request, the command that a person types). An action that needs a service fails in both ways alike.
 ACTIONS = {
-    "analyze": ({}, ["check", "{lib}", "--new-audio"]),
+    "analyze": ({}, ["check", "--new-audio"]),
     "matches": ({"folders": ["{in}/New"]}, ["album", "matches", "{in}/New"]),
     "settings": ({"library": "{lib}", "source": "{in}\n{more}", "old": "", "keep": "clean", "slskd_url": "http://localhost:1", "genius_token": "key"},
                  ["config", "library={lib}", "source={in}", "source={more}", "old=", "keep=clean", "slskd_url=http://localhost:1", "genius_token=-"]),
@@ -42,24 +42,24 @@ ACTIONS = {
     "run import": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True},
                    ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto"]),
     "run check": ({}, ["check"]),
-    "run missing": ({"no-fingerprint": True, "live": True, "m3u": True}, ["missing", "--no-fingerprint", "--live", "--output", "{files}/missing.m3u8"]),
+    "run missing": ({"no-fingerprint": True, "live": True, "m3u": True}, ["download", "--list", "--no-fingerprint", "--live", "--output", "{files}/missing.m3u8"]),
     "run dedupe": ({"no-fingerprint": True}, ["dedupe", "--dry-run", "--no-fingerprint"]),
     "run dedupe, remove": ({"folders": ["{lib}/Art/Alb"]}, ["dedupe", "--only", "{lib}/Art/Alb", "--yes", "--no-fingerprint"]),
     "run lyrics": ({}, ["lyrics"]),
-    "run diff": ({"other": "{more}"}, ["diff", "{lib}", "{more}"]),
+    "run diff": ({"other": "{more}"}, ["diff", "{more}"]),
     "run playlist": ({"filename": "Mine.csv", "content": "{csv}"}, ["playlist", "{files}/Mine.csv"]),
-    "run remove": ({"folder": "{lib}/Art/Alb"}, ["remove", "{lib}/Art/Alb", "--yes"]),
-    "run rematch": ({"folder": "{lib}/Art/Alb", "release": ID}, ["rematch", "{lib}/Art/Alb", "--release", ID]),
+    "run remove": ({"folder": "{lib}/Art/Alb"}, ["album", "remove", "{lib}/Art/Alb", "--yes"]),
+    "run rematch": ({"folder": "{lib}/Art/Alb", "release": ID}, ["album", "rematch", "{lib}/Art/Alb", "--release", ID]),
     "run replaced, restore": ({"action": "restore", "paths": ["Art/Old/1.flac"]}, ["replaced", "--restore", "Art/Old/1.flac", "--yes"]),
     "run replaced, delete": ({"action": "delete", "paths": ["Art/Old/1.flac"]}, ["replaced", "--delete", "Art/Old/1.flac", "--yes"]),
     "run backup": ({}, ["backup"]),
     "run backup, restore": ({"restore": "tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
     "run download": ({"songs": ["Art / Alb / Lost"]}, ["download", "--only", "Art / Alb / Lost"]),
-    "run download, all": ({"songs": []}, ["download"]),
+    "run download, all": ({"songs": []}, ["download", "--from", "{files}/missing.csv"]),
     "run download, suspects": ({"suspects": True}, ["download", "--suspects"]),
     "run discography": ({"artist": ID, "albums": [ID]}, ["discography", ID, "--download", ID]),
-    "run better": ({"folder": "{lib}/Art/Alb"}, ["better", "{lib}/Art/Alb"]),
-    "run repair": ({"albums": [ID]}, ["repair", "--album", ID]),
+    "run better": ({"folder": "{lib}/Art/Alb"}, ["album", "better", "{lib}/Art/Alb"]),
+    "run repair": ({"albums": [ID]}, ["download", "--repair", "--only", ID]),
 }
 # Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
 # remembering the artist that was opened. `run` and `queue` start the tools above.

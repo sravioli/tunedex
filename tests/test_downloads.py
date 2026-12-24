@@ -130,7 +130,7 @@ def test_daily_search_keeps_the_songs_of_a_list_of_your_own(slskd, library, tmp_
     root, db, source = library
     mine = tmp_path / "mine.csv"  # Not the missing.csv of the page.
     mine.write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Fillip","Muse","Showbiz","200000"\n"Uno","Muse","Showbiz","200000"\n')
-    monkeypatch.setattr(sys, "argv", ["tunedex", "download", str(mine), str(root)])
+    monkeypatch.setattr(sys, "argv", ["tunedex", "download", "--from", str(mine), "--library", str(root)])
     cli.main()
     a_day_later(db)
     slskd.searches.clear()
@@ -181,7 +181,7 @@ def test_hiding_a_download_ends_the_daily_search(slskd, library, monkeypatch, ca
     albums = [{"id": GROUP, "title": "Showbiz", "kind": "Albums"}]
     discography.download(albums, root, db, [source])  # Nobody shares it.
     assert set(discography.read_looking(db)) == {GROUP}
-    assert person_runs(monkeypatch, "download", "--hide", GROUP, root) == 0
+    assert person_runs(monkeypatch, "download", "--hide", GROUP, "--library", root) == 0
     assert discography.read_looking(db) == {} and discography.read_hidden(db) == {GROUP}
     slskd.searches.clear()
     monkeypatch.setattr(time, "time", lambda now=time.time: now() + 25 * 3600)
@@ -189,7 +189,7 @@ def test_hiding_a_download_ends_the_daily_search(slskd, library, monkeypatch, ca
     assert discography.read_hidden(db) == {GROUP}  # The repair does not bring it back,
     discography.download(albums, root, db, [source])  # the person does.
     assert discography.read_hidden(db) == set() and set(discography.read_looking(db)) == {GROUP}
-    assert person_runs(monkeypatch, "download", "--hide", "nothing", root) == 2
+    assert person_runs(monkeypatch, "download", "--hide", "nothing", "--library", root) == 2
 
 
 def missing_songs(monkeypatch, *titles, error=""):
@@ -202,21 +202,21 @@ def test_one_list_of_missing_songs(slskd, library, tmp_path, monkeypatch, capsys
     monkeypatch.chdir(tmp_path)
     (tmp_path / "missing.csv").write_text("mine")  # Not tunedex's, though it has that name.
     ours = config.missing_list(db)
-    assert person_runs(monkeypatch, "download", "--only=x", root) == 2  # Nobody has looked yet.
+    assert person_runs(monkeypatch, "download", "--only=x", "--library", root) == 2  # Nobody has looked yet.
     missing_songs(monkeypatch, "Fillip", "Falling")
-    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint") == 0
+    assert person_runs(monkeypatch, "download", "--list", "--library", root, "--no-fingerprint") == 0
     assert "Fillip" in ours.read_text() and "Falling" in ours.read_text() and (tmp_path / "missing.csv").read_text() == "mine"
     missing_songs(monkeypatch, "Fillip", error="Error: no answer")
-    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint") == 1 and "Falling" in ours.read_text()  # A search that failed leaves it.
+    assert person_runs(monkeypatch, "download", "--list", "--library", root, "--no-fingerprint") == 1 and "Falling" in ours.read_text()  # A search that failed leaves it.
     missing_songs(monkeypatch, "Fillip")
-    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint", "--live", "-o", tmp_path / "copy.csv") == 0
+    assert person_runs(monkeypatch, "download", "--list", "--library", root, "--no-fingerprint", "--live", "-o", tmp_path / "copy.csv") == 0
     assert ours.read_text() == (tmp_path / "copy.csv").read_text() and "Falling" not in ours.read_text()
     site = ui.Site(root, [source], None)
     assert [song["title"] for song in site.wanted()] == ["Fillip"]
-    assert person_runs(monkeypatch, "download", root) == 1 and len(slskd.searches) >= 1  # Looked for, but nobody shares it.
+    assert person_runs(monkeypatch, "download", "--from", ours, "--library", root) == 1 and len(slskd.searches) >= 1  # Looked for, but nobody shares it.
     assert set(discography.read_looking(db)) == {"Muse / Showbiz / Fillip"}
     missing_songs(monkeypatch)
-    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint") == 0
+    assert person_runs(monkeypatch, "download", "--list", "--library", root, "--no-fingerprint") == 0
     assert ours.read_text().count("\n") == 1 and "Track Name" in ours.read_text() and site.wanted() == []  # Looked for, and nothing is missing.
 
 
@@ -235,5 +235,68 @@ def test_an_artist_that_was_opened_is_remembered(library, monkeypatch, capsys):
     artist = {"id": GROUP, "name": "Muse", "type": "Group", "country": "GB"}
     monkeypatch.setattr(discography, "_get", lambda path, **_: artist)
     monkeypatch.setattr(discography, "albums_by", lambda *_: [])
-    person_runs(monkeypatch, "discography", GROUP, root)
+    person_runs(monkeypatch, "discography", GROUP, "--library", root)
     assert discography.recent_artists() == [{"id": GROUP, "name": "Muse", "details": ["Group", "GB"]}]
+
+
+@pytest.fixture
+def lacks_two(slskd, library, monkeypatch):
+    """A library that lacks two songs, and somebody at the terminal who answers with the last of `answers`."""
+    from tunedex import ask
+    root, db, _ = library
+    config.save_user_settings({"library": str(root), "slskd_key": "k"})
+    missing_songs(monkeypatch, "Fillip", "Falling")
+    asked, answers = [], []
+    monkeypatch.setattr(ask, "possible", lambda: bool(answers))
+    monkeypatch.setattr("builtins.input", lambda question: asked.append((question, list(slskd.searches))) or answers[-1])
+    return slskd, db, asked, answers
+
+
+def test_download_shows_what_it_found_and_asks(lacks_two, monkeypatch, capsys):
+    slskd, db, asked, answers = lacks_two
+    answers.append("n")
+    assert person_runs(monkeypatch, "download", "--no-fingerprint") == 1
+    out = capsys.readouterr().out
+    assert "Fillip" in out and "Falling" in out and out.endswith("Nothing downloaded.\n")
+    assert [(question.strip(), before) for question, before in asked] == [("Download 2 song(s)? [y/N]", [])] and slskd.searches == []
+    answers.append("y")
+    slskd.shared = ["Fillip", "Falling"]
+    assert person_runs(monkeypatch, "download", "--no-fingerprint") == 0 and sorted(slskd.searches) == ["Falling", "Fillip"]
+
+
+def test_download_with_yes_leaves_out_what_was_hidden(lacks_two, monkeypatch, capsys):
+    slskd, db, asked, _ = lacks_two
+    slskd.shared = ["Fillip", "Falling"]
+    discography.set_hidden(db, {"Muse / Showbiz / Fillip"}, True)
+    assert person_runs(monkeypatch, "download", "--no-fingerprint", "--yes") == 0 and slskd.searches == ["Falling"] and not asked
+    assert discography.read_hidden(db) == {"Muse / Showbiz / Fillip"}
+    missing_songs(monkeypatch)
+    assert person_runs(monkeypatch, "download", "--no-fingerprint", "--yes") == 0 and "Nothing to download" in capsys.readouterr().out
+
+
+def test_download_only_a_song_of_the_last_search(lacks_two, tmp_path, monkeypatch, capsys):
+    slskd, db, asked, _ = lacks_two
+    song = "Muse / Showbiz / Fillip"
+    assert person_runs(monkeypatch, "download", "--only", song) == 2 and "download --list" in capsys.readouterr().err
+    assert person_runs(monkeypatch, "download", "--list", "--no-fingerprint", "--output", tmp_path / "mine.csv") == 0 and slskd.searches == []
+    monkeypatch.setattr(missing, "print_missing_tracks", lambda *_, **__: pytest.fail("a new search"))
+    slskd.shared = ["Fillip", "Falling"]
+    assert person_runs(monkeypatch, "download", "--only", song) == 0 and slskd.searches == ["Fillip"]
+    slskd.searches.clear()
+    assert person_runs(monkeypatch, "download", "--from", tmp_path / "mine.csv", "--only", "Muse / Showbiz / Falling") == 0
+    assert slskd.searches == ["Falling"] and not asked  # The person named them.
+
+
+def test_download_without_a_terminal_ends_before_the_search(lacks_two, monkeypatch, capsys):
+    monkeypatch.setattr(missing, "print_missing_tracks", lambda *_, **__: pytest.fail("a search for nothing"))
+    assert person_runs(monkeypatch, "download") == 2
+    err = capsys.readouterr().err
+    assert "--yes" in err and "--list" in err
+    monkeypatch.setattr(soulseek, "connect", lambda: (_ for _ in ()).throw(config.Failed("no key")))
+    assert person_runs(monkeypatch, "download", "--yes") == 1 and "no key" in capsys.readouterr().err
+
+
+def test_repair_says_nothing_if_nothing_is_to_do(lacks_two, monkeypatch, capsys):
+    slskd, *_ = lacks_two
+    assert person_runs(monkeypatch, "download", "--repair") == 0
+    assert capsys.readouterr() == ("", "") and slskd.searches == []

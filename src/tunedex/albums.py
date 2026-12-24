@@ -1,4 +1,4 @@
-"""`tunedex remove`, `rematch` and `replaced`: change an album that is in the library already."""
+"""`tunedex album remove`, `album rematch` and `replaced`: change an album that is in the library already."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ def remove(root: Path, library_db: Path, data_dir: Path, folder: Path, yes: bool
         print(f"Could not remove {name}.", file=sys.stderr)
         return 1
     records.data(removed=[str(folder)])
-    print(f"Removed {name}. `tunedex replaced` can put it back.")
+    print(f"Removed {name}. `tunedex replaced --restore` can put it back.")
     return 0
 
 

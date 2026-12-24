@@ -1,4 +1,4 @@
-"""`tunedex ui`: a local web page to follow and run the building of a library."""
+"""`tunedex` and `tunedex ui`: a local web page to follow and run the building of a library."""
 
 from __future__ import annotations
 
@@ -316,6 +316,11 @@ class Site:
         # The lists of missing tracks and the playlists' CSVs, to download from the page.
         self.outputs = output_dir(self.library_db)
 
+    @property
+    def named(self) -> str:
+        """The library of the page, for a command: the settings may name another one."""
+        return f"--library={self.library}"
+
     def open_library(self) -> Library | None:
         return Library(str(self.library_db), directory=str(self.library)) if self.library_db.exists() else None
 
@@ -495,7 +500,7 @@ class Site:
     def call_inbox(self, option: str, folders: list[str], *more: str) -> None:
         if not folders:
             raise ValueError("choose a folder first")
-        call("inbox", f"--library={self.library}", *(f"--source={source}" for source in self.sources),
+        call("inbox", self.named, *(f"--source={source}" for source in self.sources),
              *(f"--{option}={folder}" for folder in folders), *more)
 
     def trash(self, folders: list[str]) -> None:
@@ -514,7 +519,7 @@ class Site:
     def find_duplicates(self, options: list[str]) -> None:
         def found(data: dict) -> None:
             self.duplicates, self.duplicate_options = data["albums"], options
-        self.run_commands("dedupe", ["dedupe", str(self.library), "--dry-run", *options], found=found)
+        self.run_commands("dedupe", ["dedupe", self.named, "--dry-run", *options], found=found)
 
     def discography(self, artist: dict, fresh: bool) -> dict:
         artist = {"id": str(artist["id"]), "name": str(artist["name"]), "details": [str(value) for value in artist["details"]]}
@@ -568,7 +573,7 @@ class Site:
                     due = downloads.to_repair(downloads.slskd.transfers())
                     downloads.save()  # Which ones are complete.
                 if due or again:
-                    self.run_commands(REPAIR, ["repair", str(self.library)])
+                    self.run_commands(REPAIR, ["download", "--repair", self.named])
             except Exception as exc:  # slskd may be off for a while. This thread must go on.
                 print(f"repair: {type(exc).__name__}: {exc}", file=sys.stderr)
 
@@ -644,17 +649,17 @@ class Site:
         folders = self.check_folders([str(folder) for folder in body["folders"]])
         options = flags(body, IMPORT_FLAGS) + ["--auto"]
         if jobs := body.get("lyrics-jobs"):
-            options.append(f"--lyrics-jobs={int(jobs)}")
+            options.append(f"--jobs={int(jobs)}")
         release = str(body.get("release") or "")
         sources = [source for source in self.sources if any(Path(folder).is_relative_to(source) for folder in folders)]
         inside = [folder for folder in folders if any(Path(folder).is_relative_to(source) for source in sources)]
         commands = []
         if inside:
             # Together: a song in one source may complete an album in another.
-            commands.append([str(sources[0]), str(self.library), *(f"--also={source}" for source in sources[1:]),
+            commands.append([str(sources[0]), self.named, *(f"--also={source}" for source in sources[1:]),
                              *options, *(f"--only={folder}" for folder in inside)])
         # Skipped folders from elsewhere: each one is its own source.
-        commands += [[folder, str(self.library), *options] for folder in folders if folder not in inside]
+        commands += [[folder, self.named, *options] for folder in folders if folder not in inside]
         if release:  # For the album itself; the songs that join it follow.
             commands.sort(key=lambda command: not (command[0] == folders[0] or f"--only={folders[0]}" in command))
             commands[0].append(f"--release={release}")
@@ -696,17 +701,17 @@ class Site:
                 raise ValueError("the library has changed: look for duplicate albums again")
             # A tick at an album with a reason against it is the person's word, but not for the others.
             against = [folder for folder in folders if rows[folder]["reasons"]]
-            command = ["dedupe", str(self.library), "--yes", *self.duplicate_options]
+            command = ["dedupe", self.named, "--yes", *self.duplicate_options]
             return self.run_commands("remove", *([*command, *force, *(f"--only={folder}" for folder in some)] for force, some in (
                 ([], [folder for folder in folders if folder not in against]), (["--force"], against)) if some))
-        library = str(self.library)
         if tool == "lyrics" and body.get("lyrics-jobs"):
-            options.append(f"--lyrics-jobs={int(body['lyrics-jobs'])}")
+            options.append(f"--jobs={int(body['lyrics-jobs'])}")
         if tool == "missing":
             if body.get("m3u") is True:
                 options.append(f"--output={self.outputs / 'missing.m3u8'}")
+            return self.run_commands(tool, ["download", "--list", self.named, *options])
         if tool in ("remove", "rematch", "better"):
-            command = [tool, self.library_folder(str(body["folder"])), library]
+            command = ["album", tool, self.library_folder(str(body["folder"])), self.named]
             command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"] if tool == "remove" else []
             return self.run_commands(tool, command, request=body if tool == "better" else None)
         if tool == "replaced":
@@ -715,11 +720,11 @@ class Site:
             known = {str(path.relative_to(folder)) for path in files(folder)}
             if action not in ("restore", "delete") or not paths or not set(paths) <= known:
                 raise ValueError("not a replaced file")
-            return self.run_commands(action, [tool, library, "--yes", *(f"--{action}={path}" for path in paths)])
+            return self.run_commands(action, [tool, self.named, "--yes", *(f"--{action}={path}" for path in paths)])
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
-            return self.run_commands(tool, [tool, library, *([f"--restore={self.outputs / name}"] if name else [])])
+            return self.run_commands(tool, [tool, self.named, *([f"--restore={self.outputs / name}"] if name else [])])
         if tool == "download":
             only = [str(song) for song in body.get("songs") or []]
             if not set(only) <= set(discography.songs_known(self.library, self.library_db, self.items())):
@@ -727,28 +732,28 @@ class Site:
             if only and set(only) <= set(self.asked()):
                 return None  # They are on their way already.
             from_suspects = bool(only) and set(only) <= self.suspect_ids() or body.get("suspects") is True
-            return self.run_commands(tool, [tool, str(missing_list(self.library_db)), library,
-                                            *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)], request=body)
+            songs = ["--suspects"] if from_suspects else [f"--from={missing_list(self.library_db)}"]  # Those that the page shows.
+            return self.run_commands(tool, [tool, self.named, *songs, *(f"--only={song}" for song in only)], request=body)
         if tool == "repair":
             albums = [discography.check_id(str(group)) for group in body["albums"]]
             if not albums:
                 raise ValueError("choose an album first")
             if set(albums) <= set(self.asked()):
                 return None
-            return self.run_commands("Download", [tool, library, *(f"--album={group}" for group in albums)], request=body)
+            return self.run_commands("Download", ["download", "--repair", self.named, *(f"--only={group}" for group in albums)], request=body)
         if tool == "discography":
             chosen = [discography.check_id(str(group)) for group in body["albums"]]
             if not chosen:
                 raise ValueError("choose an album first")
             if set(chosen) <= set(self.asked()):
                 return None
-            return self.run_commands("Download", [tool, discography.check_id(str(body["artist"])), library,
+            return self.run_commands("Download", [tool, discography.check_id(str(body["artist"])), self.named,
                                                   *(f"--download={group}" for group in chosen)], request=body)
         if tool == "diff":
             other = Path(str(body.get("other") or "")).expanduser()
             if not other.is_absolute() or not other.is_dir():
                 raise ValueError(f"no such folder: {other}")
-            return self.run_commands("diff", ["diff", library, str(other)])
+            return self.run_commands("diff", ["diff", str(other), self.named])
         if tool == "playlist":
             name = Path(str(body["filename"])).name
             if not name.lower().endswith(".csv"):
@@ -764,8 +769,8 @@ class Site:
             csv_path.write_text(str(body["content"]), encoding="utf-8")
             if title:
                 options.append(f"--name={title}")
-            return self.run_commands("playlist", ["playlist", str(csv_path), library, *options])
-        self.run_commands(tool, [tool, library, *options])
+            return self.run_commands("playlist", ["playlist", str(csv_path), self.named, *options])
+        self.run_commands(tool, [tool, self.named, *options])
 
     def matches(self, body: dict) -> list[dict]:
         """The releases that fit the folders, for the match picker."""
@@ -780,7 +785,7 @@ class Site:
             before.terminate()
         with self.matches_lock:  # MusicBrainz takes one request per second.
             if self.newest is mine:
-                self.search = search = start("album", "matches", f"--library={self.library}", *words, *folders)
+                self.search = search = start("album", "matches", self.named, *words, *folders)
                 try:
                     if self.newest is not mine:  # Since the look above.
                         search.terminate()
@@ -995,7 +1000,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 if not isinstance(body, dict):
                     raise ValueError("not a request of the page")
                 if self.path == "/api/analyze":
-                    site.run_commands("Audio analysis", ["check", str(site.library), "--new-audio"])
+                    site.run_commands("Audio analysis", ["check", site.named, "--new-audio"])
                 elif self.path == "/api/run":
                     site.start_tool(body)
                 elif self.path == "/api/queue":
@@ -1015,15 +1020,15 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/settings":
                     site.save_settings(dict(body))
                 elif self.path == "/api/no-hires":
-                    call("hi-res", str(site.library), f"--{'hide' if body['recorded'] is True else 'show'}={body['name']}")
+                    call("hi-res", site.named, f"--{'hide' if body['recorded'] is True else 'show'}={body['name']}")
                 elif self.path == "/api/hide-download":
-                    call("download", f"--hide={body['id']}", str(site.library))
+                    call("download", site.named, f"--hide={body['id']}")
                 elif self.path == "/api/hide-folders":
                     site.call_inbox("hide" if body["hide"] is True else "show", [str(folder) for folder in body["folders"]])
                 elif self.path == "/api/trash":
                     site.trash([str(folder) for folder in body["folders"]])
                 elif self.path == "/api/ok":
-                    call("check", str(site.library), f"--{'fine' if body['ok'] is True else 'not-fine'}={body['path']}")
+                    call("check", site.named, f"--{'fine' if body['ok'] is True else 'not-fine'}={body['path']}")
                 else:
                     return self.json({"error": "not found"}, 404)
                 self.json({"ok": True})
@@ -1076,13 +1081,13 @@ def run(library: Path, sources: list[Path], old: Path | None, port: int, open_br
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
     site.keep_queue()
     threading.Thread(target=site.watch_downloads, daemon=True).start()
-    if open_browser:
-        webbrowser.open(url)
     def stop(*_) -> None:
         raise KeyboardInterrupt
     for name in ("SIGTERM", "SIGHUP"):  # Closing the terminal or shutting down, like Ctrl+C.
         signal.signal(getattr(signal, name), stop)
     try:
+        if open_browser:
+            webbrowser.open(url)
         server.serve_forever()
     except KeyboardInterrupt:
         site.job.close()

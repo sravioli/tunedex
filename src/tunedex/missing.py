@@ -1,4 +1,4 @@
-"""`tunedex missing`: the tracks missing from the library's albums, from MusicBrainz."""
+"""`tunedex download --list`: the tracks missing from the library's albums, from MusicBrainz."""
 
 from __future__ import annotations
 

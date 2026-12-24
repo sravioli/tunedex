@@ -21,7 +21,7 @@ flac yourself.
 library = "~/Music/flac"
 ```
 
-When a command leaves out DESTINATION or LIBRARY, tunedex uses this folder. `tunedex config` shows all settings and
+The commands work on this folder. `tunedex config` shows all settings and
 changes them, with the same checks as Settings on the page:
 
 ```sh
@@ -67,36 +67,51 @@ lyrics, but never takes less sure ones.
 tunedex COMMAND [OPTIONS] [ARGUMENTS]
 ```
 
-Run `tunedex COMMAND -h` to see the options of a command. `tunedex` alone opens the page, or the one that runs already.
+`tunedex` alone opens the page, or the one that runs already. `tunedex -h` lists the commands, `tunedex COMMAND -h` the options of
+one. The commands work on the `library` of the settings; `--library DIR` names another one (not for `auto` and `config`).
+
+**Everyday**
 
 | Command | Effect |
 |---|---|
 | `tunedex status` | What needs attention, and the command for it: folders to import, albums without a sure match, missing and suspect songs, failed downloads, the automatic import. Asks no service. |
-| `tunedex import SOURCE [DESTINATION]` | Import SOURCE into the library. |
-| `tunedex inbox` | List the album folders of `source` that wait: ready, without a sure match, still downloading, or hidden. `--hide FOLDER` and `--show FOLDER` change what is offered, `--trash FOLDER` moves a folder to the trash of the computer. |
-| `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
-| `tunedex check [LIBRARY]` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. `--new-audio` only looks for fake quality in the tracks that were not analyzed yet. `--fine FILE` says that a suspect track is genuine, `--not-fine FILE` takes that back. |
-| `tunedex missing [LIBRARY]` | List, from MusicBrainz, the tracks missing from each incomplete album, and keep the list for `tunedex download` and the page. `-o FILE.csv` also writes it to a file with Exportify's columns, `-o FILE.m3u8` as an M3U of MusicBrainz links. Changes nothing in the library. Leaves out the tracks you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live tracks; with `--keep VERSION` (or `keep` in the config file), also the other versions of a song you have in that version. `--live` keeps live tracks, `--no-fingerprint` matches by title and length only. |
-| `tunedex download [CSV] [LIBRARY]` | Download the songs that `tunedex missing` found last, or those of a CSV, from Soulseek, with slskd (see below). `--hide ID` takes a failed song or album off the page's list and no longer looks for it, `--show ID` takes that back. |
-| `tunedex discography ARTIST [LIBRARY]` | List an artist's albums, EPs and singles and which you have. `--download ID` gets one from Soulseek, `--download albums` all studio albums you lack. |
-| `tunedex better FOLDER [LIBRARY]` | Download a better copy of a library album from Soulseek, if there is one. |
-| `tunedex repair [LIBRARY]` | Get another copy of the songs of downloaded albums that did not arrive. |
-| `tunedex dedupe [LIBRARY]` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. `--only FOLDER` removes only that one of the albums found. |
-| `tunedex remove FOLDER [LIBRARY]` | Remove the album in FOLDER, after asking. Its files go to the `.replaced` folder. |
-| `tunedex album matches FOLDER...` | List the MusicBrainz releases that fit an album folder, and the songs that each one lacks or has more. `--artist`, `--album` and `--release` search for something else than the tags say. |
-| `tunedex rematch FOLDER [LIBRARY] --release ID` | Tag, name and move the album in FOLDER again, as another MusicBrainz release. |
-| `tunedex replaced [LIBRARY]` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
-| `tunedex backup [LIBRARY]` | Save the database, the import history and your marks in a zip file. `--restore FILE` puts them back. |
-| `tunedex lyrics [LIBRARY]` | Look for better lyrics for every track (for example, after an interrupted import). `--force`: also check the tracks that have a time for each word. |
-| `tunedex hi-res [LIBRARY]` | List the albums under 24-bit, with a Qobuz search link for each. `--hide "ARTIST - ALBUM"` says that there is no better version, `--show` takes that back. |
-| `tunedex playlist [CSV] [LIBRARY]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
-| `tunedex diff LIBRARY [OTHER]` | Compare two libraries: missing albums, missing tracks, better quality. With one folder, compare the library with it. Changes nothing. |
-| `tunedex config [NAME[=VALUE]...]` | Show or change the settings (see above). |
+| `tunedex import SOURCE` | Import SOURCE into the library. `tunedex import --skipped` asks about each album that earlier imports skipped, and with `--list` only lists them. |
+| `tunedex check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. `--new-audio` only looks for fake quality in the tracks that were not analyzed yet. `--fine FILE` says that a suspect track is genuine, `--not-fine FILE` takes that back. |
+| `tunedex download` | Find, from MusicBrainz, the songs that your albums lack, show them, ask, and download them from Soulseek with slskd (see below). `--list` stops after the list. `--output FILE.csv` also writes it to a file with Exportify's columns, `--output FILE.m3u8` as an M3U of MusicBrainz links. Leaves out the songs you have under another album (the same MusicBrainz recording, the same audio by AcoustID fingerprint, or the same title, version and length) and live songs; with `--keep VERSION` (or `keep` in the settings), also the other versions of a song you have in that version. `--live` keeps live songs, `--no-fingerprint` matches by title and length only. |
 | `tunedex auto` | Import what arrives in `source` by itself: `--on` and `--off` (see below). |
-| `tunedex ui [LIBRARY]` | Open a local web page to follow and run the building of a library. |
+| `tunedex ui` | The page, with options: `--source DIR`, `--old DIR`, `--port N`, `--no-browser`. |
 
-`--dry-run` shows what `import`, `dedupe`, `remove`, `rematch`, `replaced --restore` and `--delete`, `backup --restore`, `lyrics`,
-`playlist` and `inbox --trash` would do, and changes nothing.
+**One album**, by its folder
+
+| Command | Effect |
+|---|---|
+| `tunedex album better FOLDER` | Download a better copy of a library album from Soulseek, if there is one. |
+| `tunedex album matches FOLDER...` | List the MusicBrainz releases that fit an album folder, and the songs that each one lacks or has more. `--artist`, `--album` and `--release` search for something else than the tags say. |
+| `tunedex album rematch FOLDER --release ID` | Tag, name and move the album in FOLDER again, as another MusicBrainz release. |
+| `tunedex album remove FOLDER` | Remove the album in FOLDER, after asking. Its files go to the `.replaced` folder. |
+
+**Library**
+
+| Command | Effect |
+|---|---|
+| `tunedex inbox` | List the album folders of `source` that wait: ready, without a sure match, still downloading, or hidden. `--hide FOLDER` and `--show FOLDER` change what is offered, `--trash FOLDER` moves a folder to the trash of the computer. |
+| `tunedex discography ARTIST` | List an artist's albums, EPs and singles and which you have. `--download ID` gets one from Soulseek, `--download albums` all studio albums you lack. |
+| `tunedex hi-res` | List the albums under 24-bit, with a Qobuz search link for each. `--hide "ARTIST - ALBUM"` says that there is no better version, `--show` takes that back. |
+| `tunedex dedupe` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. `--only FOLDER` removes only that one of the albums found. |
+| `tunedex replaced` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
+| `tunedex lyrics` | Look for better lyrics for every track (for example, after an interrupted import). `--force`: also check the tracks that have a time for each word. |
+| `tunedex diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. Changes nothing. |
+| `tunedex playlist [CSV]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. |
+| `tunedex backup` | Save the database, the import history and your marks in a zip file. `--restore FILE` puts them back. |
+| `tunedex config [NAME[=VALUE]...]` | Show or change the settings (see above). |
+
+`--dry-run` shows what `import`, `dedupe`, `album remove`, `album rematch`, `replaced --restore` and `--delete`, `backup --restore`,
+`lyrics`, `playlist` and `inbox --trash` would do, and changes nothing.
+
+The short options mean the same everywhere: `-n` `--dry-run`, `-y` `--yes`, `-f` `--force`, `-o` `--output`, `-l` `--list`, `-a` `--all`,
+`-j` `--jobs`, `-p` `--port`.
+
+A command of version 0.4.0 that has changed does nothing but print its new form, with what you typed.
 
 ### In scripts
 
@@ -126,21 +141,21 @@ was, so torrents keep seeding.
 
 | Option | Effect |
 |---|---|
-| `--auto` | Apply strong matches without prompts and skip uncertain albums (`import` only). |
+| `--auto` | Apply strong matches without prompts and skip uncertain albums. |
 | `--dry-run` | Show the matches and output paths. Change nothing. |
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). Slower. |
 | `--force` | Re-import albums already in the library and get lyrics, genres and ReplayGain again. The old files go to the `.replaced` folder, as with upgrades. |
 | `--move` | Move the files instead of copying them. |
 | `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
-| `--only FOLDER` | Import only this album folder of SOURCE (`import` only). Repeat it for more folders. |
-| `--also DIR` | Another source folder, imported together with SOURCE: a song in one can complete an album in the other (`import` only, repeatable). |
-| `--release ID` | Import the folder as this MusicBrainz release, without asking (`import` only). Use `--only` when SOURCE has more albums. |
-| `--as-is` | Keep the tags of the files, without a MusicBrainz match (`import` only). |
+| `--only FOLDER` | Import only this album folder of SOURCE. Repeat it for more folders. |
+| `--also DIR` | Another source folder, imported together with SOURCE: a song in one can complete an album in the other (repeatable). |
+| `--release ID` | Import the folder as this MusicBrainz release, without asking. Use `--only` when SOURCE has more albums. |
+| `--as-is` | Keep the tags of the files, without a MusicBrainz match. |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
+| `--jobs N` | Look up the lyrics of N songs at the same time (default: 4). |
 
-`retry` takes the same options, except `--auto`, `--also`, `--only`, `--release` and `--as-is`. `tunedex retry --list` only lists the
-skipped albums. Albums imported since they were skipped are left out.
+`tunedex import --skipped` takes the same options, except `--auto`, `--notify`, `--also`, `--only`, `--release` and `--as-is`. Albums imported since they were skipped are left out.
 
 tunedex skips album folders that are still downloading (`.!qB`, `.part`,
 `.crdownload` files). Re-runs change nothing, with one exception: when a new copy
@@ -157,7 +172,7 @@ the others to it, matched against the same MusicBrainz release. This also works 
 folder with songs that an album of the library lacks goes into that album. The folders are
 recognized by their artist and album tags. Another copy of a song that the album has (same title,
 version and length) needs no choice, whatever edition its tags name. When the album itself is not in the library yet,
-the songs wait, and `tunedex retry` offers them again.
+the songs wait, and `tunedex import --skipped` offers them again.
 
 A song downloaded alone often carries the name of its single instead of the album. When an
 album of the same artist has holes, tunedex asks MusicBrainz for their titles: a song with
@@ -173,7 +188,10 @@ Folders imported by a tunedex older than this feature are recorded as they are n
 ### Missing songs from Soulseek
 
 `tunedex download`, or Library, Needs attention on the page, asks a running
-[slskd](https://github.com/slskd/slskd) for each missing song. It takes only a FLAC file
+[slskd](https://github.com/slskd/slskd) for each missing song. The list of missing songs is kept with the library: the
+page and `tunedex status` show the same one, and `--only "ARTIST / ALBUM / TITLE"` takes a song of it without a new search.
+`--from FILE` downloads the songs of a CSV instead. `--hide ID` takes a failed song or album off the page's list and no longer looks
+for it, `--show ID` takes that back. It takes only a FLAC file
 with the same title, version and length, and prefers a digital copy from the same album, then
 24-bit. Without such a file it takes none. The song lands in a folder of its own where slskd puts
 its downloads; make that folder, or the one where your checks release it, a `source`.
@@ -190,13 +208,13 @@ If a song of the album then fails, or a check between slskd and the source folde
 tunedex downloads another copy of that song only. `tunedex auto` and the open page do this by
 themselves, 3 times per album, once an hour, and then once a day, also for a song that waited more than a day in
 another person's queue. They also look once a day for the songs and albums that nobody shared (“Not found yet” in the
-Inbox of the page); `tunedex repair` does it now, and
-`--album ID` (“Try another copy” on the page) without these limits.
+Inbox of the page); `tunedex download --repair` does it now, and
+with `--only ID` (“Try another copy” on the page) without these limits.
 
 A downloaded album is imported as the release it was chosen by, once all its songs are in the
 source folders: it needs no sure match (`--auto` and the page).
 
-`tunedex better FOLDER`, or the button on an album, looks for a complete copy in a better quality.
+`tunedex album better FOLDER`, or the button on an album, looks for a complete copy in a better quality.
 
 Soulseek gives nothing at all for the names of some artists. tunedex then searches with
 wildcards (`*eftones`).
@@ -231,7 +249,7 @@ Files that leave the library go to `~/.local/share/tunedex/beets-*.replaced`, ne
 can be undone in the same way. A song that is not in the library joins its album again.
 The folder is never emptied by itself.
 
-`tunedex rematch` works on the files in the library, so it does not need the source.
+`tunedex album rematch` works on the files in the library, so it does not need the source.
 Songs that are not on the new release stay in the old album. An album that you removed is
 not imported again from its source folder.
 
@@ -267,7 +285,7 @@ old = "~/Music/flac"         # the library that the new one replaces
 ```
 
 "Import" works like `tunedex import --auto`: it takes sure matches only. For the others,
-"Choose a match" shows the MusicBrainz releases with their songs. It replaces `tunedex retry`, and also
+"Choose a match" shows the MusicBrainz releases with their songs. It replaces `tunedex import --skipped`, and also
 lists the albums that imports from other folders skipped. "It's fine" on a suspect song means that
 tunedex treats it as genuine. The page is reachable from this computer only, and never shows the saved keys.
 `UI-LEDGER.md` lists where the page differs from its mockups.
@@ -325,7 +343,7 @@ finished" and type:
 The hook imports each finished torrent of the `music` category with `--auto` and
 ignores the others. To use another category, set `TUNEDEX_CATEGORY`. The output
 goes to `~/.local/share/tunedex/hook.log`, and a desktop notification sums it up. Albums with no strong match are
-skipped: run `tunedex retry` to choose their matches. When two torrents finish
+skipped: run `tunedex import --skipped` to choose their matches. When two torrents finish
 together, the second import waits for the first.
 
 A torrent of a single file (not a folder) is not imported: the hook writes a line
@@ -349,6 +367,7 @@ same path only, and restoring it does not change the music files.
 | Path | Contents |
 |---|---|
 | `src/tunedex/cli.py` | Command line: parses the commands and calls the modules below. |
+| `src/tunedex/moved.py` | The commands of version 0.4.0 that have another form now. |
 | `src/tunedex/config.py` | Paths, the `config` command and `config.toml`, and the beets config that tunedex writes. |
 | `src/tunedex/records.py`, `ask.py` | What `--json` writes; the questions to the person. |
 | `src/tunedex/status.py` | The `status` command. |
@@ -356,12 +375,13 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
 | `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |
 | `src/tunedex/soulseek.py` | The `download` command: finds a copy on Soulseek with slskd. |
+| `src/tunedex/missing.py` | Its search for the missing songs. |
 | `src/tunedex/discography.py` | The `discography` command: an artist's albums, and their download. |
 | `src/tunedex/spectrum.py` | Detects fake quality from the spectrum. |
 | `src/tunedex/ui.py`, `page/` | The `ui` command: a local server and its page. It starts the other commands and reads their records. |
 | `src/tunedex/auto.py` | The `auto` command and its systemd timer. |
 | `src/tunedex/matches.py`, `inbox.py` | The `album matches` and `inbox` commands. |
-| `src/tunedex/albums.py`, `replaced.py` | The `remove`, `rematch` and `replaced` commands, and the files taken out of a library. |
+| `src/tunedex/albums.py`, `replaced.py` | The `album remove`, `album rematch` and `replaced` commands, and the files taken out of a library. |
 | `src/tunedex/backup.py`, `notify.py` | The `backup` command; desktop notifications. |
 | `src/tunedex/lyrics/` | Lyrics: the servers, which results are sure (`proof.py`), TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |

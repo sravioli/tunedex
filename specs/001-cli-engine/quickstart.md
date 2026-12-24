@@ -17,13 +17,13 @@ Copy two or three albums to `$T/in`. Use copies: `--move` and the trash take fil
 ## Stage 1: records
 
 ```sh
-uv run tunedex import $T/in $T/lib --auto --json 2>$T/log | tee $T/records
+uv run tunedex import $T/in --library $T/lib --auto --json 2>$T/log | tee $T/records
 ```
 
 - Every line of `$T/records` is a JSON object, and only the last one is a `result`
   ([contracts/records.md](./contracts/records.md)).
 - `$T/log` has the text for people.
-- `uv run tunedex import $T/in $T/lib --json </dev/null` ends at once with code 2 and names `--auto`.
+- `uv run tunedex import $T/in --library $T/lib --json </dev/null` ends at once with code 2 and names `--auto`.
 - Press Ctrl+C during an import, then do it again with `kill`: code 130, outcome `stopped`, and the next run
   finishes the work.
 
@@ -47,9 +47,6 @@ Both libraries, databases and records must be the same afterwards.
   automatic import: its timer would be one of your own.
 
 ## Safety, after every stage
-
-Before stage 3 `album remove` is called `remove`, and before stage 2 there is no `config`: look in the log and on the
-page for a key instead.
 
 - Rename `$T/lib` and make an empty folder in its place. `album remove`, `dedupe` and `import` refuse, and the
   database keeps its albums.

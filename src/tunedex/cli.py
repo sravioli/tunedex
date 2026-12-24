@@ -6,14 +6,17 @@ import dataclasses
 import functools
 import inspect
 import os
+import shlex
 import signal
 import sys
 from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
 
 import typer
 from beets.library import Library
+from typer.core import TyperGroup
 
 from . import albums as album_commands
 from . import (
@@ -29,6 +32,7 @@ from . import (
     inbox,
     matches,
     missing,
+    moved,
     playlist,
     records,
     soulseek,
@@ -89,9 +93,14 @@ def main() -> int:
     for name in SYSTEM_STOPS:
         if signal.getsignal(name) != signal.SIG_IGN:  # nohup
             signal.signal(name, stop)
+    commands = typer.main.get_command(app)
+    if new := moved.new_form(sys.argv[1:], {name: {option: not getattr(param, "is_flag", False) for param in one.params for option in param.opts}
+                                            for name, one in commands.commands.items()}):
+        print(f"tunedex: this command has a new form: {shlex.join(['tunedex', *new])}", file=sys.stderr)
+        return 2
     try:
         # Alone, also from a menu: the page.
-        return app(sys.argv[1:] or ["ui", f"--port={ui.PORT}"], prog_name="tunedex", standalone_mode=False) or 0
+        return commands(sys.argv[1:] or ["ui", f"--port={ui.PORT}"], prog_name="tunedex", standalone_mode=False) or 0
     except WrongUse as exc:
         print(f"tunedex: {exc.format_message()}", file=sys.stderr)
         return exc.exit_code
@@ -100,13 +109,36 @@ def main() -> int:
         return exc.exit_code
 
 
+# The commands in the order of the help.
+GROUPS = {
+    "Everyday": ("status", "import", "check", "download", "auto", "ui"),
+    "One album": ("album",),
+    "Library": ("inbox", "discography", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "backup", "config"),
+}
+
+
+class InGroups(TyperGroup):
+    def list_commands(self, ctx) -> list[str]:
+        return [name for names in GROUPS.values() for name in names]
+
+
 app = typer.Typer(
-    add_completion=False, pretty_exceptions_enable=False, context_settings={"help_option_names": ["-h", "--help"]},
-    help="Import music folders into a clean beets library, and look after it.",
-    epilog=f"LIBRARY and DESTINATION default to `library` in {CONFIG_PATH}, for example: library = \"~/Music/flac\". "
-           "Run `tunedex COMMAND -h` for its options.")
+    cls=InGroups, add_completion=False, pretty_exceptions_enable=False, context_settings={"help_option_names": ["-h", "--help"]},
+    help="Import music folders into a clean beets library, and look after it. Without a command, open the page.",
+    epilog="Exit codes: 0 it worked; 1 it failed, found problems, or you said no; 2 wrong use, nothing was done; 130 stopped.")
 album_app = typer.Typer(no_args_is_help=True)
-app.add_typer(album_app, name="album", help="Work with one album: matches")
+app.add_typer(album_app, name="album", rich_help_panel="One album", help="Work with one album: better, matches, rematch, remove")
+
+
+def show_version(wanted: bool) -> None:
+    if wanted:
+        print(f"tunedex {version('tunedex')}")
+        raise typer.Exit
+
+
+@app.callback()
+def options_of_all(_version: Annotated[bool, typer.Option("--version", "-V", callback=show_version, is_eager=True, help="Show the version")] = False) -> None:
+    pass
 
 
 Json = Annotated[bool, typer.Option("--json", help="For programs: records on standard output, one JSON object per line; the text goes to the "
@@ -146,7 +178,8 @@ def command(name: str, summary: str, form=None):
         run.__signature__ = signature if name == "ui" else signature.replace(parameters=[
             *signature.parameters.values(), inspect.Parameter("json", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=Json)])
         group, _, last = name.rpartition(" ")
-        (album_app if group == "album" else app).command(last, help=f"{summary}\n\n{' '.join((function.__doc__ or '').split())}", short_help=summary)(run)
+        panel = next((panel for panel, names in GROUPS.items() if name in names), None)
+        (album_app if group == "album" else app).command(last, rich_help_panel=panel, help=f"{summary}\n\n{' '.join((function.__doc__ or '').split())}", short_help=summary)(run)
         return function
     return register
 
@@ -196,17 +229,16 @@ def one_of(**options) -> None:
 
 
 # What several commands share.
-LibraryFolder = Annotated[Path | None, typer.Argument(metavar="LIBRARY", help="Organized library (default: `library` from the config file)")]
 AlbumFolder = Annotated[Path, typer.Argument(metavar="FOLDER", help="The album's folder in the library")]
-LibraryOption = Annotated[Path | None, typer.Option("--library", metavar="DIR", help="Organized library (default: `library` from the config file)")]
+LibraryOption = Annotated[Path | None, typer.Option("--library", metavar="DIR", help="The library (default: `library` in the settings)")]
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask")]
-OnlySay = Annotated[bool, typer.Option("--dry-run", help="Only say what would change")]
+OnlySay = Annotated[bool, typer.Option("--dry-run", "-n", help="Only say what would change")]
 Version = Literal[VERSIONS]
 # The services limit how often one may ask (iTunes Search: about 20 requests a minute), so few.
-LyricsJobs = Annotated[int, typer.Option("--lyrics-jobs", min=1, metavar="N", help="Tracks to look up lyrics for in parallel")]
+LyricsJobs = Annotated[int, typer.Option("--jobs", "-j", min=1, metavar="N", help="Tracks to look up lyrics for in parallel")]
 
-DryRun = Annotated[bool, typer.Option("--dry-run", help="Find the MusicBrainz matches and show the exact output paths. Changes nothing")]
-Force = Annotated[bool, typer.Option("--force", help="Redo work already done: import albums again that are in the library (replacing "
+DryRun = Annotated[bool, typer.Option("--dry-run", "-n", help="Find the MusicBrainz matches and show the exact output paths. Changes nothing")]
+Force = Annotated[bool, typer.Option("--force", "-f", help="Redo work already done: import albums again that are in the library (replacing "
                                                      "them), and get lyrics, genres and ReplayGain again. Without it, a second run changes nothing")]
 Fingerprint = Annotated[bool, typer.Option("--fingerprint", help="Also match by audio fingerprint (AcoustID): helps badly tagged files, slower")]
 Partial = Annotated[bool, typer.Option("--partial", help="The folders hold only some tracks of each album (e.g. songs downloaded from a playlist): "
@@ -227,11 +259,14 @@ def status_command(library: LibraryOption = None) -> int:
 
 @command("import", "Import SOURCE into the library")
 def import_command(
-    source: Annotated[Path, typer.Argument(metavar="SOURCE", help="Root containing artist folders, or one artist or album folder")],
-    destination: Annotated[Path | None, typer.Argument(metavar="DESTINATION", help=(
-        "Output library (default: `library` from the config file)"))] = None,
+    source: Annotated[Path | None, typer.Argument(metavar="SOURCE", help="Root containing artist folders, or one artist or album folder")] = None,
+    library: Annotated[Path | None, typer.Option("--library", metavar="DIR", help=(
+        "The library (default: `library` in the settings). It may not exist yet"))] = None,
+    skipped: Annotated[bool, typer.Option("--skipped", help=(
+        "Instead of SOURCE: ask about each album that earlier imports skipped"))] = False,
+    only_list: Annotated[bool, typer.Option("--list", "-l", help="With --skipped: only list the albums")] = False,
     auto: Annotated[bool, typer.Option("--auto", help="Unattended: apply strong MusicBrainz matches without asking and skip "
-                                                      "uncertain albums (choose their matches later with `tunedex retry`)")] = False,
+                                                      "uncertain albums (choose their matches later with --skipped)")] = False,
     notify: Annotated[bool, typer.Option("--notify", help="Show the result as a desktop notification")] = False,
     also: Annotated[list[Path], typer.Option("--also", metavar="DIR", help="Another source folder, imported together with SOURCE (repeatable)")] = [],  # noqa: B006
     only: Annotated[list[Path], typer.Option("--only", metavar="FOLDER", help="Import only this album folder of SOURCE (repeatable)")] = [],  # noqa: B006
@@ -243,12 +278,24 @@ def import_command(
     no_lyrics: NoLyrics = False, no_check: NoCheck = False, lyrics_jobs: LyricsJobs = 4,
 ) -> int:
     """Copy SOURCE into the library, matched and tagged with MusicBrainz."""
+    options = importer.Options(auto=auto, release=release, as_is=as_is, dry_run=dry_run, force=force, fingerprint=fingerprint,
+                               partial=partial, move=move, no_lyrics=no_lyrics, no_check=no_check, lyrics_jobs=lyrics_jobs)
+    if skipped:
+        for other, value in {"auto": auto, "notify": notify, "also": also, "only": only, "release": release, "as_is": as_is}.items():
+            one_of(skipped=skipped, **{other: value})
+        if source:
+            raise WrongUse("--skipped takes no SOURCE: it offers the folders that earlier imports skipped.")
+        return import_skipped(library_folder(library), options, only_list)
+    if only_list:
+        raise WrongUse("--list is for --skipped.")
+    if not source:
+        raise WrongUse("name the SOURCE to import, or use --skipped for the albums that earlier imports skipped.")
     one_of(release=release, as_is=as_is)
     one_of(release=release, dry_run=dry_run)
     if not (auto or release or as_is):
         ask.need("use --auto to import only the sure matches")
     with wrong_use():
-        root, sources, _ = check_paths(library_folder(destination, new=True), [source, *also], None)
+        root, sources, _ = check_paths(library_folder(library, new=True), [source, *also], None)
     for folder in sources:
         if not folder.is_dir():
             raise WrongUse(f"Source directory does not exist: {folder}")
@@ -262,43 +309,32 @@ def import_command(
         albums = [album for album in albums if album in chosen]
     if release and len(albums) > 1 and not only:
         raise WrongUse("--release needs one album: choose its folder with --only.")
-    options = importer.Options(auto=auto, release=release, as_is=as_is, dry_run=dry_run, force=force, fingerprint=fingerprint,
-                               partial=partial, move=move, no_lyrics=no_lyrics, no_check=no_check, lyrics_jobs=lyrics_jobs)
     run = import_and_notify if notify and not dry_run else importer.run
     return run(sources, root, albums, options, organizer_data_dir())
 
 
-@command("retry", "Choose matches for the albums that imports skipped", form="import")
-def retry_command(
-    library: LibraryFolder = None,
-    only_list: Annotated[bool, typer.Option("--list", help="Only list the skipped albums; import nothing")] = False,
-    dry_run: DryRun = False, force: Force = False, fingerprint: Fingerprint = False, partial: Partial = False, move: Move = False,
-    no_lyrics: NoLyrics = False, no_check: NoCheck = False, lyrics_jobs: LyricsJobs = 4,
-) -> int:
-    """Import again, with prompts, the albums that earlier imports into LIBRARY skipped."""
-    root = library_folder(library)
+def import_skipped(root: Path, options: importer.Options, only_list: bool) -> int:
     library_db = organizer_library_db(root)
     import_log = library_db.with_suffix(".import.log")
     albums = not_imported(skipped_albums(import_log.read_text(encoding="utf-8", errors="replace") if import_log.exists() else ""),
                           library_db.with_suffix(".state.pickle"))
     if not albums:
-        print("No skipped album to retry.")
+        print("No skipped album is left.")
         return 0
     if only_list:
+        records.data(skipped=[{"folder": str(album), "reason": "no sure match"} for album in albums])
         print("\n".join(map(str, albums)))
-        print(f"\n{len(albums)} skipped album(s). Run `tunedex retry` to choose their matches.")
+        print(f"\n{len(albums)} skipped album(s). Run `tunedex import --skipped` to choose their matches.")
         return 0
     ask.need("--list shows the albums, and `tunedex import FOLDER --release ID` imports one of them")
     # Albums imported since they were skipped are passed over by beets (incremental import).
     sources = [Path(os.path.commonpath([album.parent for album in albums]))]
-    return importer.run(sources, root, albums, importer.Options(
-        dry_run=dry_run, force=force, fingerprint=fingerprint, partial=partial, move=move, no_lyrics=no_lyrics, no_check=no_check,
-        lyrics_jobs=lyrics_jobs), organizer_data_dir())
+    return importer.run(sources, root, albums, options, organizer_data_dir())
 
 
-@command("check", "Check every track of the library", form=marked("check", "fine", "not_fine"))
+@command("check", "Check every song: sound, tags, cover, lyrics", form=marked("check", "fine", "not_fine"))
 def check_command(
-    library: LibraryFolder = None,
+    library: LibraryOption = None,
     fast: Annotated[bool, typer.Option("--fast", help="Do not decode the audio: check only tags, covers, lyrics and the database "
                                                       "(seconds, not minutes)")] = False,
     new_audio: Annotated[bool, typer.Option("--new-audio", help="Only look for fake quality in the tracks that were not analyzed yet")] = False,
@@ -316,61 +352,81 @@ def check_command(
     return run_check(organizer_data_dir(), library_folder(library), decode=not fast)
 
 
-@command("missing", "List the tracks missing from the library's albums", form="download --list")
-def missing_command(
-    library: LibraryFolder = None,
-    live: Annotated[bool, typer.Option("--live", help="Also list live tracks (left out by default)")] = False,
-    keep: Annotated[Version | None, typer.Option("--keep", help=(
-        "Leave out the other versions of a song you have as this one: explicit, clean or radio (default: `keep` in the config file)"))] = None,
-    no_fingerprint: Annotated[bool, typer.Option("--no-fingerprint", help=(
-        "Do not ask AcoustID whether a track of the same title is the same audio: match by title and length only (offline, faster)"))] = False,
-    output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help=(
-        "Also write the missing tracks to this file: CSV, or M3U for a .m3u or .m3u8 file"))] = None,
-) -> int:
-    """Look up on MusicBrainz the tracks missing from each album of LIBRARY that has fewer tracks than its release, and keep
-    the list for `tunedex download`. --output writes a CSV with Exportify's columns, or an M3U of MusicBrainz links. Leaves out the tracks the library has under another album
-    (same recording, the same audio by AcoustID, or the same title, version and length) and live tracks. Changes nothing in the
-    library."""
-    root, library_db = imported_library(library)
-    return missing.print_missing_tracks(write_config(root, library_db), root, library_db, output=output and output.expanduser(),
-                                        record=missing_list(library_db), live=live,
-                                        fingerprint=not no_fingerprint, keep=keep or user_setting("keep") or None)
-
-
-@command("download", "Download missing songs from Soulseek, with slskd", form=marked("download", "hide", "show"))
+@command("download", "Find the missing songs, and download them from Soulseek",
+         form=lambda options: "download --list" if options["only_list"] else marked("download", "hide", "show")(options))
 def download_command(
-    csv: Annotated[Path | None, typer.Argument(metavar="CSV", help="A list of songs (default: what `tunedex missing` found last)")] = None,
-    library: LibraryFolder = None,
-    only: Annotated[list[str], typer.Option("--only", metavar="SONG", help=(
-        'Only this song, as "ARTIST / ALBUM / TITLE" (repeatable); another copy if it was downloaded before'))] = [],  # noqa: B006
+    library: LibraryOption = None,
+    only_list: Annotated[bool, typer.Option("--list", "-l", help="Only find and list the missing songs")] = False,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Download what is missing without asking")] = False,
+    from_file: Annotated[Path | None, typer.Option("--from", metavar="FILE", help=(
+        "Instead: the songs of this CSV that the library lacks, for example one that --output or `tunedex playlist` wrote"))] = None,
     suspects: Annotated[bool, typer.Option("--suspects", help=(
-        "Instead of the songs of CSV, the tracks of LIBRARY that `tunedex check` found suspect: the import then replaces them"))] = False,
+        "Instead: another copy of the songs that `tunedex check` found suspect. The import then replaces them"))] = False,
+    repair: Annotated[bool, typer.Option("--repair", help=(
+        "Instead: what did not arrive of downloaded albums, 3 times per album, once an hour, and then once a day, and once a day what nobody "
+        "shared before. `tunedex auto` and the page do this by themselves"))] = False,
+    only: Annotated[list[str], typer.Option("--only", metavar="SONG", help=(
+        'Only this song, as "ARTIST / ALBUM / TITLE", of the last search, --from or --suspects; another copy if it was downloaded before. With '
+        "--repair: only this album, at once (its MusicBrainz release group). Repeatable"))] = [],  # noqa: B006
+    live: Annotated[bool, typer.Option("--live", help="Also find live songs (left out by default)")] = False,
+    keep: Annotated[Version | None, typer.Option("--keep", help=(
+        "Leave out the other versions of a song you have as this one: explicit, clean or radio (default: `keep` in the settings)"))] = None,
+    no_fingerprint: Annotated[bool, typer.Option("--no-fingerprint", help=(
+        "Do not ask AcoustID whether a track of the same title is the same audio: match by title and length only (faster)"))] = False,
+    output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help=(
+        "Also write the missing songs to this file: CSV, or M3U for a .m3u or .m3u8 file"))] = None,
     hide: Annotated[list[str], typer.Option("--hide", metavar="ID", help=(
-        "Take this failed download off the page's list and no longer look for it: a song as for --only, or the ID of an album (repeatable)"))] = [],  # noqa: B006
+        "Take this failed download off the list and no longer look for it: a song as for --only, or the ID of an album (repeatable)"))] = [],  # noqa: B006
     show: Annotated[list[str], typer.Option("--show", metavar="ID", help="Take --hide back (repeatable)")] = [],  # noqa: B006
 ) -> int:
-    """For each song that `tunedex missing` listed in CSV and LIBRARY still lacks, ask slskd for the best lossless copy with the same
-    title, version and length. Needs `slskd_key`, an API key of slskd, in the config file. The songs arrive where slskd puts its
-    downloads: import them from there."""
-    if hide or show:
-        one_of(hide=hide, show=show, suspects=suspects, only=only)
-        root = library_folder(library or csv, new=True)  # An artist's albums may come before the library.
+    """Look up on MusicBrainz which songs the albums of the library lack, show them, and ask before the download. Left out are live songs and
+    those that the library has under another album (the same recording, the same audio by AcoustID, or the same title, version and length).
+    slskd then gets the best lossless copy with the same title, version and length. It needs `slskd_key` in the settings. The songs arrive
+    where slskd puts its downloads: import them from there."""
+    one_of(**{"list": only_list, "from": from_file, "suspects": suspects, "repair": repair, "hide": hide, "show": show})
+    one_of(only=only, list=only_list, hide=hide, show=show)
+    search = not (from_file or suspects or repair or only or hide or show)
+    if not search and (live or keep or no_fingerprint or output):
+        raise WrongUse("--live, --keep, --no-fingerprint and --output are for the search for missing songs.")
+    if repair or hide or show:
+        root = library_folder(library, new=True)  # An artist's albums may come before the library.
+        library_db = organizer_library_db(root)
         with wrong_use():
-            return discography.hide(root, organizer_library_db(root), hide or show, bool(hide))
-    if csv and not library and (suspects or csv.expanduser().is_dir()):  # Only a library was named.
-        csv, library = None, csv
+            if hide or show:
+                return discography.hide(root, library_db, hide or show, bool(hide))
+            if only:
+                return discography.retry(only, root, library_db, user_sources())
+            return discography.repair(root, library_db, user_sources())
     root, library_db = imported_library(library)
+    listed = missing_list(library_db)
+    if search:
+        if not only_list:
+            if not yes:
+                ask.need("--yes downloads what is missing, --list only shows it")
+            soulseek.connect()  # Without a key, a long search would be for nothing.
+        code = missing.print_missing_tracks(write_config(root, library_db), root, library_db, output=output and output.expanduser(),
+                                            record=listed, live=live, fingerprint=not no_fingerprint, keep=keep or user_setting("keep") or None)
+        if only_list:
+            return code
+    elif not from_file and not suspects and not listed.exists():
+        raise WrongUse("nobody has looked for missing songs yet: run `tunedex download --list` first.")
     items = Library(str(library_db), directory=str(root)).items()
-    if not csv and not suspects and not missing_list(library_db).exists():
-        raise WrongUse("nobody has looked for missing songs yet: run `tunedex missing` first, or name a CSV")
     with wrong_use():
         try:
             songs = (soulseek.suspects_of(items, Verdicts(verdicts_path(library_db)).entries) if suspects
-                     else soulseek.songs_of((csv or missing_list(library_db)).expanduser(), items))
+                     else soulseek.songs_of((from_file or listed).expanduser(), items))
         except OSError as exc:
             raise ValueError(str(exc)) from exc
     if only:
         songs = [song for song in songs if playlist.song_id(song) in only]
+    if search:
+        hidden = discography.read_hidden(library_db)  # The person does not want these.
+        songs = [song for song in songs if playlist.song_id(song) not in hidden]
+        if not songs:
+            print("\nNothing to download.")
+            return 0
+        if not yes:
+            ask.confirm(f"\nDownload {len(songs)} song(s)?", "use --yes", "Nothing downloaded.")
     discography.wanted_again(library_db, {playlist.song_id(song) for song in songs})
     with discography.locked(library_db):
         return soulseek.run(songs, again=bool(only), record=lambda song, found: discography.keep_looking(
@@ -382,19 +438,19 @@ def download_command(
          form=lambda options: "discography --download" if options["download"] else "discography")
 def discography_command(
     artist: Annotated[str, typer.Argument(metavar="ARTIST", help="A name or a MusicBrainz artist ID")],
-    library: LibraryFolder = None,
+    library: LibraryOption = None,
     download: Annotated[list[str], typer.Option("--download", metavar="ID", help=(
         'The ID of an album in the list (repeatable), or "albums": all studio albums you do not have'))] = [],  # noqa: B006
 ) -> int:
     """List the albums, EPs and singles that MusicBrainz knows of ARTIST, and which of them you have. With --download, ask slskd for
-    them, each one whole and lossless from one person (see `download`)."""
+    them, each one whole and lossless from one person (see `tunedex download`)."""
     root = library_folder(library, new=True)  # A new library can start with this.
     with wrong_use():
         return discography.run(artist, download, root, organizer_library_db(root), user_sources())
 
 
-@command("better", "Look for a better copy of an album on Soulseek", form="album better")
-def better_command(folder: AlbumFolder, library: LibraryFolder = None) -> int:
+@command("album better", "Look for a better copy of an album on Soulseek")
+def better_command(folder: AlbumFolder, library: LibraryOption = None) -> int:
     """Download an album of the library again if someone shares it complete in a better quality. The import then replaces the tracks;
     the old files go to the replaced ones."""
     root, library_db = imported_library(library)
@@ -402,26 +458,11 @@ def better_command(folder: AlbumFolder, library: LibraryFolder = None) -> int:
         return discography.better(folder, root, library_db, user_sources())
 
 
-@command("repair", "Get another copy of the songs of downloaded albums that did not arrive", form="download")
-def repair_command(
-    library: LibraryFolder = None,
-    album: Annotated[list[str], typer.Option("--album", metavar="ID", help=(
-        "Try this one at once, however often that was done (its MusicBrainz release group; repeatable)"))] = [],  # noqa: B006
-) -> int:
-    """Only the lost songs are downloaded again, 3 times per album, once an hour, and then once a day. Also looks once a day for what
-    nobody shared before. `tunedex auto` and the page do this by themselves."""
-    root = library_folder(library, new=True)
-    with wrong_use():
-        if album:
-            return discography.retry(album, root, organizer_library_db(root), user_sources())
-        return discography.repair(root, organizer_library_db(root), user_sources())
-
-
 @command("dedupe", "Remove the albums whose tracks are all in a larger album")
 def dedupe_command(
-    library: LibraryFolder = None,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help="Only list the albums to remove")] = False,
-    force: Annotated[bool, typer.Option("--force", help="Also remove incomplete albums and albums with better-quality copies")] = False,
+    library: LibraryOption = None,
+    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Only list the albums to remove")] = False,
+    force: Annotated[bool, typer.Option("--force", "-f", help="Also remove incomplete albums and albums with better-quality copies")] = False,
     yes: Yes = False,
     keep: Annotated[Version | None, typer.Option("--keep", help=(
         "Also refuse when the album to remove has this version of a song that the larger album lacks: explicit (the album version), "
@@ -437,15 +478,15 @@ def dedupe_command(
 ) -> int:
     """Of two albums of an artist where one holds every track of the other, for example a standard edition next to its deluxe edition,
     remove one. Refuses when either album is incomplete or the album to remove has better-quality copies. The removed files are kept
-    in the .replaced folder. --keep and --prefer default to `keep` and `prefer` in the config file."""
+    in the .replaced folder. --keep and --prefer default to `keep` and `prefer` in the settings."""
     root, library_db = imported_library(library)
     return dedupe.run(root, library_db, organizer_data_dir(), dry_run=dry_run, force=force, yes=yes,
                       keep=keep or user_setting("keep") or None, prefer=prefer or user_setting("prefer") or "deluxe",
                       fingerprints=not no_fingerprint, only=only)
 
 
-@command("remove", "Remove an album; its files are kept in the .replaced folder", form="album remove")
-def remove_command(folder: AlbumFolder, library: LibraryFolder = None, yes: Yes = False, dry_run: OnlySay = False) -> int:
+@command("album remove", "Remove an album; its files are kept in the .replaced folder")
+def remove_command(folder: AlbumFolder, library: LibraryOption = None, yes: Yes = False, dry_run: OnlySay = False) -> int:
     """Its files go to the .replaced folder, and `tunedex replaced --restore` puts them back. Later imports pass over its source
     folder."""
     root, library_db = imported_library(library)
@@ -453,10 +494,10 @@ def remove_command(folder: AlbumFolder, library: LibraryFolder = None, yes: Yes 
         return album_commands.remove(root, library_db, organizer_data_dir(), folder, yes, dry_run)
 
 
-@command("rematch", "Tag an album of the library again, as another release", form="album rematch")
+@command("album rematch", "Tag an album of the library again, as another release")
 def rematch_command(
     folder: AlbumFolder, release: Annotated[str, typer.Option("--release", metavar="ID", help="MusicBrainz release ID or link")],
-    library: LibraryFolder = None, lyrics_jobs: LyricsJobs = 4, dry_run: OnlySay = False,
+    library: LibraryOption = None, lyrics_jobs: LyricsJobs = 4, dry_run: OnlySay = False,
 ) -> int:
     """For an album that was matched to the wrong release: tag, name and move its files again, as the MusicBrainz release ID. Tracks
     that are not on it stay in the old album."""
@@ -468,7 +509,7 @@ def rematch_command(
 @command("replaced", "List, restore or delete the files that better copies replaced",
          form=lambda options: "replaced --restore" if options["restore"] else "replaced --delete" if options["delete"] else "replaced")
 def replaced_command(
-    library: LibraryFolder = None,
+    library: LibraryOption = None,
     restore: Annotated[list[Path], typer.Option("--restore", metavar="PATH", help=(
         "Put this file or folder of the list back; the copy that is there now takes its place in the .replaced folder "
         "(repeatable)"))] = [],  # noqa: B006
@@ -487,7 +528,7 @@ def replaced_command(
 
 @command("backup", "Save what tunedex knows about the library in a zip file")
 def backup_command(
-    library: LibraryFolder = None,
+    library: LibraryOption = None,
     output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write it (default: tunedex's data folder)")] = None,
     restore: Annotated[Path | None, typer.Option("--restore", metavar="FILE", help=(
         "Put the data of a backup back, after saving the present one. Only use backups you made"))] = None,
@@ -502,15 +543,15 @@ def backup_command(
         return backup.run(root, organizer_library_db(root), output and output.expanduser(), restore and restore.expanduser(), dry_run)
 
 
-@command("lyrics", "Get lyrics for every track, only those that are sure to be right")
+@command("lyrics", "Get lyrics for every track, if they are sure to be right")
 def lyrics_command(
-    library: LibraryFolder = None, lyrics_jobs: LyricsJobs = 4,
-    force: Annotated[bool, typer.Option("--force", help=(
+    library: LibraryOption = None, lyrics_jobs: LyricsJobs = 4,
+    force: Annotated[bool, typer.Option("--force", "-f", help=(
         "Also search for the tracks that have a time for each word already. Lyrics are replaced only if two sources agree that they "
         "are wrong"))] = False,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help="Search, but write nothing")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="Search, but write nothing")] = False,
 ) -> int:
-    """Run the word-synced lyrics pass over every track of LIBRARY, for example after a failed or interrupted import. Imports
+    """Run the word-synced lyrics pass over every track of the library, for example after a failed or interrupted import. Imports
     nothing."""
     root = library_folder(library)
     library_db = organizer_library_db(root)
@@ -524,9 +565,9 @@ def lyrics_command(
 
 @command("hi-res", "List the albums under 24-bit", form=marked("hi-res", "hide", "show"))
 def hires_command(
-    library: LibraryFolder = None,
+    library: LibraryOption = None,
     open_links: Annotated[bool, typer.Option("--open", help="Check the albums one by one: open each Qobuz search and ask if it has Hi-Res")] = False,
-    include_all: Annotated[bool, typer.Option("--all", help="Also list the albums recorded as 16-bit only on Qobuz")] = False,
+    include_all: Annotated[bool, typer.Option("--all", "-a", help="Also list the albums recorded as 16-bit only on Qobuz")] = False,
     hide: Annotated[list[str], typer.Option("--hide", metavar="ALBUM", help=(
         'Record that this album has no better version, as "ARTIST - ALBUM" (repeatable)'))] = [],  # noqa: B006
     show: Annotated[list[str], typer.Option("--show", metavar="ALBUM", help="Take --hide back (repeatable)")] = [],  # noqa: B006
@@ -543,17 +584,15 @@ def hires_command(
 @command("playlist", "Make a playlist of library tracks from a Spotify playlist")
 def playlist_command(
     csv: Annotated[Path | None, typer.Argument(metavar="CSV", help="The playlist, exported with Exportify (default: export it now)")] = None,
-    library: LibraryFolder = None,
-    output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write the playlist (default: LIBRARY/NAME.m3u8)")] = None,
-    name: Annotated[str | None, typer.Option("--name", "-n", help="Playlist name (default: the CSV file name)")] = None,
+    library: LibraryOption = None,
+    output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write the playlist (default: NAME.m3u8 in the library)")] = None,
+    name: Annotated[str | None, typer.Option("--name", help="Playlist name (default: the CSV file name)")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Update an existing playlist without asking")] = False,
     dry_run: OnlySay = False,
 ) -> int:
     """Read a Spotify playlist exported as CSV with Exportify (https://exportify.net) and write an M3U8 playlist of the matching
     library tracks, with paths relative to the playlist file (Namida reads them). Lists the tracks not in the library. Without CSV,
     open Exportify in the browser and wait for the CSV in the downloads folder."""
-    if csv and csv.expanduser().is_dir() and library is None:
-        csv, library = None, csv  # `tunedex playlist LIBRARY`: no CSV yet.
     root, library_db = imported_library(library)
     if not csv:
         ask.need("name the CSV of the playlist")
@@ -563,13 +602,10 @@ def playlist_command(
 
 @command("diff", "Compare the library with another folder")
 def diff_command(
-    first: Annotated[Path, typer.Argument(metavar="LIBRARY")],
-    second: Annotated[Path | None, typer.Argument(metavar="OTHER")] = None,
+    other: Annotated[Path, typer.Argument(metavar="OTHER", help="A folder with music")], library: LibraryOption = None,
 ) -> int:
-    """Compare two libraries by their tags: albums only in one, missing tracks, better quality. With one folder, compare the library
-    with it. Changes nothing."""
-    ours, other = (None, first) if second is None else (first, second)
-    return diff.run(library_folder(ours), library_folder(other))
+    """Compare them by their tags: albums only in one, missing tracks, better quality. Changes nothing."""
+    return diff.run(library_folder(library), library_folder(other))
 
 
 @command("album matches", "Find the MusicBrainz releases that fit an album")
@@ -592,12 +628,12 @@ def matches_command(
 @command("inbox", "List the album folders of the sources that wait to be imported", form=marked("inbox", "hide", "show", "trash"))
 def inbox_command(
     library: LibraryOption = None,
-    source: Annotated[list[Path], typer.Option("--source", metavar="DIR", help="Source folder (repeatable; default: `source` from the config file)")] = [],  # noqa: B006
+    source: Annotated[list[Path], typer.Option("--source", metavar="DIR", help="Source folder (repeatable; default: `source` in the settings)")] = [],  # noqa: B006
     hide: Annotated[list[Path], typer.Option("--hide", metavar="FOLDER", help="Do not offer this folder for import; its files stay (repeatable)")] = [],  # noqa: B006
     show: Annotated[list[Path], typer.Option("--show", metavar="FOLDER", help="Take --hide back (repeatable)")] = [],  # noqa: B006
     trash: Annotated[list[Path], typer.Option("--trash", metavar="FOLDER", help="Move this folder to the trash of the computer (repeatable)")] = [],  # noqa: B006
     yes: Yes = False,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help="With --trash: only say what would go")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="With --trash: only say what would go")] = False,
 ) -> int:
     """List them by state: ready to import, without a sure match, still downloading, or hidden."""
     one_of(hide=hide, show=show, trash=trash)
@@ -654,14 +690,14 @@ def auto_command(
 
 @command("ui", "Follow and run the building of a library in the browser")
 def ui_command(
-    library: LibraryFolder = None,
+    library: LibraryOption = None,
     source: Annotated[list[Path], typer.Option("--source", metavar="DIR", help="Folder of album folders to import from (repeatable)")] = [],  # noqa: B006
-    old: Annotated[Path | None, typer.Option("--old", metavar="DIR", help="Library that LIBRARY replaces, to see what is left")] = None,
-    port: Annotated[int, typer.Option("--port", help="Port of the page (0: any free one)")] = ui.PORT,
+    old: Annotated[Path | None, typer.Option("--old", metavar="DIR", help="An old library that this one replaces, to see what is left")] = None,
+    port: Annotated[int, typer.Option("--port", "-p", help="Port of the page (0: any free one)")] = ui.PORT,
     no_browser: Annotated[bool, typer.Option("--no-browser", help="Do not open the browser")] = False,
 ) -> int:
-    """Open a local web page with the albums of LIBRARY, what they miss, the folders of a source to import, the tracks of suspect
-    quality and the albums of an old library left to rebuild. --source and --old default to `source` and `old` in the config file."""
+    """Open a local web page with the albums of the library, what they miss, the folders of a source to import, the tracks of suspect
+    quality and the albums of an old library left to rebuild. --source and --old default to `source` and `old` in the settings."""
     given = tuple(name for name, value in (("library", library), ("source", source), ("old", old)) if value)
     if not old and (value := user_setting("old")):
         old = Path(value)
