@@ -67,7 +67,7 @@ lyrics, but never takes less sure ones.
 tunedex COMMAND [OPTIONS] [ARGUMENTS]
 ```
 
-Run `tunedex COMMAND -h` to see the options of a command.
+Run `tunedex COMMAND -h` to see the options of a command. `tunedex` alone opens the page, or the one that runs already.
 
 | Command | Effect |
 |---|---|

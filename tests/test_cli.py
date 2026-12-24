@@ -242,7 +242,7 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
 
 # Refused before anything runs, with code 2.
 @pytest.mark.parametrize("form", [
-    "", "nothing", "import", "import {tmp}/gone", "import {lib}", "import {in} --release {ID}", "import {in}/Muse/Drones --release {ID} --dry-run",
+    "nothing", "import", "import {tmp}/gone", "import {lib}", "import {in} --release {ID}", "import {in}/Muse/Drones --release {ID} --dry-run",
     "import {in}/Muse/Drones --release {ID} --as-is", "import {in} --only {other}", "import {in} --lyrics-jobs 0", "retry --auto", "check --fas",
     "check {tmp}/gone", "missing --keep loud", "dedupe --prefer small", "replaced --restore a --delete b",
     "backup --output a --restore b", "auto --on --off", "download {tmp}/gone.csv", "rematch {album}", "check a b", "lyrics --lyrics-jobs no",
