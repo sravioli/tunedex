@@ -103,9 +103,7 @@ def test_config_flags():
     # --fingerprint must not lower the score of a match.
     weights = yaml.safe_load(config.make_config(Path("/d"), Path("/x.db"), fingerprint=True, partial=True))["match"]["distance_weights"]
     assert weights == {"data_source": 0.0, "missing_tracks": 0.0}
-    assert "sources: [lrclib, lrcmux]\n" in normal and "genius_api_key" not in normal
-    genius = config.make_config(Path("/d"), Path("/x.db"), genius_token='a"b')
-    assert "sources: [lrclib, lrcmux, genius]" in genius and 'genius_api_key: "a\\"b"' in genius
+    assert "- lyrics" not in normal and "- keep_lyrics" in normal  # beets takes the first result unchecked.
     moved = config.make_config(Path("/d"), Path("/x.db"), move=True)
     assert "move: yes" in moved and "reflink: no" in moved
     assert "reflink: no" in preview
@@ -453,17 +451,12 @@ def test_hi_res_one_by_one(tmp_path, monkeypatch, capsys):
     assert "On Qobuz in Hi-Res (1):\n  B - Two" in capsys.readouterr().out
 
 
-def test_genius_title_header_is_dropped(monkeypatch):
-    from beetsplug import genius_clean, lyrics
-    monkeypatch.setattr(lyrics.Genius, "scrape", lyrics.Genius.__dict__["scrape"])
-    monkeypatch.setattr(lyrics.Genius, "scrape", classmethod(lambda cls, html: html))
-    genius_clean.GeniusCleanPlugin()
-    genius_clean.GeniusCleanPlugin()  # Patched once only.
-    assert lyrics.Genius.scrape('[Testo di "27"]\n\n[Strofa 1]\nGuarda che bello') == "[Strofa 1]\nGuarda che bello"
-    assert lyrics.Genius.scrape('[Testo di "Karaoke" ft. Marta Del Grandi]\n\nCiao') == "Ciao"
-    assert lyrics.Genius.scrape("[Verse 1]\nIt's bugging me") == "[Verse 1]\nIt's bugging me"
-    assert lyrics.Genius.scrape(None) is None
-    assert lyrics.Genius.scrape('[Testo di "Riverchild"]\n\n[Strumentale]') == "[Instrumental]"
+def test_genius_title_header_is_dropped():
+    from tunedex.lyrics.providers import clean_genius
+    assert clean_genius('[Testo di "27"]\n\n[Strofa 1]\nGuarda che bello') == "[Strofa 1]\nGuarda che bello"
+    assert clean_genius('[Testo di "Karaoke" ft. Marta Del Grandi]\n\nCiao') == "Ciao"
+    assert clean_genius("[Verse 1]\nIt's bugging me") == "[Verse 1]\nIt's bugging me"
+    assert clean_genius('[Testo di "Riverchild"]\n\n[Strumentale]') == "[Instrumental]"
 
 
 def test_missing_tracks_csv(tmp_path):
@@ -1809,18 +1802,17 @@ def test_ttml_times_and_roles():
     assert not is_word_synced(f"Hello there\n{lyrics}")  # Written by an older version: to be fetched again.
 
 
-def test_lyrics_of_another_song_are_refused(monkeypatch):
-    from tunedex.lyrics import providers, same_song
-    first, second = "[00:01.00]Hello darkness my old friend I've come to talk", "[00:09.00]Never gonna give you up never gonna let you down"
-    assert same_song(first, "[00:01.10]<00:01.10>Hello <00:01.50>darkness, my old friend\n[00:05.00]I've come to talk with you")
-    assert not same_song(first, second) and same_song("", second)
+def test_apple_id_is_of_the_same_song(monkeypatch):
+    from tunedex.lyrics import providers
 
-    def itunes(*songs):
-        rows = [{"trackId": i, "trackName": name, "artistName": "Pink Floyd", "trackTimeMillis": seconds * 1000} for i, (name, seconds) in enumerate(songs, 1)]
+    def itunes(*songs, title="Another Brick in the Wall, Pt. 1", **more):
+        rows = [{"trackId": i, "trackName": name, "artistName": "Pink Floyd", "trackTimeMillis": seconds * 1000} | more for i, (name, seconds) in enumerate(songs, 1)]
         monkeypatch.setattr(providers, "http_get", lambda *args, **options: (json.dumps({"results": rows}).encode(), {}))
-        return providers.lookup_apple_track_id("Another Brick in the Wall, Pt. 1", "Pink Floyd", "", 190)
+        return providers.lookup_apple_track_id(providers.Song(title, "Pink Floyd", "", 190))
     assert itunes(("Another Brick in the Wall, Pt. 2", 190)) is None
     assert itunes(("Another Brick in the Wall, Pt. 1", 460), ("Another Brick in the Wall, Pt. 1", 191)) == "2"
+    assert itunes(("Money", 190), title="Money", trackExplicitness="cleaned") is None
+    assert itunes(("Money", 190), title="Money (Clean)", trackExplicitness="cleaned") == "1"
 
 
 def test_lyrics_sync_touches_only_changed_files(tmp_path, monkeypatch):
@@ -2234,7 +2226,7 @@ def test_lyrics_reach_the_files(tmp_path, monkeypatch):
 
     def no_network(*args):
         raise AssertionError("asked for lyrics")
-    monkeypatch.setattr(lyrics, "lookup_apple_track_id", no_network)
+    monkeypatch.setattr(lyrics, "search", no_network)
     for path in (flac, mp3):  # Word for word already: nothing is better.
         assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "kept"
 

@@ -2,14 +2,39 @@
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 AUDIO_EXTENSIONS = {
     ".flac", ".mp3", ".m4a", ".m4b", ".mp4", ".ogg", ".opus",
     ".oga", ".wav", ".aif", ".aiff", ".ape", ".wv", ".wma",
 }
+
+
+# Audio types whose files may hold a video as well.
+MAY_BE_VIDEO = {".m4a", ".m4b", ".mp4", ".ogg", ".oga", ".wma"}
+PICTURES = {"mjpeg", "png", "bmp", "gif", "webp"}  # A cover, or the pictures of chapters.
+
+
+def is_video(path: Path) -> bool:
+    """Whether a file with the name of a song is a video. False if ffprobe is not installed."""
+    return path.suffix.lower() in MAY_BE_VIDEO and path.is_file() and _has_video(path, path.stat().st_mtime)
+
+
+@lru_cache(maxsize=5000)
+def _has_video(path: Path, mtime: float) -> bool:  # mtime: a changed file is read again.
+    try:
+        result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                 "stream=codec_name:stream_disposition=attached_pic", "-of", "json", f"file:{path}"],
+                                capture_output=True, text=True, errors="replace")
+        streams = json.loads(result.stdout or "{}").get("streams", [])
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
+    return any(stream.get("codec_name") not in PICTURES and not stream.get("disposition", {}).get("attached_pic") for stream in streams)
 
 
 def has_audio(directory: Path) -> bool:

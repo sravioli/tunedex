@@ -287,12 +287,13 @@ def build_parser() -> argparse.ArgumentParser:
                                help="Put the data of a backup back, after saving the present one. Only use backups you made")
 
     command = commands.add_parser(
-        "lyrics", parents=[lyrics_jobs], help="Fetch word-synced lyrics for every track",
+        "lyrics", parents=[lyrics_jobs], help="Get lyrics for every track, only those that are sure to be right",
         description="Run the word-synced lyrics pass over every track of LIBRARY, for example "
                     "after a failed or interrupted import. Imports nothing.",
     )
     command.add_argument("library", type=Path, nargs="?", help=library_help)
-    command.add_argument("--force", action="store_true", help="Look up tracks that already have lyrics too")
+    command.add_argument("--force", action="store_true", help="Also search for the tracks that have a time for each word already. "
+                              "Lyrics are replaced only if two sources agree that they are wrong")
 
     command = commands.add_parser(
         "hi-res", help="List the albums under 24-bit",

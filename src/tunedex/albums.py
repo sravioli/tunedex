@@ -12,7 +12,7 @@ from beets.library import Album, Library
 
 from . import replaced
 from .check import run_check
-from .config import BEET, make_config, run_beets, user_setting, verdicts_path, write_config
+from .config import BEET, make_config, run_beets, verdicts_path, write_config
 from .importer import level_albums, lock_library
 from .lyrics import lyrics_pass
 from .spectrum import Verdicts
@@ -80,8 +80,7 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
     before = {item.filepath.stat().st_ino: item.filepath for item in album.items() if item.filepath.exists()}
 
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-") as run_config:
-        run_config.write(make_config(root, library_db, auto=True, chosen=True, rematch=True,
-                                     genius_token=user_setting("genius_token")))
+        run_config.write(make_config(root, library_db, auto=True, chosen=True, rematch=True))
         run_config.flush()
         code = run_beets([*BEET, "-c", run_config.name, "import", "-L", "--search-id", release, f"id:{album.id}"])
         # beets exits with 0 when it found no release, too.

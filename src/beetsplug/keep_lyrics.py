@@ -1,10 +1,10 @@
-"""Keep the lyrics of a file if no better ones are found.
+"""Keep the lyrics of a file that is imported.
 
 from_scratch clears the item's fields when a match is applied, so the lyrics in the
-file would be lost if the lyrics plugin finds none. And for FLAC and Ogg, beets reads
-only LYRICS: some taggers write UNSYNCEDLYRICS instead, which the scrub plugin deletes.
-This plugin is loaded after the lyrics plugin: it fills in the lyrics of the source file
-where that one found nothing, before the files are copied and scrubbed.
+file would be lost. And for FLAC and Ogg, beets reads only LYRICS: some taggers write
+UNSYNCEDLYRICS instead, which the scrub plugin deletes. This plugin puts them back before
+the files are copied and scrubbed. After the import tunedex looks for better ones
+(tunedex/lyrics), and those of the file count as one source.
 """
 
 from __future__ import annotations

@@ -22,7 +22,7 @@ from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
 from .playlist import title_key
 from .pool import thread_pool
-from .scan import audio_files
+from .scan import audio_files, is_video
 from .spectrum import Verdicts
 from .text import is_live, version_kind
 
@@ -39,6 +39,7 @@ PICTURE_KEYS = ("apic", "covr", "metadata_block_picture", "cover art", "wm/pictu
 
 
 MIN_COVER_PX = 1000  # Same floor fetchart uses on import.
+VIDEO = "a video, not a song"
 FAKE = "probably upsampled, or made from a lossy file"
 
 
@@ -132,7 +133,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     tracks = sorted(tracks or audio_files(library))
     failures: dict[str, list[str]] = {name: [] for name in (
         "unreadable", "decode errors", "no track gain", "no album gain", "no cover",
-        "missing tags", "PMEDIA tags left",
+        "missing tags", "PMEDIA tags left", VIDEO,
     )}
     warnings: dict[str, list[str]] = {name: [] for name in (
         "no MusicBrainz match (imported as-is)", f"cover under {MIN_COVER_PX} px",
@@ -156,6 +157,8 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
                 name = shown[path]
                 if notes:
                     warnings[FAKE].append(f"{name}: {'; '.join(notes)}")
+                if decode and is_video(path):
+                    failures[VIDEO].append(name)
                 if error:
                     failures["decode errors"].append(f"{name}: {error}")
                 try:
@@ -193,7 +196,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
                     print(f"  {entry}")
     print(f"\nChecked {len(tracks)} track(s) in {library}")
     for problem, entries in (*failures.items(), *warnings.items()):
-        print(f"  {problem}: {len(entries) if decode or problem not in ('decode errors', FAKE) else 'not checked'}")
+        print(f"  {problem}: {len(entries) if decode or problem not in ('decode errors', VIDEO, FAKE) else 'not checked'}")
     # Missing lyrics, small covers, suspect audio and as-is albums are allowed, so they never fail the check.
     print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
           f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")

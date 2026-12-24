@@ -14,6 +14,12 @@ WORD_TIMESTAMP_RE = re.compile(r"<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>")
 LRC_LINE_RE = re.compile(r"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
 
 
+# What QQ puts above the lyrics: "Lyrics by：Someone", "Artist：someone", "作词：…".
+CREDIT = re.compile(r"\s*(?:(?:lyrics|words|music|composed|arranged|produced|written|mixed|mastered|recorded)(?: and \w+)? by\b"
+                    r"|(?:artist|songs? title|title|album|lyrics?|music|composer|lyricist|producers?|arranger)\s*[:：]"
+                    r"|(?:作词|作曲|编曲|制作人|词|曲)\s*[:：])", re.IGNORECASE)
+
+
 def parse_ttml_time(value: str | None) -> int | None:
     if not value:
         return None
@@ -119,10 +125,6 @@ def qrc_to_enhanced_lrc(qrc: str, title: str, artist: str) -> str | None:
     lines: list[str] = []
     normalized_title = norm_match(title)
     normalized_artist = norm_match(artist)
-    credit_prefixes = (
-        "lyricsby", "composedby", "arrangedby", "producer:",
-        "作词", "作曲", "编曲", "制作人", "词：", "曲：", "词:", "曲:", "writtenby",
-    )
     line_header = re.compile(r"^\[(\d+),(\d+)\](.*)$")
     word_token = re.compile(r"\((\d+),(\d+)\)")
 
@@ -154,10 +156,10 @@ def qrc_to_enhanced_lrc(qrc: str, title: str, artist: str) -> str | None:
         if not lines:
             if line_start == 0 and normalized_line in {normalized_title, normalized_artist}:
                 continue
-            if normalized_title and normalized_artist and normalized_line.startswith(normalized_title + normalized_artist):
+            # "Song - Artist", also "Song (Explicit) - Artist".
+            if normalized_title and normalized_artist and normalized_line.startswith(normalized_title) and normalized_artist in normalized_line:
                 continue
-            folded = text_only.casefold().replace(" ", "")
-            if any(folded.startswith(prefix) for prefix in credit_prefixes):
+            if CREDIT.match(text_only):
                 continue
         if word_count == 0:
             continue

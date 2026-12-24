@@ -37,7 +37,7 @@ Linux as the only platform, so it changes first.
 
 ## Fixes to make
 
-Problems found on 2026-12-24, with the fix for each. Nothing here is fixed yet.
+Problems found on 2026-12-24, with the fix for each. Those in tunedex itself are fixed in stage 0 of 001.
 
 ### In `slsk` (`config/check/check.py`), not in this repository
 
@@ -54,20 +54,6 @@ Problems found on 2026-12-24, with the fix for each. Nothing here is fixed yet.
 - **Fewer fakes are found than in tunedex**: both have the same `cutoff_hz`, but tunedex looks for a drop of 25 dB up
   to 48 kHz, and `slsk` still for 35 dB. Fix: the same limits as `LIMIT` in `src/tunedex/spectrum.py`.
 - With these: both sample files as tests in `test.sh`, and the two known limits out of its README.
-
-### In tunedex
-
-- **A video renamed to `.m4a` counts as a song** (confirmed with a sample file, but not with a full import). It is read as
-  AAC, and the decoding test of `check` finds nothing. The same must be expected of `.mp4` and `.m4b`, which are in
-  `AUDIO_EXTENSIONS`.
-  Fix: look for a video track with ffprobe, but not for an embedded cover. The import leaves such a file out and
-  says so, and `check` reports the ones in the library.
-- **An MP3 renamed to `.flac` needs no fix**: beets cannot read it. To do: a test that holds this, with a full import.
-- **Paxsenix, an Apple lyrics server, gives nothing**: its lyrics are in the field `content` now, which
-  `response_ttml` does not read. Fix: read it. Part of the lyrics work in stage 0 of 001.
-- **LyricsPlus costs time for nothing**: four of its five servers failed (two are switched off, one has a wrong
-  certificate, one an error), and the fifth did not answer in 12 seconds. Fix: take the four out, and stop asking any
-  server that keeps failing during a run. Part of the lyrics work in stage 0 of 001.
 
 ## Smaller ideas
 
