@@ -13,7 +13,7 @@ in a browser). All are built. Add new ones here.
 | Inbox: imports wait in the queue, under "Importing" | In the page, without a mockup | Asked for later |
 | 20 Import options | Also "Keep for the next import" | So that the options work for one folder or a chosen match too |
 | 15 Album: titles of the missing songs | Only if there is one known title for each gap | The list of missing songs has no track numbers |
-| 29 Duplicates: which albums are ticked | Not the ones that differ in quality or version, or have songs of their own | They need a decision |
+| 29 Duplicates: which albums are ticked | Not the ones that are incomplete, differ in quality or version, or have songs of their own. They are in the list with the reason | They need a decision |
 | 29 Duplicates: the list | Gone when tunedex stops | It is found again in Tools |
 | 40 Inbox: when a folder that found no match was tried | Only when it is tried again | tunedex records one time for all folders |
 | 41 Automatic imports | Only those since this version | Older ones were not recorded |
@@ -23,3 +23,4 @@ in a browser). All are built. Add new ones here.
 | "Stop all" | Asks first if downloads wait | It drops them |
 | Errors | Stay until closed | They were gone before one could read them |
 | Side box: "Show problems", also for imports and downloads | In the page, without a mockup | Asked for later: "Finished with problems" did not say which |
+| Inbox: "Did not start" | In the page, without a mockup | A task of the queue that cannot start after a restart was dropped without a word |
