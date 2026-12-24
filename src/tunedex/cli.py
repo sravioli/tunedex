@@ -198,6 +198,7 @@ LibraryFolder = Annotated[Path | None, typer.Argument(metavar="LIBRARY", help="O
 AlbumFolder = Annotated[Path, typer.Argument(metavar="FOLDER", help="The album's folder in the library")]
 LibraryOption = Annotated[Path | None, typer.Option("--library", metavar="DIR", help="Organized library (default: `library` from the config file)")]
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask")]
+OnlySay = Annotated[bool, typer.Option("--dry-run", help="Only say what would change")]
 Version = Literal[VERSIONS]
 # The services limit how often one may ask (iTunes Search: about 20 requests a minute), so few.
 LyricsJobs = Annotated[int, typer.Option("--lyrics-jobs", min=1, metavar="N", help="Tracks to look up lyrics for in parallel")]
@@ -433,24 +434,24 @@ def dedupe_command(
 
 
 @command("remove", "Remove an album; its files are kept in the .replaced folder", form="album remove")
-def remove_command(folder: AlbumFolder, library: LibraryFolder = None, yes: Yes = False) -> int:
+def remove_command(folder: AlbumFolder, library: LibraryFolder = None, yes: Yes = False, dry_run: OnlySay = False) -> int:
     """Its files go to the .replaced folder, and `tunedex replaced --restore` puts them back. Later imports pass over its source
     folder."""
     root, library_db = imported_library(library)
     with wrong_use():
-        return album_commands.remove(root, library_db, organizer_data_dir(), folder, yes)
+        return album_commands.remove(root, library_db, organizer_data_dir(), folder, yes, dry_run)
 
 
 @command("rematch", "Tag an album of the library again, as another release", form="album rematch")
 def rematch_command(
     folder: AlbumFolder, release: Annotated[str, typer.Option("--release", metavar="ID", help="MusicBrainz release ID or link")],
-    library: LibraryFolder = None, lyrics_jobs: LyricsJobs = 4,
+    library: LibraryFolder = None, lyrics_jobs: LyricsJobs = 4, dry_run: OnlySay = False,
 ) -> int:
     """For an album that was matched to the wrong release: tag, name and move its files again, as the MusicBrainz release ID. Tracks
     that are not on it stay in the old album."""
     root, library_db = imported_library(library)
     with wrong_use():
-        return album_commands.rematch(root, library_db, organizer_data_dir(), folder, release, lyrics_jobs)
+        return album_commands.rematch(root, library_db, organizer_data_dir(), folder, release, lyrics_jobs, dry_run)
 
 
 @command("replaced", "List, restore or delete the files that better copies replaced",
@@ -462,13 +463,15 @@ def replaced_command(
         "(repeatable)"))] = [],  # noqa: B006
     delete: Annotated[list[Path], typer.Option("--delete", metavar="PATH", help=(
         "Delete this file or folder of the list for good (repeatable)"))] = [],  # noqa: B006
-    yes: Yes = False,
+    yes: Yes = False, dry_run: OnlySay = False,
 ) -> int:
     """Without an option, list the files that upgrades, --force and removals took out of the library."""
     one_of(restore=restore, delete=delete)
+    if dry_run and not restore and not delete:
+        raise WrongUse("--dry-run is for --restore and --delete.")
     root, library_db = imported_library(library)
     with wrong_use():
-        return album_commands.manage_replaced(root, library_db, organizer_data_dir(), restore, delete, yes)
+        return album_commands.manage_replaced(root, library_db, organizer_data_dir(), restore, delete, yes, dry_run)
 
 
 @command("backup", "Save what tunedex knows about the library in a zip file")
@@ -477,12 +480,15 @@ def backup_command(
     output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write it (default: tunedex's data folder)")] = None,
     restore: Annotated[Path | None, typer.Option("--restore", metavar="FILE", help=(
         "Put the data of a backup back, after saving the present one. Only use backups you made"))] = None,
+    dry_run: OnlySay = False,
 ) -> int:
     """Save the library's database, the import history and your marks. Not the music, and not the settings file, which may hold keys."""
     one_of(output=output, restore=restore)
+    if dry_run and not restore:
+        raise WrongUse("--dry-run is for --restore.")
     root = library_folder(library)
     with wrong_use():
-        return backup.run(root, organizer_library_db(root), output and output.expanduser(), restore and restore.expanduser())
+        return backup.run(root, organizer_library_db(root), output and output.expanduser(), restore and restore.expanduser(), dry_run)
 
 
 @command("lyrics", "Get lyrics for every track, only those that are sure to be right")
@@ -491,6 +497,7 @@ def lyrics_command(
     force: Annotated[bool, typer.Option("--force", help=(
         "Also search for the tracks that have a time for each word already. Lyrics are replaced only if two sources agree that they "
         "are wrong"))] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Search, but write nothing")] = False,
 ) -> int:
     """Run the word-synced lyrics pass over every track of LIBRARY, for example after a failed or interrupted import. Imports
     nothing."""
@@ -499,7 +506,9 @@ def lyrics_command(
     # A folder never imported by this script has no DB to keep in sync.
     sync_db = library_db.exists()
     lock = importer.lock_library(root, library_db, organizer_data_dir())  # noqa: F841 (held until the end)
-    return int(not lyrics_pass(write_config(root, library_db), sorted(audio_files(root)), lyrics_jobs, force, sync_db=sync_db))
+    records.data(dry_run=dry_run)
+    config_path = library_db.with_suffix(".yaml") if dry_run else write_config(root, library_db)
+    return int(not lyrics_pass(config_path, sorted(audio_files(root)), lyrics_jobs, force, sync_db=sync_db, dry_run=dry_run))
 
 
 @command("hi-res", "List the albums under 24-bit", form=marked("hi-res", "hide", "show"))
@@ -527,6 +536,7 @@ def playlist_command(
     output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write the playlist (default: LIBRARY/NAME.m3u8)")] = None,
     name: Annotated[str | None, typer.Option("--name", "-n", help="Playlist name (default: the CSV file name)")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Update an existing playlist without asking")] = False,
+    dry_run: OnlySay = False,
 ) -> int:
     """Read a Spotify playlist exported as CSV with Exportify (https://exportify.net) and write an M3U8 playlist of the matching
     library tracks, with paths relative to the playlist file (Namida reads them). Lists the tracks not in the library. Without CSV,
@@ -537,7 +547,7 @@ def playlist_command(
     if not csv:
         ask.need("name the CSV of the playlist")
     with wrong_use():
-        return playlist.run(csv and csv.expanduser(), root, library_db, output and output.expanduser().resolve(), name, yes)
+        return playlist.run(csv and csv.expanduser(), root, library_db, output and output.expanduser().resolve(), name, yes, dry_run)
 
 
 @command("diff", "Compare the library with another folder")

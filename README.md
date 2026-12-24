@@ -94,6 +94,9 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex auto` | Import what arrives in `source` by itself: `--on` and `--off` (see below). |
 | `tunedex ui [LIBRARY]` | Open a local web page to follow and run the building of a library. |
 
+`--dry-run` shows what `import`, `dedupe`, `remove`, `rematch`, `replaced --restore` and `--delete`, `backup --restore`, `lyrics`,
+`playlist` and `inbox --trash` would do, and changes nothing.
+
 ### In scripts
 
 A command that has a question asks it only in a terminal. Elsewhere it stops before it does anything,

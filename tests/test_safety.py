@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -70,6 +71,64 @@ def test_removal_that_fails_changes_nothing(shelf, monkeypatch):
     assert albums.remove(root, db, config.organizer_data_dir(), folder, yes=True) == 1
     assert count(db, root) == 2 and len(list(folder.glob("*.flac"))) == 2
     assert not replaced.files(replaced.replaced_dir(db)) and not replaced.read_record(replaced.replaced_dir(db))
+
+
+def everything(*folders: Path) -> dict[str, bytes]:
+    """All files and folders, but for the lock and beets' own notes, which hold nothing of the library."""
+    return {str(path): path.read_bytes() if path.is_file() else b"" for folder in folders for path in sorted(folder.rglob("*"))
+            if not path.name.endswith((".lock", "-lock", "-wal", "-shm"))}
+
+
+@pytest.mark.parametrize("command", ["remove", "rematch", "replaced --restore", "replaced --delete", "backup --restore", "lyrics", "playlist",
+                                     "playlist, new"])
+def test_a_dry_run_changes_nothing(shelf, tmp_path, monkeypatch, capsys, command):
+    from tunedex import cli, lyrics
+    root, db, folder = shelf
+    data = config.organizer_data_dir()
+    backup.run(root, db, tmp_path / "old.zip", None)
+    old = flac(replaced.replaced_dir(db) / "Muse/2015 - Drones/01-01 - Psycho.flac", 44100, title="Psycho", track=1, album="Drones", albumartist="Muse")
+    (tmp_path / "Mine.csv").write_text('"Track Name","Artist Name(s)","Album Name"\n"Psycho","Muse","Drones"\n"Lost","Muse","Drones"\n')
+    if command == "playlist":
+        (root / "Mine.m3u8").write_text("#EXTM3U\nother.flac\n")
+    release = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
+
+    def beets(arguments, **_):
+        """What beets does in the preview: a database of its own, and where the album would go."""
+        settings = Path(arguments[arguments.index("-c") + 1])
+        assert settings.is_relative_to(tempfile.gettempdir()) and not settings.is_relative_to(tmp_path) and "write: no" in settings.read_text()
+        if "import" in arguments:
+            assert arguments[-3:] == ["--search-id", release, str(folder)]
+            settings.with_name("library.planned.json").write_text(json.dumps([{"artist": "Muse", "album": "Other", "folder": "/x"}]))
+        return 0
+    monkeypatch.setattr(importer, "run_beets", beets)
+    monkeypatch.setattr(albums, "run_beets", lambda *_, **__: pytest.fail("this changes the library"))
+    song = lyrics.Found("lrclib", "lrclib", "[00:01.00] New words")
+    monkeypatch.setattr(lyrics, "search", lambda *_: (song, True))
+    monkeypatch.setattr(lyrics.time, "sleep", lambda _: None)
+    words = {"remove": ["remove", folder], "rematch": ["rematch", folder, "--release", release], "replaced --restore": ["replaced", "--restore", old],
+             "replaced --delete": ["replaced", "--delete", old], "backup --restore": ["backup", "--restore", tmp_path / "old.zip"],
+             "lyrics": ["lyrics"], "playlist": ["playlist", tmp_path / "Mine.csv"], "playlist, new": ["playlist", tmp_path / "Mine.csv"]}[command]
+    config.save_user_settings({"library": str(root)})
+    monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, words), "--dry-run"])  # Without --yes, and nobody can answer.
+    before = everything(root, tmp_path, data)
+    assert cli.main() == 0, capsys.readouterr()
+    assert everything(root, tmp_path, data) == before
+    said = "".join(capsys.readouterr())
+    assert ("ould" in said or "Nothing was written" in said) and {"remove": "Drones", "rematch": "would become", "lyrics": "2 new or better", "playlist": "+ Muse - Psycho",
+                                            "playlist, new": "Lost"}.get(command, "") in said, said
+
+
+def test_a_dry_run_finds_what_would_fail(shelf, tmp_path):
+    root, db, folder = shelf
+    data = config.organizer_data_dir()
+    (tmp_path / "bad.zip").write_text("no zip")
+    with pytest.raises(ValueError, match="not a tunedex backup"):
+        backup.run(root, db, None, tmp_path / "bad.zip", dry_run=True)
+    for restore, delete in (([Path("gone")], []), ([], [Path("gone")])):
+        with pytest.raises(ValueError, match="no replaced files"):
+            albums.manage_replaced(root, db, data, restore, delete, yes=False, dry_run=True)
+    with pytest.raises(ValueError):
+        albums.remove(root, db, data, root / "gone", yes=False, dry_run=True)
 
 
 @pytest.mark.parametrize("command", [["remove", "{folder}", "{root}", "--yes"], ["dedupe", "{root}", "--yes"],

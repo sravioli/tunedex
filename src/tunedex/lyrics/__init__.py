@@ -38,9 +38,10 @@ def search(song: Song, in_file: Found | None, force: bool) -> tuple[Found | None
     return sure or best(song, found, in_file), bool(found)
 
 
-def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tuple[str, list[str]]:
+def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool, dry_run: bool = False) -> tuple[str, list[str]]:
     """Get the lyrics of one track; return (word|line|plain: what was written, kept|none, log lines).
-    `force`: search also if there is nothing better to find. It never makes doubtful lyrics good enough."""
+    `force`: search also if there is nothing better to find. It never makes doubtful lyrics good enough.
+    `dry_run`: search, but write nothing."""
 
     log: list[str] = []
     looked_up, unchanged = False, "none"
@@ -63,7 +64,7 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
         in_file = Found(source, providers.ORIGINS.get(source, "file"), text) if text.strip() else None
         sure, any_found = search(song, in_file, force)
         if sure and not (in_file and same_text(text, sure.lyrics) and level(sure.lyrics) <= max(level(text), level(current))):
-            if write_embedded_lyrics(path, sure.lyrics, sure.source):
+            if dry_run or write_embedded_lyrics(path, sure.lyrics, sure.source):
                 log.append(f"      {'replaced' if in_file and not same_text(text, sure.lyrics) else 'found'}: {sure.source} "
                            f"({('plain text', 'a time for each line', 'a time for each word')[level(sure.lyrics) - 1]})")
                 return ("plain", "line", "word")[level(sure.lyrics) - 1], log
@@ -83,7 +84,7 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
             time.sleep(0.25)
 
 
-def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: list[Path]) -> None:
+def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: list[Path], dry_run: bool = False) -> None:
     """Get the lyrics of the tracks. Adds the changed files to `upgraded`."""
     tracks = sorted(
         path for path in track_paths
@@ -94,7 +95,7 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: lis
     # Each task writes only its own file, so threads never touch the same tags.
     with thread_pool(jobs) as pool:
         futures = {
-            pool.submit(upgrade_track_lyrics, path, index, len(tracks), force): path
+            pool.submit(upgrade_track_lyrics, path, index, len(tracks), force, dry_run): path
             for index, path in enumerate(tracks, start=1)
         }
         for number, future in enumerate(as_completed(futures), 1):
@@ -108,23 +109,23 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: lis
                 print("\n".join(log), flush=True)
 
     print(f"Lyrics: {counts['word'] + counts['line'] + counts['plain']} new or better, {counts['kept']} kept as they are, "
-          f"{counts['none']} songs without lyrics.")
+          f"{counts['none']} songs without lyrics.{' Nothing was written.' if dry_run else ''}")
 
 
-def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True) -> bool:
+def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True, dry_run: bool = False) -> bool:
     """Get the lyrics into the files, then copy them into the beets DB so a later
     `beet write` cannot restore the older ones. False if something failed."""
     print()
     interrupted, worked, upgraded = False, True, []
     try:
-        lyrics_worker(track_paths, jobs, force, upgraded)
+        lyrics_worker(track_paths, jobs, force, upgraded, dry_run)
     except KeyboardInterrupt:
         interrupted = True  # Still copy the lyrics written so far into the database.
     except Exception as exc:  # A lyrics provider bug must not stop the import's checks.
         print(f"The search for lyrics failed: {exc}. The files keep those they have.", file=sys.stderr)
         records.problem("step failed", None, f"the search for lyrics: {exc}")
         worked = False
-    if sync_db:
+    if sync_db and not dry_run:
         worked &= sync_lyrics_to_db(config_path, upgraded)
     if interrupted:
         raise KeyboardInterrupt

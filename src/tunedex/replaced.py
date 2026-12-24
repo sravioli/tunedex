@@ -194,10 +194,11 @@ def remove(library: Library, root: Path, folder: Path, album: Album) -> None:
         prune_dirs(os.fsencode(parent), os.fsencode(root), clutter=config["clutter"].as_str_seq())
 
 
-def restore(library: Library, root: Path, folder: Path, paths: list[Path]) -> set[int]:
+def restore(library: Library, root: Path, folder: Path, paths: list[Path], dry_run: bool = False) -> set[int]:
     """Put replaced files back into the library at `root`, and return the albums they are in now.
 
     The copy that took the place of a file goes to `folder` in turn. All files are restored or none.
+    `dry_run`: only find out whether it can be done.
     """
     record, tracks = read_record(folder), Tracks(library.items())
     moves: list[tuple[Path, Item, Path, Item | None]] = []
@@ -213,6 +214,8 @@ def restore(library: Library, root: Path, folder: Path, paths: list[Path]) -> se
             raise ValueError(f"another file is in the way: {target}")
         targets |= taken
         moves.append((path, old, target, now))
+    if dry_run:
+        return set()
 
     undo: list[tuple[Path, Path]] = []
     kept: list[tuple[Path, dict | None]] = []

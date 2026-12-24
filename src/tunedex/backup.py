@@ -42,8 +42,8 @@ def create(library: Path, library_db: Path, output: Path) -> None:
     temporary.replace(output)
 
 
-def restore(library: Path, library_db: Path, backup: Path) -> None:
-    """Put the data of `backup` in place of the present one."""
+def restore(library: Path, library_db: Path, backup: Path, dry_run: bool = False) -> None:
+    """Put the data of `backup` in place of the present one. `dry_run`: only find out whether it can be done."""
     try:
         with zipfile.ZipFile(backup) as archive, tempfile.TemporaryDirectory(prefix="tunedex-backup-") as temp_name:
             names = set(archive.namelist())
@@ -51,6 +51,8 @@ def restore(library: Path, library_db: Path, backup: Path) -> None:
                 raise ValueError(f"not a tunedex backup, or damaged: {backup}")
             if (of := json.loads(archive.read(MANIFEST))["library"]) != str(library):
                 raise ValueError(f"that is the backup of another library: {of}")
+            if dry_run:
+                return
             with closing(sqlite3.connect(archive.extract(DATABASE, temp_name))) as source, \
                     closing(sqlite3.connect(library_db)) as target:
                 source.backup(target)
@@ -68,9 +70,15 @@ def restore(library: Path, library_db: Path, backup: Path) -> None:
         raise ValueError(f"not a tunedex backup: {backup}") from exc
 
 
-def run(library: Path, library_db: Path, output: Path | None, restored: Path | None) -> int:
+def run(library: Path, library_db: Path, output: Path | None, restored: Path | None, dry_run: bool = False) -> int:
     lock = wait_for_lock(organizer_data_dir())  # noqa: F841 (held until this process exits)
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    records.data(dry_run=dry_run)
+    if restored and dry_run:
+        restore(library, library_db, restored, dry_run=True)
+        records.data(file=str(restored))
+        print(f"Would restore {restored}. What it replaces would be saved before.")
+        return 0
     if restored:
         safety = output_dir(library_db) / f"before-restore-{stamp}.zip"
         if library_db.exists():

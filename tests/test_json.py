@@ -12,7 +12,7 @@ import pytest
 from beets.library import Library
 from test_tunedex import noise
 
-from tunedex import cli, config, discography, hires, importer, lyrics, missing, records, soulseek
+from tunedex import cli, config, discography, hires, importer, lyrics, missing, records, replaced, soulseek
 
 CONTRACT = Path(__file__).parents[1] / "specs/001-cli-engine/contracts/records.md"
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -137,7 +137,7 @@ def test_check_and_lyrics(tmp_path, tunedex, monkeypatch):
 
     monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda path, *_: ("line" if "One" in path.name else "none", []))
     result, problems, steps = tunedex("lyrics")
-    assert result["data"] == {"word": 0, "line": 1, "plain": 0, "none": 2, "kept": 0} and result["outcome"] == "ok" and len(steps) == 3
+    assert result["data"] == {"word": 0, "line": 1, "plain": 0, "none": 2, "kept": 0, "dry_run": False} and result["outcome"] == "ok" and len(steps) == 3
     monkeypatch.setattr(lyrics, "run_beets", lambda *_, **__: 1)
     result, problems, _ = tunedex("lyrics")
     assert [one["problem"] for one in problems] == ["step failed"] and result["code"] == 1
@@ -215,29 +215,50 @@ def test_dedupe_remove_and_replaced(tmp_path, tunedex, monkeypatch):
     result, *_ = tunedex("replaced")
     [file] = result["data"]["files"]
     result, *_ = tunedex("replaced", "--restore", file)
-    assert result["data"] == {"restored": [file]} and Path(small).exists()
+    assert result["data"] == {"restored": [file], "dry_run": False} and Path(small).exists()
     result, *_ = tunedex("remove", small, "--yes")
-    assert (result["command"], result["data"]) == ("album remove", {"removed": [small]})
+    assert (result["command"], result["data"]) == ("album remove", {"removed": [small], "dry_run": False})
     result, *_ = tunedex("replaced", "--delete", file, "--yes")
-    assert result["data"] == {"deleted": [file]} and tunedex("replaced")[0]["data"] == {"files": []}
-
-    from tunedex import replaced
+    assert result["data"] == {"deleted": [file], "dry_run": False} and tunedex("replaced")[0]["data"] == {"files": []}
 
     def full(*_):
         raise OSError("No space left")
     monkeypatch.setattr(replaced, "remove", full)
     result, [problem], _ = tunedex("remove", folders["Else"], "--yes")
     assert (problem["problem"], problem["path"], problem["text"]) == ("not removed", str(folders["Else"]), "No space left")
-    assert result["data"] == {"removed": []}
+    assert result["data"] == {"removed": [], "dry_run": False}
+
+
+def test_a_dry_run_says_what_would_be(tmp_path, tunedex, monkeypatch):
+    folder = fill(tmp_path, ("Alb", ["One"], 16))["Alb"]
+    old = replaced.replaced_dir(config.organizer_library_db(tmp_path / "lib")) / "Art/Old/1.flac"
+    noise(old, title="Old", track=1, album="Old")
+    tunedex("backup", "-o", tmp_path / "b.zip")
+    (tmp_path / "p.csv").write_text('"Track Name","Artist Name(s)","Album Name"\n"One","Art","Alb"\n')
+    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda *_: ("line", []))
+    other = {"artist": "Art", "album": "Other", "folder": "/x"}
+
+    def beets(command, **_):
+        Path(command[command.index("-c") + 1]).with_name("library.planned.json").write_text(json.dumps([other]))
+        return 0
+    monkeypatch.setattr(importer, "run_beets", beets)
+    for words, data in (
+            (("remove", folder), {"removed": [str(folder)]}), (("rematch", folder, "--release", GROUP), {"album": other}),
+            (("replaced", "--restore", "Art/Old"), {"restored": ["Art/Old/1.flac"]}), (("replaced", "--delete", "Art/Old"), {"deleted": ["Art/Old/1.flac"]}),
+            (("backup", "--restore", tmp_path / "b.zip"), {"file": str(tmp_path / "b.zip")}),
+            (("playlist", tmp_path / "p.csv"), {"file": str(tmp_path / "lib/p.m3u8"), "missing": []}),
+            (("lyrics",), {"word": 0, "line": 1, "plain": 0, "none": 0, "kept": 0})):
+        result, *_ = tunedex(*words, "--dry-run")
+        assert (result["outcome"], result["data"]) == ("ok", data | {"dry_run": True}), words
 
 
 def test_backup_playlist_diff_and_hires(tmp_path, tunedex, monkeypatch):
     fill(tmp_path, ("Alb", ["One", "Two"], 16), ("Mine", ["Three"], 16))
     result, *_ = tunedex("backup", "-o", tmp_path / "b.zip")
-    assert result["data"] == {"file": str(tmp_path / "b.zip")} and (tmp_path / "b.zip").exists()
+    assert result["data"] == {"file": str(tmp_path / "b.zip"), "dry_run": False} and (tmp_path / "b.zip").exists()
     (tmp_path / "p.csv").write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"One","Art","Alb","1000"\n"Absent","Art","Alb","1000"\n')
     result, *_ = tunedex("playlist", tmp_path / "p.csv")
-    assert result["data"] == {"file": str(tmp_path / "lib/p.m3u8"), "missing": [
+    assert result["data"] == {"dry_run": False, "file": str(tmp_path / "lib/p.m3u8"), "missing": [
         {"id": "Art / Alb / Absent", "artist": "Art", "album": "Alb", "title": "Absent", "seconds": 1}]}
     noise(tmp_path / "old/Art/Alb/1.flac", 24, title="One", track=1, album="Alb")
     noise(tmp_path / "old/Art/Theirs/1.flac", 16, title="Four", track=1, album="Theirs")
