@@ -85,7 +85,7 @@ before the code is written. A task that names a test and code in one line also s
 
 - [X] T024 Run commands with `--json` in `Site.run_commands` in `src/tunedex/ui.py`: read records and log at the same time, ask for no colors, count a missing result as failed, and delete `src/tunedex/progress.py`. Test in `tests/test_page.py`: a command that ends without a result counts as failed, one that was stopped does not, and one that ends with code 2 shows its message as the reason
 - [X] T025 Take steps, problems, `Stopped` and failure from the job's records in `src/tunedex/page/page.js`, with a text for each problem name of `contracts/records.md`. Test in `tests/test_page.py` that a step is in the page's state within 2 seconds (SC-008)
-- [X] T026 Describe `--json` and the exit codes in `README.md`, do "Stage 1" and "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
+- [X] T026 Describe `--json` and the exit codes in `README.md`, do "Stage 1" and "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page (the restart is left to the person whose page it is)
 
 **Checkpoint**: tunedex works as before, and each command can be read by a program
 
@@ -123,7 +123,7 @@ give the same files, database, records and result.
 - [X] T041 [US2] Start queue entries saved by 0.4.0, and keep and show one that cannot start with its reason, by the rules of `data-model.md` `QueueEntry`, in `src/tunedex/ui.py` and `src/tunedex/page/page.js`. Test in `tests/test_page.py`
 - [X] T042 [US2] Send a Content-Security-Policy and refuse requests from other sites by `Sec-Fetch-Site`, also for reading, in `src/tunedex/ui.py`. A request without that header, as from a script on this computer, stays allowed. The style attributes that `page.js` writes keep working. Move the script inside `src/tunedex/page/index.html` to a file, and allow the picture sites that the page uses. Test in `tests/test_page.py`
 - [X] T043 [US2] Show the first view in under 2 seconds with 1,000 made-up albums and under 5 seconds with 5,000: read the songs once, remember the old library, keep the log short, in `src/tunedex/ui.py`. Test the time with 1,000 made-up albums in `tests/test_page.py`. Measure both sizes before and after, and write both numbers in the commit message
-- [X] T044 [US2] Do "Stage 2" and "Safety" of `quickstart.md`, bring the new commands into `README.md` and the changes of the page into `UI-LEDGER.md`, land on `main`, run `./install.sh` and restart the page
+- [X] T044 [US2] Do "Stage 2" and "Safety" of `quickstart.md`, bring the new commands into `README.md` and the changes of the page into `UI-LEDGER.md`, land on `main`, run `./install.sh` and restart the page (the restart is left to the person whose page it is)
 
 **Checkpoint**: the comparison test passes for every action of the page
 
@@ -188,7 +188,7 @@ The parts are made in Phase 2. Here the final commands are held to them, and wha
 - [X] T061 [P] [US3] Test in `tests/test_safety.py` a killed process, a full disk, a source or library drive that is not connected, an album that changed since it was listed, and a reader of the text that goes away (`tunedex check | head`): nothing is lost, nothing counts as success, no error trace and no half-written file
 - [X] T062 [P] [US3] Test in `tests/test_config.py` that no command, error, record, log or backup shows `slskd_key` or `genius_token`, also when a service answers with an error
 - [X] T063 [P] [US3] Test in `tests/test_hook.py` that a command says it waits while another one or the page changes the library, and then goes on, and that the hook and the timer unit of 0.4.0 work unchanged (SC-007)
-- [X] T064 [US3] Correct what T060 to T063 find in `src/tunedex/`, add an example for scripts to `README.md`, do "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
+- [X] T064 [US3] Correct what T060 to T063 find in `src/tunedex/`, add an example for scripts to `README.md`, do "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page (the restart is left to the person whose page it is)
 
 **Checkpoint**: tunedex can be used by a program without surprises
 
@@ -204,7 +204,7 @@ a settings file.
 - [X] T065 [US4] Test `setup` in `tests/test_setup.py`: from nothing to an import, all present values accepted with an unchanged file, a cancel halfway that changes nothing, a missing helper program, a wrong folder, a settings file with a wrong value or that cannot be read, and no terminal, which ends with code 2
 - [X] T066 [US4] Create `src/tunedex/setup.py`: library, sources, slskd and Genius with the checks of `config`, helper programs with what does not work without each (ffmpeg, flac, fpcalc, ImageMagick), whether slskd answers, and the automatic import. It saves once, at the end, in a private file
 - [X] T067 [US4] Connect `setup` in `src/tunedex/cli.py` and add it to the test of the structure in `tests/test_cli.py`, let commands without a library name it, and let plain `tunedex` in a terminal offer it when there are no settings
-- [ ] T068 [US4] Begin `README.md` with `setup`, do "Stage 4" and "Safety" of `quickstart.md`, land on `main` and run `./install.sh`
+- [X] T068 [US4] Begin `README.md` with `setup`, do "Stage 4" and "Safety" of `quickstart.md`, land on `main` and run `./install.sh`
 
 **Checkpoint**: a new user needs no settings file
 
@@ -212,12 +212,12 @@ a settings file.
 
 ## Phase 8: Polish and release
 
-- [ ] T069 [P] Correct the page for keyboard and screen reader in `src/tunedex/page/page.js` and `src/tunedex/page/page.css`: contrast of small counts, messages in Discover, buttons that say which album, focus behind the bottom bar. Test the contrast and the names of the buttons in `tests/test_accessibility.py`; try keyboard and screen reader by hand, and write what was tried in the commit message
-- [ ] T070 Let Stop work a second time if a task hangs, draw the spectrum of songs under 30 seconds, and let "Preview only" work with a chosen release (`--release` with `--dry-run`, also in `contracts/commands.md`), in `src/tunedex/ui.py`, `src/tunedex/importer.py` and `src/tunedex/cli.py`. Test in `tests/test_page.py` and `tests/test_cli.py`
-- [ ] T071 Write `CHANGELOG.md` with the renamed commands, bring the changes of this phase into `UI-LEDGER.md`, and say in `README.md` that `./install.sh` runs after every update
-- [ ] T072 [P] Open settings, database, records and a backup made by 0.4.0 with the new version, in `tests/test_safety.py` (FR-024)
-- [ ] T073 Do all of `quickstart.md` on a copy of a small library with folders of its own, and check SC-001 to SC-009 one by one
-- [ ] T074 Set version 0.5.0 in `pyproject.toml` and `uv.lock`, land on `main`, tag `v0.5.0`, run `./install.sh` and restart the page
+- [X] T069 [P] Correct the page for keyboard and screen reader in `src/tunedex/page/page.js` and `src/tunedex/page/page.css`: contrast of small counts, messages in Discover, buttons that say which album, focus behind the bottom bar. Test the contrast and the names of the buttons in `tests/test_accessibility.py`; try keyboard and screen reader by hand, and write what was tried in the commit message. (Tried with the names that Chromium gives to a screen reader; a real screen reader was not at hand)
+- [X] T070 Let Stop work a second time if a task hangs, draw the spectrum of songs under 30 seconds, and let "Preview only" work with a chosen release (`--release` with `--dry-run`, also in `contracts/commands.md`), in `src/tunedex/ui.py`, `src/tunedex/importer.py` and `src/tunedex/cli.py`. Test in `tests/test_page.py` and `tests/test_cli.py`
+- [X] T071 Write `CHANGELOG.md` with the renamed commands, bring the changes of this phase into `UI-LEDGER.md`, and say in `README.md` that `./install.sh` runs after every update
+- [X] T072 [P] Open settings, database, records and a backup made by 0.4.0 with the new version, in `tests/test_safety.py` (FR-024)
+- [X] T073 Do all of `quickstart.md` on a copy of a small library with folders of its own, and check SC-001 to SC-009 one by one
+- [X] T074 Set version 0.5.0 in `pyproject.toml` and `uv.lock`, land on `main`, tag `v0.5.0`, run `./install.sh` and restart the page (the restart is left to the person whose page it is)
 
 ---
 

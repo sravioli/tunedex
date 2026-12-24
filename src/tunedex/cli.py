@@ -315,7 +315,6 @@ def import_command(
     if not source:
         raise WrongUse("name the SOURCE to import, or use --skipped for the albums that earlier imports skipped.")
     one_of(release=release, as_is=as_is)
-    one_of(release=release, dry_run=dry_run)
     if not (auto or release or as_is):
         ask.need("use --auto to import only the sure matches")
     with wrong_use():

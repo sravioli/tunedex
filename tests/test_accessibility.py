@@ -1,0 +1,230 @@
+"""The page for a keyboard and a screen reader: contrast, and buttons that say what they are for."""
+
+import json
+import re
+import shutil
+import subprocess
+from collections import Counter
+from html.parser import HTMLParser
+
+import pytest
+
+from tunedex import ui
+
+CSS = (ui.PAGE / "page.css").read_text()
+BASE = (ui.PAGE / "vendor/basecoat.css").read_text()
+ID = "{}c9f1380-2516-4fc9-a3e6-f9f61941d090"
+
+
+# ---- Contrast (WCAG 2.2, 1.4.3)
+
+def variables(theme: str) -> dict[str, str]:
+    """The colors of the theme: those of Basecoat, with ours on top."""
+    found = dict(re.findall(r"--([\w-]+):\s*(oklch\([\d. ]+\))", re.search(re.escape(theme) + r"\s*\{(--(?:radius|background)[^}]*)\}", BASE)[1]))
+    return found | dict(re.findall(r"--([\w-]+):(#\w{6})", "".join(re.findall(rf"^{re.escape(theme)}{{(.*)}}", CSS, re.MULTILINE))))
+
+
+def linear(color: str) -> tuple[float, ...]:
+    """Linear sRGB."""
+    if color.startswith("#"):
+        return tuple(value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+                     for value in (int(color[at:at + 2], 16) / 255 for at in (1, 3, 5)))
+    import math
+    light, chroma, hue = map(float, color[6:-1].split())
+    a, b = chroma * math.cos(math.radians(hue)), chroma * math.sin(math.radians(hue))
+    x, y, z = ((light + p * a + q * b) ** 3 for p, q in ((0.3963377774, 0.2158037573), (-0.1055613458, -0.0638541728), (-0.0894841775, -1.2914855480)))
+    return tuple(min(1, max(0, value)) for value in (
+        4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z, -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z,
+        -0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z))
+
+
+def contrast(one: str, other: str) -> float:
+    low, high = sorted(sum(part * weight for part, weight in zip(linear(color), (0.2126, 0.7152, 0.0722), strict=True)) for color in (one, other))
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_the_formula():
+    assert contrast("#ffffff", "#000000") == pytest.approx(21) and contrast("oklch(1 0 0)", "oklch(0 0 0)") == pytest.approx(21, abs=0.01)
+    assert contrast("#737373", "#ffffff") == pytest.approx(contrast("oklch(.556 0 0)", "oklch(1 0 0)"), abs=0.05)
+
+
+# A rule of page.css, and the backgrounds that its text is on.
+TEXTS = {".muted": ("background", "card"), ".warn": ("background", "card"), ".bad": ("background", "card"), "#activity .what": ("background",),
+         ".btn[data-tone=danger]": ("background",), ".panel dt": ("card",), ".back": ("background",)}
+
+
+@pytest.mark.parametrize("theme", [":root", ".dark"])
+def test_small_text_can_be_read(theme):
+    colors = variables(":root") | variables(theme)
+    assert {"background", "card", "muted", "muted-foreground", "sidebar", "sidebar-accent", "warning", "destructive"} <= colors.keys()
+    for rule, backgrounds in TEXTS.items():
+        name = re.search(rf"{re.escape(rule)}{{[^}}]*?(?<![\w-])color:var\(--([\w-]+)\)", CSS)[1]
+        for background in backgrounds:
+            assert contrast(colors[name], colors[background]) >= 4.5, (rule, name, background)
+
+
+def test_a_count_has_the_color_of_its_link():
+    """Grey on the grey of a chosen tab or section has too little contrast."""
+    for rule in ("#nav small", "nav.tabs small"):
+        styles = re.findall(rf"(?<![\w>]){re.escape(rule)}{{([^}}]*)}}", CSS)
+        assert styles and not any("color" in style for style in styles), rule
+
+
+def test_the_focus_is_not_behind_the_bar_of_a_phone():
+    phone = CSS.split("@media(max-width:767px){")[1]
+    room, bar = (int(re.search(pattern, phone)[1]) for pattern in (r"scroll-padding-bottom:(\d+)px", r"main{padding:20px 16px (\d+)px"))
+    assert room >= bar
+
+
+# ---- Names
+
+def song(title, number=1, notes=()):
+    return {"disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes)}
+
+
+def album(number, title, **more):
+    return {"id": number, "folder": f"/lib/Muse/{title}", "release": ID.format(number), "artistId": ID.format(9), "artist": "Muse", "album": title, "year": 1999,
+            "tracks": 2, "quality": "16/44.1", "vinyl": False, "holes": ["3"], "fakes": 1, "bits": 16, "songs": [song("Uno", 1, ["stops at 16.0 kHz"]), song("Two", 2)],
+            "genres": ["rock"], "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "search": "https://www.qobuz.com/search?q=muse"} | more
+
+
+def suspect(number, on, ok=False):
+    return {"path": f"/lib/{number}.flac", "album_id": number, "id": f"Muse / {on} / Uno", "title": "Uno", "artist": "Muse", "album": on, "quality": "24/96",
+            "notes": ["stops at 16.0 kHz"], "ok": ok, "search": "https://www.qobuz.com/search?q=x"}
+
+
+def folder(name, **more):
+    return {"folders": [f"/in/{name}"], "name": name, "artist": "Muse", "album": name, "tracks": 9, "joins": "", "extra": [], "holes": [], "ready": True,
+            "skipped": False, "auto": None, "downloading": False, "parts": {}} | more
+
+
+def wait(tool, title, **more):
+    return {"tool": tool, "title": title, "art": ""} | more
+
+
+def old(number, title):
+    return {"folder": f"r{number}", "artist": "Muse", "album": title, "size": 5e6, "when": 1e9,
+            "files": [{"path": f"r{number}/{at}", "title": f"Song {at}", "quality": "MP3", "size": 1e6} for at in (1, 2)]}
+
+
+def double(number, title):
+    return {"id": number, "folder": f"/lib/{title}", "artist": "Muse", "album": title, "year": 1999, "tracks": 1, "lost": [], "reasons": [],
+            "kept": {"album": "Deluxe", "tracks": 3}, "songs": [{"title": "Uno", "quality": "16/44.1", "kept": "24/96"}]}
+
+
+def download(title, state):
+    return {"title": title, "artist": "Muse", "state": state, "songs": 9, "left": 3, "percent": 40, "checking": 0, "again": 0}
+
+
+def release(number):
+    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "details": ["CD", ("GB", "US", "JP")[number - 1]], "total": 12, "score": 97,
+            "url": f"https://musicbrainz.org/release/{number}", "tracks": [], "missing": ["3. Lost"], "extra": []}
+
+
+# Two or more of everything that the page lists.
+STATE = {
+    "library": "/lib", "sources": [{"path": "/in", "found": True}], "old": "/old", "albums": [album(1, "Showbiz"), album(2, "Drones"), album(3, "Absolution")],
+    "suspects": [suspect(1, "Showbiz"), suspect(2, "Drones"), suspect(3, "Fine", ok=True), suspect(4, "Good", ok=True)], "unchecked": 3,
+    "files": [{"name": name, "when": 1e9 + at * 1e5} for at, name in enumerate(("tunedex-backup-1.zip", "tunedex-backup-2.zip", "a.m3u8", "missing.csv"))],
+    "waiting": [folder("One"), folder("Two"), folder("Three", artist="Tool"), folder("Four", skipped=True), folder("Five", skipped=True)],
+    "looking": [{"id": ID.format(at), "title": f"Rare {at}", "artist": "Muse", "album": "", "last": 1e9, "search": "https://www.qobuz.com/search?q=r"} for at in (5, 6)],
+    "hidden": [{"folder": f"/in/{name}", "name": name} for name in ("H1", "H2")], "left": [{"artist": "Tool", "album": name, "tracks": 9, "done": False, "search": "https://www.qobuz.com/search?q=t"} for name in ("L1", "L2")],
+    "job": {"title": "Download", "running": True, "stopping": False, "failed": False, "number": 1, "first": 0, "lines": [], "done": 0, "total": 0, "unit": "song", "albums": [], "after": "",
+            "problems": {}, "reason": "", "request": wait("download", "Song A", songs=["a"]), "stuck": [wait("better", f"Stuck {at}", folder=f"s{at}", error="no slskd") for at in (1, 2)],
+            "waiting": [wait("download", "Song B", songs=["b"]), wait("download", "Song C", songs=["c"]), wait("import", "New D", folders=["/in/D"]), wait("import", "New E", folders=["/in/E"])], "asked": {}},
+    "replaced": [old(1, "Showbiz"), old(2, "Drones")], "wanted": [{"id": "Muse / Drones / Lost", "title": "Lost", "artist": "Muse", "album": "Drones"}, {"id": "Muse / Absolution / Gone", "title": "Gone", "artist": "Muse", "album": "Absolution"}],
+    "noHires": ["Muse - Absolution"], "duplicates": [double(1, "Showbiz"), double(2, "Drones")],
+    "settings": {"path": "/config.toml", "auto": False, "values": {"library": "/lib", "source": "/in", "old": "/old", "keep": "", "prefer": "", "slskd_url": "", "slskd_key": True, "genius_token": True}},
+    "automatic": None, "imports": [{"when": 1.7e9 + at * 1e5, "added": [], "waiting": ["/in/Four"], "failed": False, "log": f"l{at}"} for at in (1, 2)],
+}
+DISCO = {"artist": {"id": ID.format(9), "name": "Muse", "details": ["GB"]}, "time": 1e9, "loading": False, "groups": [
+    {"id": ID.format(at), "title": title, "kind": "Albums", "date": "1999", "mark": mark} for at, title, mark in ((1, "Showbiz", "have"), (2, "Drones", ""), (3, "Absolution", "incomplete"))]}
+DOWNLOADS = {ID.format(at): download(f"Album {at}", state) for at, state in ((7, "failed"), (8, "partial"), (4, "active"))}
+RECENT = [{"id": ID.format(at), "name": name, "details": ["GB"]} for at, name in ((9, "Muse"), (8, "Tool"))]
+
+# page.js in Node, with a browser that does nothing.
+HARNESS = """
+const vm = require('node:vm'), {readFileSync} = require('node:fs');
+const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
+const element = () => ({addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}});
+const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
+const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
+vm.runInContext(script, world);
+Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
+  .then(found => { process.stdout.write(JSON.stringify(found)); process.exit(0); }, error => { console.error(error); process.exit(1); });
+"""
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+
+
+def page(code: str, **state):
+    result = subprocess.run(["node", "-e", HARNESS], capture_output=True, text=True, timeout=30, input=json.dumps({
+        "script": (ui.PAGE / "page.js").read_text(), "code": code,
+        "data": {"state": STATE | state, "downloads": DOWNLOADS, "disco": DISCO, "recent": RECENT, "releases": [release(at) for at in (1, 2, 3)]}}))
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+class Names(HTMLParser):
+    """The name of each button, as a screen reader says it, and of what a menu opens."""
+
+    def __init__(self, html: str) -> None:
+        super().__init__()
+        self.found, self.open = [], None
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("button", "summary"):
+            self.open = [dict(attrs).get("aria-label"), ""]
+
+    def handle_data(self, data):
+        if self.open:
+            self.open[1] += data
+
+    def handle_endtag(self, tag):
+        if tag in ("button", "summary"):
+            label, text = self.open
+            self.found.append(" ".join((label or text).split()))
+            self.open = None
+
+
+OPEN = "unfolded.add('r1'); unfolded.add('r2'); unfolded.add('dup /lib/Showbiz');"
+MATCH = "match = {folder: '%s', folders: ['x'], loading: false, error: '', list: data.releases, open: new Set([data.releases[1].release])};"
+PAGES = {
+    "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
+    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "settings": "''", "tools": "'tools'", "files": "'files'", "duplicates": "'duplicates'"}
+FUNCTION = {"attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "tools": "settings", "files": "settings", "duplicates": "settings"}
+
+
+@pytest.mark.parametrize("name", PAGES)
+def test_each_button_says_what_it_is_for(name):
+    code = OPEN + (MATCH % {"match": "/in/Four", "rematch": "/lib/Muse/Showbiz"}[name] if name in ("match", "rematch") else "")
+    html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});")
+    names = Names(html).found
+    assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
+    assert len(names) >= {"library": 0, "settings": 2, "files": 2, "automatic imports": 2}.get(name, 3), names
+
+
+def test_a_name_begins_with_what_is_seen_and_is_safe():
+    names = Names(page("return item('', '<b>Uno</b> & $& \"x\"', '', button('Import', 'primary', 'data-x'));")).found
+    assert names == ['Import: <b>Uno</b> & $& "x"']
+
+
+def test_discover_says_what_it_found():
+    said = """
+        const said = [], live = document.getElementById('live');
+        Object.defineProperty(live, 'textContent', {set: text => said.push(text), get: () => said.at(-1)});
+        const answers = {'/api/artists': %s, '/api/discography': {groups: data.disco.groups, time: 1}};
+        fetch = async path => ({ok: true, json: async () => { if (!answers[path]) throw Error('MusicBrainz does not answer'); return answers[path]; }});
+        form['artist-name'] = 'Muse'; location.hash = '#discover'; await loadDiscography(%s); return said;"""
+    muse = json.dumps(DISCO["artist"])
+    assert page(said % ("[]", muse))[:2] == ["Searching MusicBrainz…", "3 releases by Muse"]
+    assert page(said % ("[]", "null"))[1] == "MusicBrainz knows no such artist"
+    assert page(said % (json.dumps([one | {"exact": False} for one in RECENT]), "null"))[1] == "2 artists found. Choose one."
+    assert page(said % ("null", "null"))[1] == "MusicBrainz does not answer"
+
+
+def test_stop_can_be_pressed_again():
+    running = STATE["job"]
+    for stopping, word in ((False, "Stop all"), (True, "Stop at once")):
+        html = page("drawJob(job); return document.getElementById('activity').innerHTML + pages.inbox();", job=running | {"stopping": stopping})
+        assert word in Names(html).found and f"{word.replace(' all', '')}: Song A" in Names(html).found and " disabled>Stop" not in html

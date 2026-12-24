@@ -190,7 +190,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         temp_root = Path(temp_name)
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
-            make_config(final_destination, temp_root / "library.db", preview=True, auto=auto,
+            make_config(final_destination, temp_root / "library.db", preview=True, auto=auto or bool(release),
                         fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release), as_is=as_is),
             encoding="utf-8",
         )

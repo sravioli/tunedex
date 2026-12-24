@@ -536,3 +536,78 @@ def test_a_reader_that_goes_away(tmp_path, closed):
         assert run.wait(60) == int(again[0] == "check") and "Traceback" not in said and "Broken" not in said and "Exception" not in said, said
         assert closed == "stdout" or json.loads(said.splitlines()[-1])["type"] == "result"
     assert imported(tmp_path) == ["Alb10", "Alb11", "Alb12", "Alb13"]
+
+
+@needs_ffmpeg
+def test_what_version_0_4_0_left_works(tmp_path, monkeypatch):
+    """Its settings, database, records and backup, made here by its own code (FR-024)."""
+    old = subprocess.run(["git", "-C", Path(__file__).parents[1], "archive", "v0.4.0", "src"], capture_output=True)
+    if old.returncode:
+        pytest.skip("needs the tag v0.4.0")
+    (tmp_path / "0.4.0").mkdir()
+    subprocess.run(["tar", "-x", "-C", tmp_path / "0.4.0"], input=old.stdout, check=True)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "0.4.0/src"))
+
+    def before(code: str, *arguments, end: int = 0) -> None:
+        run = subprocess.run([sys.executable, "-c", f"import sys\nfrom pathlib import Path\nimport tunedex\nassert '0.4.0' in tunedex.__file__\n{code}",
+                              *map(str, arguments)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        assert run.returncode == end, run.stdout + run.stderr
+    command = "from tunedex.cli import main\nsys.exit(main())"
+    root, source = tmp_path / "lib", tmp_path / "in"
+    for album, titles in {"Kept": ["One", "Two"], "Gone": ["Three"], "Hidden": ["Four"], "Later": ["Five"]}.items():
+        for number, title in enumerate(titles, 1):
+            noise(source / f"Art/{album}/{number}.flac", title=title, track=number, album=album, artist="Art", albumartist="Art")
+    config.CONFIG_PATH.parent.mkdir(parents=True)
+    config.CONFIG_PATH.write_text("# Mine\n")
+    before("from tunedex.config import save_user_settings as save\nsave({'library': sys.argv[1], 'source': [sys.argv[2]], 'keep': 'clean', "
+           "'slskd_key': 'secret-key', 'slskd_url': 'http://127.0.0.1:9'})", root, source)
+    before(command, "import", source, root, "--as-is", "--no-lyrics", "--no-check", "--only", source / "Art/Kept", "--only", source / "Art/Gone")
+    before(command, "check", root, end=1)  # No covers.
+    (gone,) = {path.parent for path in root.rglob("*.flac") if "Gone" in str(path)}
+    before(command, "remove", gone, root, "--yes")
+    db = config.organizer_library_db(root)
+    before("""
+import json
+from tunedex import auto, discography, hires
+from tunedex.config import verdicts_path
+db, hidden, song = map(Path, sys.argv[1:])
+hires.record_no_hires(["Art - Kept"], set())
+discography.set_hidden(db, {str(hidden)}, True)
+verdicts = json.loads(verdicts_path(db).read_text())
+verdicts[str(song)] |= {"notes": ["stops at 16.0 kHz"], "ok": False}
+verdicts_path(db).write_text(json.dumps(verdicts))
+discography.looking_path(db).write_text(json.dumps({"Art / Kept / Lost": {"title": "Lost", "artist": "Art", "album": "Kept", "last": 1}}))
+db.with_suffix(".queue.json").write_text(json.dumps([{"tool": "download", "songs": ["Art / Kept / Lost"], "title": "Lost", "art": ""}]))
+""", db, source / "Art/Hidden", song := next(root.rglob("*One.flac")))
+    before(command, "backup", root)
+    (saved,) = config.output_dir(db).glob("tunedex-backup-*.zip")
+
+    monkeypatch.delenv("PYTHONPATH")
+    monkeypatch.setenv("BROWSER", "true")
+    from tunedex import ui
+
+    def now(*arguments) -> None:
+        run = tunedex(*arguments)
+        output = run.communicate(timeout=60)[0]
+        assert run.returncode == 0, output
+
+    def all_there():
+        state = ui.Site(root, [source], None).state()
+        assert [(album["album"], album["tracks"]) for album in state["albums"]] == [("Kept", 2)]
+        assert [Path(suspect["path"]) for suspect in state["suspects"]] == [song] and state["unchecked"] == 0
+        assert [folder["name"] for folder in state["hidden"]] == ["Hidden"] and state["noHires"] == ["Art - Kept"]
+        assert [row["title"] for row in state["looking"]] == ["Lost"] and [row["album"] for row in state["replaced"]] == ["Gone"]
+        assert {row["name"] for row in state["waiting"]} == {"Later"}  # What was imported is not offered again.
+        assert state["settings"]["values"]["keep"] == "clean" and state["settings"]["values"]["slskd_key"] is True
+    all_there()
+    now("status")
+    now("config", "prefer=standard")
+    assert config.CONFIG_PATH.read_text().startswith("# Mine\n") and config.user_setting("slskd_key") == "secret-key"
+    # The new version goes on where the old one stopped, and its backup brings the old state back.
+    old_file = next(iter(replaced.files(replaced.replaced_dir(db))))
+    now("replaced", "--restore", old_file, "--yes")
+    now("import", source, "--only", source / "Art/Later", "--as-is", "--no-lyrics", "--no-check")
+    now("hi-res", "--show", "Art - Kept")
+    assert count(db, root) == 4
+    now("backup", "--restore", saved)
+    assert count(db, root) == 2 and config.NO_HIRES_PATH.read_text().split("\n")[0] == "Art - Kept"

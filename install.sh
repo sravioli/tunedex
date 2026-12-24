@@ -1,6 +1,6 @@
 #!/bin/sh
 # Install the `tunedex` and `beet` commands with uv, from this checkout in
-# editable mode: a `git pull` updates the commands too.
+# editable mode. Run it after every update: a `git pull` does not install new packages.
 set -eu
 
 repo=$(cd "$(dirname "$0")" && pwd)

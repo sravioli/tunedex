@@ -49,7 +49,7 @@ from .hires import qobuz_search_url, recorded_no_hires
 from .playlist import search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, check_paths
-from .spectrum import Verdicts
+from .spectrum import SECONDS, Verdicts, start_of
 from .text import VERSIONS
 
 PAGE = Path(__file__).with_name("page")
@@ -100,6 +100,7 @@ def flags(body: dict, allowed: tuple[str, ...]) -> list[str]:
 
 
 REPAIR_CHECK = 5 * 60  # Seconds.
+PATIENCE = 5  # Seconds that a task has to end when it is stopped at once.
 REPAIR = "Repair"  # The title of the task that tunedex starts by itself.
 
 
@@ -243,6 +244,21 @@ class Job:
         with self.lock:
             self.queue_file, self.closed = None, True
         self.stop()
+
+    def stop_now(self) -> None:
+        """End a task that was stopped already but hangs: as a second Ctrl+C, which kills beets, and soon as `kill -9`.
+        What waits goes on."""
+        process = self.process if self.stopping else None
+
+        def end(number: int) -> None:
+            if self.process is process:  # Else it has ended. A program that it started may be what hangs.
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, number)
+        if process:
+            end(signal.SIGINT)
+            timer = threading.Timer(PATIENCE, end, (signal.SIGKILL,))
+            timer.daemon = True
+            timer.start()
 
     def stop(self, request: dict | None = None) -> None:
         """Interrupt the task as Ctrl+C does: beets finishes the file it is writing. What waits is dropped.
@@ -898,8 +914,12 @@ class Site:
         # Only tracks tunedex has analyzed: the page cannot make ffmpeg read any other file.
         if path not in Verdicts(self.verdicts_record).entries:
             return None
+        try:
+            start = start_of(MutagenFile(path).info)  # The part that was analyzed.
+        except (OSError, MutagenError, AttributeError):  # Gone, or no longer a song.
+            return None
         result = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error", "-ss", "30", "-t", "60", "-i", path, "-lavfi",
+            ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-t", str(SECONDS), "-i", path, "-lavfi",
              "showspectrumpic=s=1420x560:mode=combined:scale=log:legend=0", "-frames:v", "1", "-f", "image2pipe",
              "-c:v", "png", "-"], capture_output=True)
         return result.stdout if result.returncode == 0 and result.stdout else None
@@ -1006,7 +1026,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/queue":
                     return self.json({"refused": site.queue(list(body["requests"]))})
                 elif self.path == "/api/stop":
-                    site.job.stop(body.get("request"))
+                    site.job.stop_now() if body.get("now") is True else site.job.stop(body.get("request"))
                 elif self.path == "/api/matches":
                     return self.json(site.matches(body))
                 elif self.path == "/api/artists":

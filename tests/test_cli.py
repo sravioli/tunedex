@@ -228,6 +228,7 @@ FORMS = [
     ("inbox --trash a --dry-run", "trash", {"yes": False, "dry_run": True}),
     ("config", "config", {"words": []}),
     ("config keep=clean source=a source=b", "config", {"words": ["keep=clean", "source=a", "source=b"]}),
+    ("import {in}/Muse/Drones --release {ID} --dry-run", "import", {"release": "{ID}", "dry_run": True}),
     ("import {in} --library {tmp}/new -n -f -j 2", "import", {"destination": "{tmp}/new", "dry_run": True, "force": True, "lyrics_jobs": 2}),
     ("import --skipped", "import", IMPORT | {"destination": "{lib}", "albums": ["{in}/Muse/Drones"]}),
     ("import --skipped -l", None, "1 skipped album(s)"),
@@ -287,7 +288,7 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
 
 # Refused before anything runs, with code 2.
 @pytest.mark.parametrize("form", [
-    "nothing", "import", "import {tmp}/gone", "import {lib}", "import {in} --release {ID}", "import {in}/Muse/Drones --release {ID} --dry-run",
+    "nothing", "import", "import {tmp}/gone", "import {lib}", "import {in} --release {ID}",
     "import {in}/Muse/Drones --release {ID} --as-is", "import {in} --only {other}", "import {in} --jobs 0", "import {in} --lyrics-jobs 0", "retry --auto",
     "import --skipped {in}", "import --skipped --auto", "import --skipped --only {in}", "import --skipped --as-is", "import {in} --list",
     "check --library {tmp}/gone", "download --list --keep loud", "dedupe --prefer small", "replaced --restore a --delete b",
@@ -473,7 +474,7 @@ def test_every_command_but_ui_and_setup_has_json(capsys, monkeypatch):
 ALONE = {
     "status": 0, "status --library {more}": 0,
     "import {in}": 2, "import {in} --dry-run": 2, "import {in} --auto": 1, "import {in} --auto --dry-run": 1, "import {in} --auto --notify": 1,
-    "import {in} --as-is --no-lyrics --no-check": 0, "import {in} --as-is --no-lyrics": 1, "import {in} --as-is --dry-run": 0, "import {in} --only {in}/New --release {ID}": 1, "import {in}/gone --auto": 2,
+    "import {in} --as-is --no-lyrics --no-check": 0, "import {in} --as-is --no-lyrics": 1, "import {in} --as-is --dry-run": 0, "import {in} --only {in}/New --release {ID} --dry-run": 1, "import {in} --only {in}/New --release {ID}": 1, "import {in}/gone --auto": 2,
     "import --skipped": 2, "import --skipped --list": 0,
     "check --fast": 1, "check --new-audio": 0, "check --fine {lib}/Art/Alb/1.flac": 0, "check --not-fine {lib}/Art/Deluxe/1.flac": 0, "check --fine gone": 2,
     "download": 2, "download --yes": 0, "download --list": 0, "download --from {files}/missing.csv": 1, "download --suspects": 1, "download --repair": 0,
@@ -528,3 +529,14 @@ def test_a_command_ends_by_itself(world, form):
             if records:
                 assert records[-1]["type"] == "result" and records[-1]["code"] == code and records[-1]["outcome"] == ("ok" if code == 0 else records[-1]["outcome"])
                 assert code == 0 or records[-1]["outcome"] in ("failed", "problems")
+
+
+def test_a_preview_of_a_chosen_release_asks_nothing(places, monkeypatch, capsys):
+    """As the import: the person has chosen already."""
+    seen = []
+    monkeypatch.setattr(importer, "run_beets", lambda command: seen.append((command, Path(command[command.index("-c") + 1]).read_text())) or 0)
+    assert run(monkeypatch, "import", places["in"] + "/Muse/Drones", "--release", places["ID"], "--dry-run") == 0
+    (command, settings), (move, _) = seen
+    assert places["ID"] in command and places["in"] + "/Muse/Drones" in command and "--pretend" in move
+    assert "quiet: yes" in settings and "strong_rec_thresh: 1.0" in settings and "copy: no" in settings and "write: no" in settings
+    assert not list(Path(places["lib"]).rglob("*Drones*"))

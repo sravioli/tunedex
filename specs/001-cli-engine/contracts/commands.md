@@ -55,8 +55,8 @@ An old form in the first column that differs from the second one prints the new 
 | `hi-res` | `--open`, `--all` |
 | `playlist` | `--output`, `--name`, `--yes` |
 
-Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run` is
-refused as now, until T070 makes it work.
+Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run`
+shows what that import would do.
 New ones: `check --new-audio` not with `--fast`; and of `download` only one of `--list`, `--from`, `--suspects`, `--repair`,
 `--hide` and `--show`.
 
