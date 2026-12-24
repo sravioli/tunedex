@@ -10,6 +10,7 @@ from pathlib import Path
 
 from mutagen import File as MutagenFile
 
+from .. import records
 from ..config import BEET, run_beets, user_setting
 from ..pool import thread_pool
 from . import providers
@@ -38,22 +39,23 @@ def search(song: Song, in_file: Found | None, force: bool) -> tuple[Found | None
 
 
 def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tuple[str, list[str]]:
-    """Get the lyrics of one track; return (upgraded|kept|miss, log lines).
+    """Get the lyrics of one track; return (word|line|plain: what was written, kept|none, log lines).
     `force`: search also if there is nothing better to find. It never makes doubtful lyrics good enough."""
 
     log: list[str] = []
-    looked_up = False
+    looked_up, unchanged = False, "none"
     try:
         easy_audio = MutagenFile(path, easy=True)
         if easy_audio is None:
-            return "miss", log
+            return unchanged, log
         tags = easy_audio.tags or {}
         song = Song(get_easy_tag(tags, "title") or path.stem, get_easy_tag(tags, "artist", "albumartist", "album artist"),
                     get_easy_tag(tags, "album"), float(getattr(getattr(easy_audio, "info", None), "length", 0) or 0))
         raw_audio = MutagenFile(path, easy=False)
         current = read_embedded_lyrics(raw_audio, path)
+        unchanged = "kept" if current.strip() else "none"
         if (is_word_synced(current) or current.strip() == INSTRUMENTAL) and not force:
-            return "kept", log
+            return unchanged, log
         looked_up = True
 
         log.append(f"  [{index}/{total}] {song.artist} — {song.title}")
@@ -64,17 +66,17 @@ def upgrade_track_lyrics(path: Path, index: int, total: int, force: bool) -> tup
             if write_embedded_lyrics(path, sure.lyrics, sure.source):
                 log.append(f"      {'replaced' if in_file and not same_text(text, sure.lyrics) else 'found'}: {sure.source} "
                            f"({('plain text', 'a time for each line', 'a time for each word')[level(sure.lyrics) - 1]})")
-                return "upgraded", log
+                return ("plain", "line", "word")[level(sure.lyrics) - 1], log
         elif sure:
             log.append("      kept the lyrics in the file: they are right, and nothing better was found")
         elif any_found:
             log.append(f"      {'kept the lyrics in the file' if in_file else 'none written'}: the sources are not sure enough")
         else:
             log.append(f"      {'kept the lyrics in the file: ' if in_file else ''}no source has this song")
-        return "miss", log
+        return unchanged, log
     except Exception as exc:
         log.append(f"      lyrics lookup failed for {path.name}: {exc}")
-        return "miss", log
+        return unchanged, log
     finally:
         # Keep polite spacing between lookups made by the same worker.
         if looked_up:
@@ -88,23 +90,25 @@ def lyrics_worker(track_paths: list[Path], jobs: int, force: bool, upgraded: lis
         if path.is_file() and path.suffix.lower() in LYRICS_WRITABLE
     )
     print(f"Looking for the lyrics of {len(tracks)} track(s), {jobs} at the same time.")
-    counts = {"upgraded": 0, "kept": 0, "miss": 0}
+    counts = {"word": 0, "line": 0, "plain": 0, "none": 0, "kept": 0}
     # Each task writes only its own file, so threads never touch the same tags.
     with thread_pool(jobs) as pool:
         futures = {
             pool.submit(upgrade_track_lyrics, path, index, len(tracks), force): path
             for index, path in enumerate(tracks, start=1)
         }
-        for future in as_completed(futures):
+        for number, future in enumerate(as_completed(futures), 1):
             status, log = future.result()
             counts[status] += 1
-            if status == "upgraded":
+            records.progress("song", futures[future], number, len(tracks))
+            records.data(**counts)
+            if status not in ("kept", "none"):
                 upgraded.append(futures[future])
             if log:
                 print("\n".join(log), flush=True)
 
-    print(f"Lyrics: {counts['upgraded']} new or better, {counts['kept']} have a time for each word already, "
-          f"{counts['miss']} without a sure or better result.")
+    print(f"Lyrics: {counts['word'] + counts['line'] + counts['plain']} new or better, {counts['kept']} kept as they are, "
+          f"{counts['none']} songs without lyrics.")
 
 
 def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bool, *, sync_db: bool = True) -> bool:
@@ -118,6 +122,7 @@ def lyrics_pass(config_path: Path, track_paths: list[Path], jobs: int, force: bo
         interrupted = True  # Still copy the lyrics written so far into the database.
     except Exception as exc:  # A lyrics provider bug must not stop the import's checks.
         print(f"The search for lyrics failed: {exc}. The files keep those they have.", file=sys.stderr)
+        records.problem("step failed", None, f"the search for lyrics: {exc}")
         worked = False
     if sync_db:
         worked &= sync_lyrics_to_db(config_path, upgraded)
@@ -136,5 +141,6 @@ def sync_lyrics_to_db(config_path: Path, changed: list[Path]) -> bool:
         worked &= run_beets([*BEET, "-c", str(config_path), "update", "-M", "-F", "lyrics", *query], stdout=subprocess.DEVNULL) == 0
     if not worked:
         print("Could not copy the new lyrics into the beets database.", file=sys.stderr)
+        records.problem("step failed", None, "the new lyrics could not be copied into the beets database")
     return worked
 

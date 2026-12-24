@@ -16,7 +16,7 @@ from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
 
-from . import progress
+from . import records
 from .config import BEET, organizer_library_db, verdicts_path, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
@@ -131,11 +131,12 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     """
 
     tracks = sorted(tracks or audio_files(library))
-    failures: dict[str, list[str]] = {name: [] for name in (
+    # By problem: the files, with a detail for some.
+    failures: dict[str, list[tuple[Path, str]]] = {name: [] for name in (
         "unreadable", "decode errors", "no track gain", "no album gain", "no cover",
         "missing tags", "PMEDIA tags left", VIDEO,
     )}
-    warnings: dict[str, list[str]] = {name: [] for name in (
+    warnings: dict[str, list[tuple[Path, str]]] = {name: [] for name in (
         "no MusicBrainz match (imported as-is)", f"cover under {MIN_COVER_PX} px",
         "no synced lyrics", FAKE,
     )}
@@ -146,28 +147,26 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     print(f"Checking {len(tracks)} track(s){', decoding each one' if decode else ' (audio not decoded)'}...",
           flush=True)
     verdicts = Verdicts(verdicts_path(organizer_library_db(library)))
-    # `audio_files` follows links, so a track may lie outside. A name may not be UTF-8.
-    shown = {path: os.path.relpath(path, library).encode(errors="replace").decode() for path in tracks}
     # Decoding is local and CPU-bound, so one job per CPU thread.
     try:
         with thread_pool(os.cpu_count() or 4) as pool:
             decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
             fakes = pool.map(verdicts.notes, tracks) if decode else ([] for _ in tracks)
-            for path, error, notes in zip(tracks, decode_results, fakes, strict=True):
-                name = shown[path]
+            for number, (path, error, notes) in enumerate(zip(tracks, decode_results, fakes, strict=True), 1):
+                records.progress("song", relative(path, library), number, len(tracks))
                 if notes:
-                    warnings[FAKE].append(f"{name}: {'; '.join(notes)}")
+                    warnings[FAKE].append((path, "; ".join(notes)))
                 if decode and is_video(path):
-                    failures[VIDEO].append(name)
+                    failures[VIDEO].append((path, ""))
                 if error:
-                    failures["decode errors"].append(f"{name}: {error}")
+                    failures["decode errors"].append((path, error))
                 try:
                     audio = MutagenFile(path)
                     report = track_report(audio, path) if audio is not None else None
                 except Exception:  # Many kinds: a damaged tag or cover.
                     report = None
                 if report is None:
-                    failures["unreadable"].append(name)
+                    failures["unreadable"].append((path, ""))
                     continue
                 lyrics_counts[report["lyrics"]] += 1
                 for problem, ok in (("no track gain", report["track_gain"]),
@@ -175,16 +174,16 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
                                     ("no cover", report["cover"]),
                                     ("PMEDIA tags left", not report["junk"])):
                     if not ok:
-                        failures[problem].append(name)
+                        failures[problem].append((path, ""))
                 if report["missing_tags"]:
-                    failures["missing tags"].append(f"{name}: {', '.join(report['missing_tags'])}")
+                    failures["missing tags"].append((path, ", ".join(report["missing_tags"])))
                 if not report["musicbrainz"]:
-                    warnings["no MusicBrainz match (imported as-is)"].append(name)
+                    warnings["no MusicBrainz match (imported as-is)"].append((path, ""))
                 size = report["cover_size"]
                 if size and min(size) < MIN_COVER_PX:
-                    warnings[f"cover under {MIN_COVER_PX} px"].append(f"{name}: {size[0]}x{size[1]}")
+                    warnings[f"cover under {MIN_COVER_PX} px"].append((path, f"{size[0]}x{size[1]}"))
                 if report["lyrics"] in ("plain", "none"):
-                    warnings["no synced lyrics"].append(name)
+                    warnings["no synced lyrics"].append((path, ""))
     finally:  # Also after Ctrl+C: the analysis takes minutes.
         verdicts.save()
 
@@ -192,19 +191,25 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
         for problem, entries in groups.items():
             if entries:
                 print(f"\n{title}: {problem} ({len(entries)}):")
-                for entry in entries:
-                    print(f"  {entry}")
+                for path, detail in entries:
+                    print(f"  {relative(path, library)}{': ' if detail else ''}{detail}")
     print(f"\nChecked {len(tracks)} track(s) in {library}")
     for problem, entries in (*failures.items(), *warnings.items()):
         print(f"  {problem}: {len(entries) if decode or problem not in ('decode errors', VIDEO, FAKE) else 'not checked'}")
     # Missing lyrics, small covers, suspect audio and as-is albums are allowed, so they never fail the check.
     print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
           f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")
-    # Without the details that some entries carry after the name.
-    names = list(shown.values())
-    progress.problems({problem: [name for name in names if any(entry == name or entry.startswith(f"{name}: ") for entry in entries)]
-                       for problem, entries in failures.items()})
+    for problem, entries in failures.items():
+        for path, detail in entries:
+            records.problem(problem, relative(path, library), detail)
+    records.data(checked=len(tracks), lyrics=lyrics_counts, warnings=[
+        {"kind": kind, "path": relative(path, library), "text": detail} for kind, entries in warnings.items() for path, detail in entries])
     return 1 if any(failures.values()) else 0
+
+
+def relative(path: Path, library: Path) -> str:
+    """The name of a track for people and records. `audio_files` follows links, so it may lie outside."""
+    return os.path.relpath(path, library)
 
 
 def incomplete_albums(rows: list[str]) -> list[str]:
@@ -295,31 +300,20 @@ def database_mismatches(config_path: Path, library: Path) -> int:
     )
     if result.returncode:
         print(f"\nCould not list the beets database: {result.stderr.strip()}", file=sys.stderr)
+        records.problem("step failed", None, "beets could not list its database")
         return 1
     rows = [line for line in result.stdout.splitlines() if line.strip()]
     known = {Path(row.split("\t", 7)[-1]) for row in rows}
     incomplete = incomplete_albums(rows)
-    if incomplete:
-        # A partial album can be on purpose (e.g. one track kept), so this never fails the check.
-        print(f"\nWARNING: albums missing tracks ({len(incomplete)}):")
-        for entry in incomplete:
-            print(f"  {entry}")
-    overlapping = overlapping_albums(rows)
-    if overlapping:
-        # Same titles, not always the same recordings (live, remastered): never fails the check.
-        print(f"\nWARNING: albums sharing tracks with another album of the same artist ({len(overlapping)}):")
-        for entry in overlapping:
-            print(f"  {entry}")
-    repeated = repeated_titles(rows)
-    if repeated:
-        print(f"\nWARNING: albums holding the same track more than once ({len(repeated)}):")
-        for entry in repeated:
-            print(f"  {entry}")
-    live = live_tracks(rows)
-    if live:
-        print(f"\nWARNING: live tracks ({len(live)} album(s)):")
-        for entry in live:
-            print(f"  {entry}")
+    # None of these fails the check: a partial album can be on purpose (e.g. one track kept), and the same titles
+    # are not always the same recordings (live, remastered).
+    for kind, entries in (("albums missing tracks", incomplete),
+                          ("albums sharing tracks with another album of the same artist", overlapping_albums(rows)),
+                          ("albums holding the same track more than once", repeated_titles(rows)),
+                          ("albums with live tracks", live_tracks(rows))):
+        if entries:
+            print(f"\nWARNING: {kind} ({len(entries)}):", *(f"  {entry}" for entry in entries), sep="\n")
+        records.data(warnings=[{"kind": kind, "path": None, "text": entry} for entry in entries])
     on_disk = audio_files(library)
     not_in_db = sorted(on_disk - known)
     outside = sorted(path for path in known if not path.is_relative_to(library))
@@ -329,9 +323,9 @@ def database_mismatches(config_path: Path, library: Path) -> int:
                          ("never copied to the library, import the album again", outside)):
         if paths:
             print(f"\nFAILED: {title} ({len(paths)}):")
-            progress.problems({title: [os.path.relpath(path, library) for path in paths]})
             for path in paths:
                 print(f"  {path}")
+                records.problem(title, relative(path, library))
     print(f"\nDatabase: {len(known)} track(s); not in database {len(not_in_db)}; "
           f"missing files {len(missing)}; never copied {len(outside)}; albums missing tracks {len(incomplete)}")
     return 1 if not_in_db or missing or outside else 0

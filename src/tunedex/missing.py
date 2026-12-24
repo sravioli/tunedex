@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 from beets.library import Library
 
 from . import fingerprint as fingerprints
-from .config import BEET, added_since
-from .playlist import Wanted, title_key, write_missing
+from . import records
+from .config import BEET, Failed, added_since
+from .playlist import Wanted, song_data, title_key, write_missing
 from .strays import LENGTH_GAP, Track
 from .text import is_live, version_kind
 
@@ -144,13 +144,13 @@ def print_missing_tracks(config_path: Path, library: Path, library_db: Path, sin
         capture_output=True, text=True,
     )
     if result.returncode or "Error" in result.stderr:  # beets exits with 0 when MusicBrainz is down.
-        print(f"Could not list the missing tracks: {result.stderr.strip()}", file=sys.stderr)
-        return 1
+        raise Failed(f"could not list the missing tracks: {result.stderr.strip()}")
     rows, dropped = leave_out(result.stdout, Library(str(library_db), directory=str(library)).items(),
                               live=live, fingerprint=fingerprint, keep=keep)
     if dropped:
         print(f"\nLeft out ({len(dropped)}): already in the library under another album, or live:")
         print("\n".join(dropped))
+    records.data(songs=[song_data(song) for song in missing_songs(rows)])
     lines = group_missing(rows)
     print(f"\nAlbums with missing tracks, to buy them ({sum(not line.startswith('    ') for line in lines)}):"
           if lines else f"None of {which} is missing tracks.")
@@ -160,6 +160,5 @@ def print_missing_tracks(config_path: Path, library: Path, library_db: Path, sin
             if write_missing(output, missing_songs(rows)):
                 print(f"\nThe missing tracks: {output}")
         except OSError as exc:
-            print(f"Cannot write {output}: {exc}", file=sys.stderr)
-            return 1
+            raise Failed(f"cannot write {output}: {exc}") from exc
     return 0

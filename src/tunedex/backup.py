@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import sys
 import tempfile
 import time
 import zipfile
 from contextlib import closing
 from pathlib import Path
 
-from . import replaced
-from .config import NO_HIRES_PATH, organizer_data_dir
+from . import records, replaced
+from .config import NO_HIRES_PATH, Failed, organizer_data_dir
 from .importer import wait_for_lock
 
 DATABASE = "library.db"
@@ -83,12 +82,13 @@ def run(library: Path, library_db: Path, output: Path | None, restored: Path | N
             create(library, library_db, safety)
         restore(library, library_db, restored)
         print(f"Restored {restored}." + (f"\nWhat it replaced: {safety}" if safety.exists() else ""))
+        records.data(file=str(restored))
         print("Run `tunedex check` if the library changed since that backup.")
         return 0
     if not library_db.exists():
-        print(f"Nothing to back up: {library} has no tunedex database.", file=sys.stderr)
-        return 1
+        raise Failed(f"nothing to back up: {library} has no tunedex database")
     output = output or output_dir(library_db) / f"tunedex-backup-{stamp}.zip"
     create(library, library_db, output)
+    records.data(file=str(output))
     print(f"Backup: {output}\nKeep a copy on another disk. Your music and the settings file are not in it.")
     return 0

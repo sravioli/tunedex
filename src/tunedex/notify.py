@@ -5,10 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from beets.library import Library
-
-from .config import added_since, organizer_library_db
-from .importer import Options, not_imported
+from .config import organizer_library_db
+from .importer import Options, albums_added, not_imported
 from .importer import run as run_import
 from .scan import still_downloading
 
@@ -46,10 +44,9 @@ def import_and_notify(sources: list[Path], destination: Path, folders: list[Path
         code = 130
         raise
     finally:  # Also when it crashed.
-        library = Library(str(library_db), directory=str(destination)) if library_db.exists() else None
-        started = options.started  # Unset if it ended before it imported anything.
-        ids = {item.album_id for item in library.items(added_since(started)) if item.added >= started} if library and started else set()
-        imported = sorted(f"{album.album} by {album.albumartist}" if (album := id and library.get_album(id)) else "A song" for id in ids)
+        # `started` is not set if it ended before it imported anything.
+        added = albums_added(library_db, destination, options.started) if options.started else []
+        imported = sorted(f"{album['album']} by {album['artist']}" if album["album"] else "A song" for album in added)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))
                    if folder not in known and folder.is_dir() and not still_downloading(folder)]
         failed = code not in (0, 130)  # A stop, as by a shutdown, is no problem.

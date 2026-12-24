@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 import urllib.parse
 import webbrowser
 from pathlib import Path
 
-from .config import BEET, NO_HIRES_PATH, write_config
+from . import ask, records
+from .config import BEET, NO_HIRES_PATH, Failed, write_config
 
 
 def hires_candidates(rows: list[str]) -> list[tuple[str, str, int]]:
@@ -96,14 +96,14 @@ def run(library: Path, library_db: Path, open_links: bool, include_recorded: boo
          "$albumartist\t$album\t$bitdepth"], capture_output=True, text=True,
     )
     if result.returncode:
-        print(f"Could not list the beets database: {result.stderr.strip()}", file=sys.stderr)
-        return 1
+        raise Failed(f"could not list the beets database: {result.stderr.strip()}")
     recorded = set(recorded_no_hires())
     albums = [(artist, album, depth) for artist, album, depth in hires_candidates(result.stdout.splitlines())
               if include_recorded or f"{artist} - {album}" not in recorded]
+    records.data(albums=[{"artist": artist, "album": album, "link": qobuz_search_url(artist, album)} for artist, album, _ in albums])
     hidden = (f" {len(recorded)} more are recorded as 16-bit only in {NO_HIRES_PATH} (--all lists them)."
               if recorded and not include_recorded else "")
-    if open_links and albums and sys.stdin.isatty():
+    if open_links and albums and ask.possible():
         print(f"{len(albums)} album(s) under 24-bit to check.{hidden} Each one opens in your browser: "
               "the label on each Qobuz album shows its bit depth and kHz.")
         check_one_by_one(albums, recorded)
@@ -114,7 +114,7 @@ def run(library: Path, library_db: Path, open_links: bool, include_recorded: boo
     print(f"\n{len(albums)} album(s) under 24-bit to check.{hidden} Open the links to see "
           "if Qobuz has a Hi-Res edition (the label on each album shows bit depth and kHz), "
           "or run with --open to check them one by one.")
-    if not albums or not sys.stdin.isatty():
+    if not albums or not ask.possible():
         return 0
     while True:
         try:

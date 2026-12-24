@@ -16,7 +16,8 @@ from pathlib import Path
 import platformdirs
 from beets.library import Library
 
-from .config import write_whole
+from . import ask, records
+from .config import Failed, write_whole
 from .text import norm_match, strip_edition
 
 # Exportify has renamed some columns over the years: each field lists the names it has used.
@@ -52,6 +53,16 @@ class Wanted:
 
     def __str__(self) -> str:
         return f"{', '.join(self.artists)} - {self.title} ({self.album})"
+
+
+def song_id(song: Wanted) -> str:
+    """What `--only` and the page call a song."""
+    return " / ".join((next(iter(song.artists), ""), song.album, song.title))
+
+
+def song_data(song: Wanted) -> dict:
+    """A song for programs."""
+    return {"id": song_id(song), "artist": ", ".join(song.artists), "album": song.album, "title": song.title, "seconds": song.duration}
 
 
 @dataclass
@@ -255,7 +266,7 @@ def write_missing(path: Path, missing: list[Wanted]) -> bool:
     return True
 
 
-def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool) -> bool:
+def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool) -> None:
     """Show what an update changes and ask before replacing an existing playlist."""
     added, removed = playlist_changes(old_text, new_text, output.parent)
     print(f"{output.name} already exists: {len(added)} track(s) to add, {len(removed)} to remove"
@@ -264,15 +275,8 @@ def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool)
         for entry in entries:
             print(f"  {sign} {entry}")
     sys.stdout.flush()
-    if assume_yes:
-        return True
-    if not sys.stdin.isatty():
-        print("Not replaced: run with --yes to update it without asking.", file=sys.stderr)
-        return False
-    try:
-        return input("Update the playlist? [Y/n] ").strip().lower() in ("", "y", "yes")
-    except EOFError:
-        return False
+    if not assume_yes:
+        ask.confirm("Update the playlist?", f"use --yes to update {output}", "The playlist is unchanged.", default=True)
 
 
 EXPORTIFY_URL = "https://exportify.net"
@@ -319,8 +323,7 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
     try:
         wanted = read_exportify(csv_path)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
-        print(f"Cannot read {csv_path}: {exc}", file=sys.stderr)
-        return 2
+        raise ValueError(f"cannot read {csv_path}: {exc}") from exc
     name = name or playlist_name(csv_path)
     output = output or library / f"{name}.m3u8"
     results = match(wanted, library_tracks(library, library_db))
@@ -336,17 +339,17 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
     old_text = output.read_text(encoding="utf-8", errors="replace") if output.exists() else None
     if old_text == text:
         status = "already up to date"
-    elif old_text is not None and not confirm_update(output, old_text, text, assume_yes):
-        status = "left unchanged"
     else:
+        if old_text is not None:
+            confirm_update(output, old_text, text, assume_yes)
         try:
             write_whole(output, text)
         except OSError as exc:
-            print(f"Cannot write {output}: {exc}", file=sys.stderr)
-            return 2
+            raise Failed(f"cannot write {output}: {exc}") from exc
         status = "updated" if old_text is not None else "created"
 
     missing = [song for song, track, _ in results if not track]
+    records.data(file=str(output), missing=list(map(song_data, missing)))
     print(f"\nPlaylist {status}: {output}\n{len(matched)} of {len(wanted)} track(s) found in the library.",
           flush=True)
     if missing:

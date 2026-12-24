@@ -183,7 +183,7 @@ def read(path):
 def test_search_stops_at_the_first_proof(answers, tmp_path):
     answers["sources=deezer"], answers["lrclib.net"] = mux(), [lrclib()]
     path = song_file(tmp_path)
-    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "upgraded"
+    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] in ("word", "line", "plain")
     assert read(path) == word() and len(answers["asked"]) == 2
 
 
@@ -191,32 +191,32 @@ def test_force_never_brings_doubtful_lyrics(answers, tmp_path):
     right = song_file(tmp_path, word())
     answers["sources=deezer"] = mux(lines=OTHER)  # One source, though it names the song.
     status, log = lyrics.upgrade_track_lyrics(right, 1, 1, True)
-    assert status == "miss" and read(right) == word() and "sure" in " ".join(log)
+    assert status == "kept" and read(right) == word() and "sure" in " ".join(log)
     assert lyrics.upgrade_track_lyrics(right, 1, 1, False)[0] == "kept"
     answers["lyrics.ovh"] = {"lyrics": plain(OTHER)}  # Two against the file: it was wrong.
-    assert lyrics.upgrade_track_lyrics(right, 1, 1, True)[0] == "upgraded" and read(right) == word(OTHER)
+    assert lyrics.upgrade_track_lyrics(right, 1, 1, True)[0] == "word" and read(right) == word(OTHER)
 
 
 def test_better_times_never_go_for_worse_ones(answers, tmp_path):
     path = song_file(tmp_path, word())
     answers["lrclib.net"], answers["lyrics.ovh"] = [lrclib()], {"lyrics": plain()}
-    assert lyrics.upgrade_track_lyrics(path, 1, 1, True)[0] == "miss" and read(path) == word()
+    assert lyrics.upgrade_track_lyrics(path, 1, 1, True)[0] == "kept" and read(path) == word()
 
 
 def test_a_song_without_lyrics_stays_without_doubtful_ones(answers, tmp_path):
     path = song_file(tmp_path)
     answers["sources=kugou"] = mux(lines=OTHER)
-    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "miss" and not read(path)
+    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "none" and not read(path)
     answers["lrclib.net"] = [lrclib(syncedLyrics=None)]  # Two different texts.
-    assert lyrics.upgrade_track_lyrics(path, 1, 1, True)[0] == "miss" and not read(path)
+    assert lyrics.upgrade_track_lyrics(path, 1, 1, True)[0] == "none" and not read(path)
     del answers["sources=kugou"]
-    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "upgraded" and read(path) == plain()
+    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "plain" and read(path) == plain()
 
 
 def test_lyrics_of_the_same_origin_do_not_confirm_themselves(answers, tmp_path):
     path = song_file(tmp_path, plain(), source="KuGou")
     answers["sources=kugou"] = mux()
-    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "miss" and read(path) == plain()
+    assert lyrics.upgrade_track_lyrics(path, 1, 1, False)[0] == "kept" and read(path) == plain()
 
 
 def test_a_server_that_fails_is_left_alone_for_a_while(monkeypatch):
