@@ -7,16 +7,16 @@ import difflib
 import io
 import os
 import re
-import shutil
-import subprocess
 import sys
 import time
 import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 
+import platformdirs
 from beets.library import Library
 
+from .config import write_whole
 from .text import norm_match, strip_edition
 
 # Exportify has renamed some columns over the years: each field lists the names it has used.
@@ -208,7 +208,7 @@ def write_missing_links(path: Path, missing: list[Wanted]) -> bool:
         if is_missing_list(path):
             path.unlink()
         return False
-    write_atomically(path, "\n".join(links) + "\n")
+    write_whole(path, "\n".join(links) + "\n")
     return True
 
 
@@ -251,15 +251,8 @@ def write_missing(path: Path, missing: list[Wanted]) -> bool:
         if is_missing_list(path):
             path.unlink()
         return False
-    write_atomically(path, missing_text(path, missing))
+    write_whole(path, missing_text(path, missing))
     return True
-
-
-def write_atomically(output: Path, text: str) -> None:
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(output.name + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(output)  # Never leave a half-written playlist.
 
 
 def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool) -> bool:
@@ -286,15 +279,6 @@ EXPORTIFY_URL = "https://exportify.net"
 # A browser writes the download to one of these, then renames it to the CSV.
 # Firefox also creates the CSV itself, empty, when the download starts.
 IN_PROGRESS_SUFFIXES = (".part", ".crdownload")
-
-
-def downloads_folder() -> Path:
-    """The desktop's download folder (XDG user dirs), or ~/Downloads."""
-    if shutil.which("xdg-user-dir"):
-        folder = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip()
-        if folder and Path(folder).is_dir():
-            return Path(folder)
-    return Path.home() / "Downloads"
 
 
 def finished_downloads(folder: Path, since: float) -> dict[Path, int]:
@@ -331,7 +315,7 @@ def wait_for_export(folder: Path) -> Path:
 
 def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | None, name: str | None,
         assume_yes: bool = False) -> int:
-    csv_path = csv_path or wait_for_export(downloads_folder())
+    csv_path = csv_path or wait_for_export(platformdirs.user_downloads_path())
     try:
         wanted = read_exportify(csv_path)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
@@ -356,7 +340,7 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         status = "left unchanged"
     else:
         try:
-            write_atomically(output, text)
+            write_whole(output, text)
         except OSError as exc:
             print(f"Cannot write {output}: {exc}", file=sys.stderr)
             return 2

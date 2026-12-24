@@ -12,6 +12,7 @@ from beets.importer.state import ImportState
 from beets.library import Library
 from mediafile import MediaFile, UnreadableFileError
 
+from .config import write_whole
 from .playlist import title_key
 from .scan import audio_files, is_video
 from .text import is_live, norm_match, strip_edition, version_kind
@@ -211,9 +212,7 @@ def write_contents(record: Path, contents: dict[str, list[str]]) -> None:
     known = read_contents(record)
     for folder, files in contents.items():
         known[folder] = sorted({*known.get(folder, ()), *files})
-    temporary = record.with_suffix(".tmp")
-    temporary.write_text(json.dumps(known, indent=0), encoding="utf-8")
-    temporary.replace(record)
+    write_whole(record, json.dumps(known, indent=0))
 
 
 def grown(contents: dict[str, list[str]], record: dict[str, list[str]]) -> list[Path]:

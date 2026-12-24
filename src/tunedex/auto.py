@@ -11,8 +11,10 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
+import platformdirs
+
 from . import discography, strays
-from .config import Failed, organizer_library_db, user_setting
+from .config import Failed, organizer_library_db, user_setting, write_whole
 from .importer import Options, pending_albums
 from .notify import import_and_notify
 from .scan import albums_of, audio_files, still_downloading
@@ -88,10 +90,7 @@ def record_run(library_db: Path, added: list[str], waiting: list[Path], failed: 
     if not (added or waiting or failed):
         return  # The daily retry of the same folders.
     run = {"when": time.time(), "added": added, "waiting": [str(folder) for folder in waiting], "failed": failed, "log": journal_id()}
-    path = runs_path(library_db)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps([run, *read_runs(library_db)][:RUNS], ensure_ascii=False), encoding="utf-8")
-    temporary.replace(path)
+    write_whole(runs_path(library_db), json.dumps([run, *read_runs(library_db)][:RUNS], ensure_ascii=False))
 
 
 def log(run_id: str) -> str:
@@ -133,7 +132,7 @@ def run(sources: list[Path], destination: Path, options: Options, data_dir: Path
 
 
 def unit_dir() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd" / "user"
+    return platformdirs.user_config_path("systemd") / "user"
 
 
 def systemctl(*arguments: str) -> subprocess.CompletedProcess:

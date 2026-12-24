@@ -27,7 +27,7 @@ from requests.exceptions import RequestException
 from beetsplug.quality_upgrade import quality
 
 from . import soulseek, strays
-from .config import Failed, organizer_data_dir, user_setting, verdicts_path
+from .config import Failed, organizer_data_dir, user_setting, verdicts_path, write_whole
 from .playlist import Wanted, search_words, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
@@ -305,9 +305,7 @@ def set_hidden(library_db: Path, names: set[str], hide: bool) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
         before = read_hidden(library_db)
         if (now := before | names if hide else before - names) != before:
-            temporary = path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(sorted(now)), encoding="utf-8")
-            temporary.replace(path)
+            write_whole(path, json.dumps(sorted(now)))
 
 
 def looking_path(library_db: Path) -> Path:
@@ -332,9 +330,7 @@ def keep_looking(library_db: Path, name: str, wanted: dict | None) -> None:
             return
         if wanted:
             looking[name] = wanted | {"last": time.time()}
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(looking, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(path)
+        write_whole(path, json.dumps(looking, ensure_ascii=False))
 
 
 def look_again(library_db: Path) -> dict[str, dict]:
@@ -490,10 +486,7 @@ class Downloads:
         self.record = read_record(library_db)
 
     def save(self) -> None:
-        path = record_path(self.library_db)
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(self.record, ensure_ascii=False), encoding="utf-8")
-        temporary.replace(path)
+        write_whole(record_path(self.library_db), json.dumps(self.record, ensure_ascii=False))
 
     @cached_property
     def arrived(self) -> dict[str, set[str]] | None:

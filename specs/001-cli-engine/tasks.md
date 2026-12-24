@@ -58,10 +58,10 @@ before the code is written. A task that names a test and code in one line also s
 ### Packages
 
 - [X] T007 Move the commands from argparse to Typer in `src/tunedex/cli.py` with their present names, options and rules between options: `-h`, no completion options, no decorated traces, no cut-off option names, names of music only as `rich.text.Text`. Replace the parsed `import` arguments that `auto` gets with plain values in `src/tunedex/auto.py` and `src/tunedex/importer.py`
-- [ ] T008 Save settings with tomlkit in `src/tunedex/config.py`, and drop `value_end`. Test in `tests/test_config.py` that comments at the end of a line and inside lists stay, that the file keeps mode 0600 and that a link is followed
-- [ ] T009 Take the settings, data and downloads folders from platformdirs in `src/tunedex/config.py`, `src/tunedex/auto.py` and `src/tunedex/playlist.py`. T006 still passes
-- [ ] T010 Add one shared function for safe writing to `src/tunedex/config.py` and use it instead of the copies in `src/tunedex/strays.py`, `src/tunedex/spectrum.py`, `src/tunedex/discography.py`, `src/tunedex/auto.py`, `src/tunedex/playlist.py` and `src/tunedex/ui.py`
-- [ ] T011 Move folders to the trash with Send2Trash instead of `gio` in `src/tunedex/ui.py`. Test in `tests/test_results.py` that a trash that fails is reported and deletes nothing
+- [X] T008 Save settings with tomlkit in `src/tunedex/config.py`, and drop `value_end`. Test in `tests/test_config.py` that comments at the end of a line and inside lists stay, that the file keeps mode 0600 and that a link is followed
+- [X] T009 Take the settings, data and downloads folders from platformdirs in `src/tunedex/config.py`, `src/tunedex/auto.py` and `src/tunedex/playlist.py`. T006 still passes
+- [X] T010 Add one shared function for safe writing to `src/tunedex/config.py` and use it instead of the copies in `src/tunedex/strays.py`, `src/tunedex/spectrum.py`, `src/tunedex/discography.py`, `src/tunedex/auto.py`, `src/tunedex/playlist.py` and `src/tunedex/ui.py`
+- [X] T011 Move folders to the trash with Send2Trash instead of `gio` in `src/tunedex/ui.py`. Test in `tests/test_results.py` that a trash that fails is reported and deletes nothing
 
 ### Records
 

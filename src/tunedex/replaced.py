@@ -20,7 +20,8 @@ from beets import config
 from beets.library import Album, Item, Library, ReadError
 from beets.util import prune_dirs
 
-from .playlist import title_key, write_atomically
+from .config import write_whole
+from .playlist import title_key
 from .scan import audio_files
 from .spectrum import Verdicts
 
@@ -41,7 +42,7 @@ def read_record(folder: Path) -> dict[str, dict]:
 
 
 def write_record(folder: Path, record: dict[str, dict]) -> None:
-    write_atomically(_record_path(folder), json.dumps(record, ensure_ascii=False, indent=0))
+    write_whole(_record_path(folder), json.dumps(record, ensure_ascii=False, indent=0))
 
 
 def _verdicts(folder: Path) -> Verdicts:
