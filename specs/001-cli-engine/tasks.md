@@ -188,7 +188,7 @@ The parts are made in Phase 2. Here the final commands are held to them, and wha
 - [X] T061 [P] [US3] Test in `tests/test_safety.py` a killed process, a full disk, a source or library drive that is not connected, an album that changed since it was listed, and a reader of the text that goes away (`tunedex check | head`): nothing is lost, nothing counts as success, no error trace and no half-written file
 - [X] T062 [P] [US3] Test in `tests/test_config.py` that no command, error, record, log or backup shows `slskd_key` or `genius_token`, also when a service answers with an error
 - [X] T063 [P] [US3] Test in `tests/test_hook.py` that a command says it waits while another one or the page changes the library, and then goes on, and that the hook and the timer unit of 0.4.0 work unchanged (SC-007)
-- [ ] T064 [US3] Correct what T060 to T063 find in `src/tunedex/`, add an example for scripts to `README.md`, do "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
+- [X] T064 [US3] Correct what T060 to T063 find in `src/tunedex/`, add an example for scripts to `README.md`, do "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
 
 **Checkpoint**: tunedex can be used by a program without surprises
 
@@ -201,9 +201,9 @@ The parts are made in Phase 2. Here the final commands are held to them, and wha
 **Independent Test**: start without a settings file, run `tunedex setup`, then import an album without opening
 a settings file.
 
-- [ ] T065 [US4] Test `setup` in `tests/test_setup.py`: from nothing to an import, all present values accepted with an unchanged file, a cancel halfway that changes nothing, a missing helper program, a wrong folder, a settings file with a wrong value or that cannot be read, and no terminal, which ends with code 2
-- [ ] T066 [US4] Create `src/tunedex/setup.py`: library, sources, slskd and Genius with the checks of `config`, helper programs with what does not work without each (ffmpeg, flac, fpcalc, ImageMagick), whether slskd answers, and the automatic import. It saves once, at the end, in a private file
-- [ ] T067 [US4] Connect `setup` in `src/tunedex/cli.py` and add it to the test of the structure in `tests/test_cli.py`, let commands without a library name it, and let plain `tunedex` in a terminal offer it when there are no settings
+- [X] T065 [US4] Test `setup` in `tests/test_setup.py`: from nothing to an import, all present values accepted with an unchanged file, a cancel halfway that changes nothing, a missing helper program, a wrong folder, a settings file with a wrong value or that cannot be read, and no terminal, which ends with code 2
+- [X] T066 [US4] Create `src/tunedex/setup.py`: library, sources, slskd and Genius with the checks of `config`, helper programs with what does not work without each (ffmpeg, flac, fpcalc, ImageMagick), whether slskd answers, and the automatic import. It saves once, at the end, in a private file
+- [X] T067 [US4] Connect `setup` in `src/tunedex/cli.py` and add it to the test of the structure in `tests/test_cli.py`, let commands without a library name it, and let plain `tunedex` in a terminal offer it when there are no settings
 - [ ] T068 [US4] Begin `README.md` with `setup`, do "Stage 4" and "Safety" of `quickstart.md`, land on `main` and run `./install.sh`
 
 **Checkpoint**: a new user needs no settings file

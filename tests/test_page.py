@@ -180,7 +180,7 @@ def test_plain_tunedex_when_another_program_has_the_port(person, plain, calls, c
 
 
 def test_plain_tunedex_without_a_library(plain, calls, capsys):
-    assert plain(0) == 2 and "tunedex config library=" in capsys.readouterr().err and calls() == []
+    assert plain(0) == 2 and "tunedex setup" in capsys.readouterr().err and calls() == []
 
 
 def test_plain_tunedex_opens_the_page(person, calls):

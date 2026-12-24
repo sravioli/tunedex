@@ -27,6 +27,8 @@ fi
 [ ! -L "$bin_dir/organize-music" ] || rm "$bin_dir/organize-music"
 echo "Installed: tunedex and beet in $bin_dir"
 
+[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/tunedex/config.toml" ] || echo "Next: tunedex setup"
+
 for tool in ffmpeg flac; do
     command -v "$tool" >/dev/null 2>&1 || echo "Warning: $tool not found (needed for ReplayGain and tunedex check)." >&2
 done

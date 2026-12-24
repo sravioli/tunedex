@@ -335,11 +335,12 @@ def test_each_command_has_the_options_of_the_contract():
     for names, options in re.findall(r"^\| (`.+?) \| (.+) \|$", tables, re.MULTILINE):
         for name in re.findall(r"`([^`]+)`", names):
             listed.setdefault(name.partition(" --")[0], set()).update(re.findall(r"`(--[a-z-]+)", options))
+    listed["setup"] = set()
     listed["config"] = set()  # Its table names those of other commands.
     found = {name: {option for option in options_of(command) if option.startswith("--")} for name, command in COMMANDS.items()}
     assert found.keys() == listed.keys()
     for name, options in listed.items():
-        general = ({"--json"} if name != "ui" else set()) | ({"--library"} if name not in ("auto", "config") else set())
+        general = ({"--json"} if name not in ("ui", "setup") else set()) | ({"--library"} if name not in ("auto", "config", "setup") else set())
         assert found[name] == options | general, name
 
 
@@ -460,11 +461,11 @@ def test_a_playlist_that_would_change(places, monkeypatch, capsys):
     assert run(monkeypatch, "playlist", places["in"] + "/Muse/Drones/1.flac") == 2
 
 
-def test_every_command_but_ui_has_json(capsys, monkeypatch):
+def test_every_command_but_ui_and_setup_has_json(capsys, monkeypatch):
     monkeypatch.setenv("COLUMNS", "200")
     for name in COMMANDS:
         run(monkeypatch, *name.split(), "-h")
-        assert ("--json" in capsys.readouterr().out) == (name != "ui"), name
+        assert ("--json" in capsys.readouterr().out) == (name not in ("ui", "setup")), name
 
 
 # SC-006: real processes, without a terminal and without a network. {names}: see `world` of test_same.py. The code comes from contracts/commands.md:
@@ -491,7 +492,7 @@ ALONE = {
     "lyrics": 0, "lyrics --dry-run": 0, "diff {more}": 0, "diff {more}/gone": 2,
     "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
-    "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "nothing": 2,
+    "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,
 }
 
 

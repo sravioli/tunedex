@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 import sys
 
 from . import records
@@ -30,8 +31,20 @@ def confirm(question: str, instead: str, declined: str, default: bool = False) -
     """Go on only with a yes. Enter is the `default`."""
     need(instead)
     try:
-        answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+        agreed = yes(question, default)
     except EOFError:
-        answer = "no"
-    if not (answer in ("y", "yes") or default and not answer):
+        agreed = False
+    if not agreed:
         raise Declined(declined)
+
+
+def yes(question: str, default: bool = False) -> bool:
+    answer = input(f"{question} [{'Y/n' if default else 'y/N'}] ").strip().lower()
+    return answer in ("y", "yes") or default and not answer
+
+
+def text(question: str, now: str = "", secret: bool = False) -> str:
+    """What the person types. Enter is `now`, and - is nothing. Of a secret, only that there is one is shown."""
+    shown = f" [{'set' if secret else now}]" if now else ""
+    answer = (getpass.getpass if secret else input)(f"{question}{shown}: ").strip()
+    return "" if answer == "-" else answer or now
