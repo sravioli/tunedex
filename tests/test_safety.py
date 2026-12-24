@@ -1,0 +1,257 @@
+"""Music is never lost: removal, replacement, restore, a stop halfway, a drive that is not there."""
+
+import errno
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from beets.library import Library
+from test_tunedex import flac, noise, real_import
+
+from tunedex import albums, auto, backup, config, dedupe, importer, notify, replaced
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+
+
+def tunedex(*arguments, **options) -> subprocess.Popen:
+    return subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, arguments)],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL, **options)
+
+
+@pytest.fixture
+def shelf(tmp_path):
+    """A library with an album of two songs: its folder, its database, the album's folder."""
+    root = tmp_path / "lib"
+    db = config.organizer_library_db(root)
+    folder = root / "Muse/2015 - Drones"
+    library = Library(str(db), directory=str(root))
+    from beets.library import Item
+    library.add_album([Item.from_path(os.fsencode(flac(folder / f"01-0{n} - {title}.flac", 44100, title=title, track=n,
+                                                       album="Drones", albumartist="Muse")))
+                       for n, title in enumerate(("Psycho", "Mercy"), 1)])
+    return root, db, folder
+
+
+def count(db: Path, root: Path) -> int:
+    return len(Library(str(db), directory=str(root)).items())
+
+
+def test_removed_album_goes_to_the_replaced_files_and_back(shelf):
+    root, db, folder = shelf
+    (folder / "cover.jpg").write_bytes(b"x")
+    library = Library(str(db), directory=str(root))
+    album = library.albums().get()
+    album.artpath = os.fsencode(folder / "cover.jpg")
+    album.store()
+    assert albums.remove(root, db, config.organizer_data_dir(), folder, yes=True) == 0
+    kept = replaced.replaced_dir(db)
+    assert len(replaced.files(kept)) == 2 and count(db, root) == 0
+    assert root.is_dir() and not folder.exists()
+    replaced.restore(Library(str(db), directory=str(root)), root, kept, sorted(replaced.files(kept)))
+    assert count(db, root) == 2 and len(list(folder.glob("*.flac"))) == 2
+
+
+def test_removal_that_fails_changes_nothing(shelf, monkeypatch):
+    root, db, folder = shelf
+    keep, calls = replaced.keep, []
+
+    def second_fails(*args, **options):
+        calls.append(args)
+        if len(calls) == 2:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return keep(*args, **options)
+    monkeypatch.setattr(replaced, "keep", second_fails)
+    assert albums.remove(root, db, config.organizer_data_dir(), folder, yes=True) == 1
+    assert count(db, root) == 2 and len(list(folder.glob("*.flac"))) == 2
+    assert not replaced.files(replaced.replaced_dir(db)) and not replaced.read_record(replaced.replaced_dir(db))
+
+
+@pytest.mark.parametrize("command", [["remove", "{folder}", "{root}", "--yes"], ["dedupe", "{root}", "--yes"],
+                                     ["import", "{source}", "{root}", "--auto", "--no-lyrics"], ["lyrics", "{root}"]])
+def test_nothing_changes_while_the_drive_is_not_there(shelf, tmp_path, command):
+    root, db, folder = shelf
+    root.rename(tmp_path / "unplugged")
+    root.mkdir()
+    flac(tmp_path / "in/Other/01.flac", 44100, title="Other", track=1)
+    run = tunedex(*(part.format(folder=folder, root=root, source=tmp_path / "in") for part in command))
+    output = run.communicate(timeout=60)[0]
+    assert run.returncode == 1 and "drive" in output, output
+    assert count(db, root) == 2 and not list(root.iterdir())
+
+
+@needs_ffmpeg
+def test_force_deletes_nothing_if_the_plugin_does_not_load(tmp_path):
+    noise(tmp_path / "A/1.flac", title="One", track=1)
+    noise(tmp_path / "B/1.flac", 24, title="One", track=1)
+    assert real_import(tmp_path, tmp_path / "A").wait(60) == 0
+    (song,) = (tmp_path / "lib").rglob("*.flac")
+    before = song.read_bytes()
+    real_import(tmp_path, tmp_path / "B", plugins="inline", force=True).wait(60)
+    kept = [path.read_bytes() for path in (*(tmp_path / "lib").rglob("*.flac"), *(tmp_path / "b.replaced").rglob("*.flac"))]
+    assert before in kept
+
+
+def test_full_disk_leaves_no_half_file(tmp_path, monkeypatch):
+    root, folder = tmp_path / "lib", tmp_path / "x.replaced"
+    song = root / "A/1.flac"
+    song.parent.mkdir(parents=True)
+    song.write_bytes(b"x" * 1000)
+
+    def other_disk(*_):
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    def full(source, target, **_):
+        Path(target).write_bytes(b"x" * 10)
+        raise OSError(errno.ENOSPC, "No space left on device")
+    monkeypatch.setattr(os, "rename", other_disk)
+    copyfile = shutil.copyfile
+    monkeypatch.setattr(shutil, "copyfile", full)
+    with pytest.raises(OSError, match="No space"):
+        replaced.keep(song, root, folder)
+    assert song.stat().st_size == 1000 and not [path for path in folder.rglob("*") if path.is_file()]
+    monkeypatch.setattr(shutil, "copyfile", copyfile)
+    assert replaced.keep(song, root, folder).stat().st_size == 1000 and not song.exists()
+
+
+def test_two_old_copies_of_one_song_are_not_restored_together(shelf):
+    root, db, folder = shelf
+    kept = replaced.replaced_dir(db)
+    # From before the album folder had another name, and the same release.
+    tags = dict(title="Psycho", track=1, album="Drones", albumartist="Muse", mb_albumid="r")
+    library = Library(str(db), directory=str(root))
+    for item in library.items():
+        item.mb_albumid = "r"
+        item.store()
+    old = [replaced.keep(flac(root / f"Muse/{name}/01-01 - Psycho.flac", rate, **tags), root, kept)
+           for name, rate in (("Drones", 48000), ("Drones (2015)", 96000))]
+    with pytest.raises(ValueError, match="several old copies"):
+        replaced.restore(library, root, kept, old)
+    assert all(path.exists() for path in old) and count(db, root) == 2
+
+
+def titled(*titles, total=0):
+    return [SimpleNamespace(title=title, albumtotal=total or len(titles), trackdisambig="", format="FLAC", bitdepth=16,
+                            samplerate=44100, bitrate=0) for title in titles]
+
+
+def test_dedupe_lists_an_album_once_and_never_loses_a_song_unsaid():
+    library = {1: ("Standard", "Muse", titled("a", "b")), 2: ("Other", "Muse", titled("b", "c")), 3: ("Deluxe", "Muse", titled("a", "b", "c", "d"))}
+    rows = dedupe.redundant_albums(library, prefer="standard")
+    assert [row[0] for row in rows] == [3]
+    # The deluxe edition has the songs of the single, but goes too: then the single stays.
+    library = {1: ("Standard", "Muse", titled("a", "b")), 2: ("Single", "Muse", titled("x")), 3: ("Deluxe", "Muse", titled("a", "b", "x"))}
+    chosen, dropped = dedupe.with_a_copy([(3, 1, [], ["x"]), (2, 3, [], [])], library)
+    assert [row[0] for row in chosen] == [3] and [row[0] for row in dropped] == [2]
+    chosen, dropped = dedupe.with_a_copy([(1, 3, [], []), (3, 1, [], ["x"])], library)  # Each stands in for the other.
+    assert len(chosen) == len(dropped) == 1
+    # A chain is fine when the last album has the songs.
+    library = {1: ("Single", "Muse", titled("a")), 2: ("Album", "Muse", titled("a", "b")), 3: ("Deluxe", "Muse", titled("a", "b", "c"))}
+    chosen, dropped = dedupe.with_a_copy(dedupe.redundant_albums(library), library)
+    assert {row[0] for row in chosen} == {1, 2} and not dropped
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_a_stop_by_the_system_is_like_ctrl_c(tmp_path, name):
+    for number in range(8):
+        noise(tmp_path / f"A{number}/1.flac", seconds=60, title="One", track=1, album=f"Alb{number}")
+    run = real_import(tmp_path, *(tmp_path / f"A{number}" for number in range(8)),
+                      plugins="quality_upgrade,inline,replaygain,clean_stop")
+    deadline = time.time() + 30
+    while not list((tmp_path / "lib").rglob("*.flac")) and time.time() < deadline:
+        time.sleep(0.02)
+    run.send_signal(getattr(signal, name))
+    time.sleep(0.05)
+    run.send_signal(signal.SIGTERM)  # systemd and tunedex both send it.
+    try:
+        output = run.communicate(timeout=20)[0]
+    finally:
+        run.kill()
+    assert run.returncode >= 0, output  # Not killed by the signal.
+    assert len(list((tmp_path / "lib").rglob("*.flac"))) < 8
+
+
+def test_run_beets_passes_the_stop_on(tmp_path):
+    """Only tunedex gets the signal: the program it waits for must end by itself, and the code is 130."""
+    clean, ready = tmp_path / "clean", tmp_path / "ready"
+    child, parent = tmp_path / "child.py", tmp_path / "parent.py"
+    child.write_text(f"""
+import signal, sys, time
+from pathlib import Path
+def stop(*_):
+    Path({str(clean)!r}).touch()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stop)
+Path({str(ready)!r}).touch()
+time.sleep(10)
+""")
+    parent.write_text(f"""
+import sys
+from tunedex import cli, config
+cli.run = lambda: config.run_beets([sys.executable, {str(child)!r}])
+sys.exit(cli.main())
+""")
+    run = subprocess.Popen([sys.executable, parent], stderr=subprocess.DEVNULL)
+    deadline = time.time() + 10
+    while not ready.exists() and time.time() < deadline:
+        time.sleep(0.02)
+    run.terminate()
+    assert run.wait(8) == 130 and clean.exists()
+
+
+def test_an_import_stopped_before_the_first_album_says_so(tmp_path, monkeypatch):
+    source, root = tmp_path / "in/A", tmp_path / "lib"
+    flac(source / "1.flac", 44100, title="One", track=1)
+
+    def stopped(*_, **__):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(importer, "run_beets", stopped)
+    from tunedex.cli import build_parser
+    args = build_parser().parse_args(["import", str(source.parent), str(root), "--auto"])
+    assert importer.run([source.parent], root, [source], args, config.organizer_data_dir()) == 130
+
+
+def test_a_stopped_automatic_import_is_tried_again_soon(tmp_path, monkeypatch):
+    source, root = tmp_path / "in/A", tmp_path / "lib"
+    flac(source / "1.flac", 44100, title="One", track=1)
+    monkeypatch.setattr(auto, "QUIET", -1)
+    sent, code = [], 130
+    monkeypatch.setattr(notify, "send", sent.append)
+    monkeypatch.setattr(notify, "run_import", lambda *_: code)
+    db = config.organizer_library_db(root)
+    assert auto.run([source.parent], root, None, config.organizer_data_dir()) == 130
+    assert not auto.record_path(db).exists() and not any("problems" in text for text in sent)
+    code = 1
+    auto.run([source.parent], root, None, config.organizer_data_dir())
+    assert auto.record_path(db).exists() and "problems" in sent[-1]
+
+
+def test_backup_has_the_record_of_the_replaced_files(shelf, tmp_path):
+    root, db, folder = shelf
+    kept = replaced.replaced_dir(db)
+    replaced.keep(folder / "01-01 - Psycho.flac", root, kept, vinyl=True)
+    backup.create(root, db, tmp_path / "b.zip")
+    record = kept.with_name(kept.name + ".json")
+    first = json.loads(record.read_text())
+    record.unlink()
+    backup.restore(root, db, tmp_path / "b.zip")
+    assert json.loads(record.read_text()) == first
+    # What was replaced since the backup keeps its entry, also with a backup of an older version, which has no record.
+    replaced.keep(folder / "01-02 - Mercy.flac", root, kept)
+    both = json.loads(record.read_text())
+    backup.restore(root, db, tmp_path / "b.zip")
+    assert json.loads(record.read_text()) == both
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "b.zip") as archive, zipfile.ZipFile(tmp_path / "old.zip", "w") as old:
+        for name in archive.namelist():
+            if "replaced" not in name:
+                old.writestr(name, archive.read(name))
+    backup.restore(root, db, tmp_path / "old.zip")
+    assert json.loads(record.read_text()) == both

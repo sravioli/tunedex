@@ -13,7 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from . import discography, strays
-from .config import organizer_library_db, user_setting
+from .config import Failed, organizer_library_db, user_setting
 from .importer import pending_albums
 from .notify import import_and_notify
 from .scan import albums_of, audio_files, still_downloading
@@ -120,11 +120,17 @@ def run(sources: list[Path], destination: Path, args: argparse.Namespace, data_d
     now = contents(folders)  # Before the import: a song that comes during it is still new.
     tried = strays.read_contents(record_path(library_db))
     known = frozenset(folder for folder in folders if not set(strays.folder_files(folder)) - set(tried.get(str(folder), ())))
+    code = 1
     try:
-        return import_and_notify(sources, destination, folders, args, data_dir, known,
+        code = import_and_notify(sources, destination, folders, args, data_dir, known,
                                  lambda *result: record_run(library_db, *result))
-    finally:  # A crash too: with the same files it would repeat every few minutes.
-        strays.write_contents(record_path(library_db), now)
+        return code
+    except (KeyboardInterrupt, Failed):  # Failed: the drive is not there.
+        code = 130
+        raise
+    finally:  # A crash too: with the same files it would repeat every few minutes. Not a stop: the rest comes next time.
+        if code != 130:
+            strays.write_contents(record_path(library_db), now)
 
 
 def unit_dir() -> Path:
