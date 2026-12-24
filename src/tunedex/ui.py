@@ -426,14 +426,15 @@ class Site:
         return found
 
     def with_ready(self, rows: list[dict]) -> list[dict]:
-        """The waiting folders, with whether they can be imported now: not those that download, or that an import has."""
+        """The waiting folders, with whether they can be imported now: not those that download, wait for a download, or that an import has."""
         taken = {*list(self.job.steps), *(folder for request in self.job.asked() if request["tool"] == "import" for folder in request["folders"])}
-        downloads = self.known_downloads
+        downloads, asked = self.known_downloads, self.asked()
         unknown = downloads is None and bool(user_setting("slskd_key"))  # Until slskd has answered.
+        held = ("active", "checking", *(discography.FAILED if self.job.running and self.job.title == REPAIR else ()))  # It looks for those again.
 
         def ready(row: dict) -> bool:
             return not (row["downloading"] or taken & set(row["folders"]) or any(
-                unknown or (downloads or {}).get(name, {}).get("state") in ("active", "checking") for name in row["downloads"]))
+                unknown or name in asked or (downloads or {}).get(name, {}).get("state") in held for name in row["downloads"]))
         return [row | {"ready": ready(row)} for row in rows]
 
     def replaced(self) -> list[dict]:

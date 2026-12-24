@@ -677,7 +677,7 @@ async function look() {
   if (document.hidden) return;
   if (!polling && !starting) try { // Another window, or the repair of the downloads, may have started a task.
     const now = await getJob();
-    if (!polling && now.number !== job.number) { takeJob(now); draw(); follow(); if (!job.running) load(); }
+    if (!polling && now.number !== job.number) { takeJob(now); draw(); follow(); load(); } // Which folders are ready depends on it.
   } catch {} // The next look tells.
   if (job.running || ++idle >= 6 || downloads.error || Object.values(downloads).some(d => ['active', 'checking'].includes(d.state))) loadDownloads();
 }
