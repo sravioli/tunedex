@@ -84,7 +84,7 @@ def filled(tmp_path):
 
 def test_six_parts_and_a_command_for_each(status, filled):
     code, data, text = status()
-    assert code == 0 and data == {"waiting": 2, "skipped": 1, "missing": 2, "suspect": 1, "failed_downloads": 4, "auto": False}
+    assert code == 0 and data == {"waiting": 2, "skipped": 1, "missing": 2, "suspect": 1, "failed_downloads": 4, "new_releases": None, "auto": False}
     for number, words in (("2", "tunedex inbox"), ("1", "tunedex import --skipped"), ("2", "tunedex download"),
                           ("1", "tunedex download --suspects"), ("4", "tunedex download --repair"), ("off", "tunedex auto --on")):
         assert any(number in line and line.endswith(words) for line in text.splitlines()), (words, text)
@@ -94,7 +94,7 @@ def test_nothing_to_do(status, tmp_path):
     for name in ("lib", "in", "usb"):
         (tmp_path / name).mkdir()
     code, data, text = status()
-    assert code == 0 and data == {"waiting": 0, "skipped": 0, "missing": None, "suspect": 0, "failed_downloads": 0, "auto": False}
+    assert code == 0 and data == {"waiting": 0, "skipped": 0, "missing": None, "suspect": 0, "failed_downloads": 0, "new_releases": None, "auto": False}
     assert "Nobody has looked" in text and "tunedex download --list" in text and "drive" not in text
     listed = config.missing_list(config.organizer_library_db(tmp_path / "lib"))
     listed.parent.mkdir()
@@ -145,5 +145,5 @@ def test_1000_albums(status, tmp_path):
         for number in range(1, 101)}))
     start = time.monotonic()
     data = status()[1]  # Runs it twice.
-    assert data == {"waiting": 0, "skipped": 0, "missing": 1000, "suspect": 1000, "failed_downloads": 100, "auto": False}
+    assert data == {"waiting": 0, "skipped": 0, "missing": 1000, "suspect": 1000, "failed_downloads": 100, "new_releases": None, "auto": False}
     assert (time.monotonic() - start) / 2 < 1.5  # And half a second to start Python.

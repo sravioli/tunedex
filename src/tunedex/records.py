@@ -34,7 +34,7 @@ _DOWNLOADED = {"asked": [], "not_found": []}
 _CHANGED = {"changed": []}  # The folders, IDs or files whose mark is different now.
 # By form of a command: the keys of its `data`, with what they hold if there is nothing.
 DATA = {
-    "status": {"waiting": 0, "skipped": 0, "missing": None, "suspect": 0, "failed_downloads": 0, "auto": False},
+    "status": {"waiting": 0, "skipped": 0, "missing": None, "suspect": 0, "failed_downloads": 0, "new_releases": None, "auto": False},
     "import": _IMPORTED | {"dry_run": False},
     "auto": _IMPORTED,
     "check": {"checked": 0, "lyrics": {}, "warnings": []},
@@ -62,6 +62,14 @@ DATA = {
     "hi-res": {"albums": []},
     "hi-res --hide": _CHANGED,
     "hi-res --show": _CHANGED,
+    "new": {"releases": []},
+    "new --hide": _CHANGED,
+    "new --show": _CHANGED,
+    "new --hidden": {"hidden": []},
+    "discover": {"artists": []},
+    "discover --hide": _CHANGED,
+    "discover --show": _CHANGED,
+    "discover --hidden": {"hidden": []},
     "playlist": {"file": None, "missing": [], "dry_run": False},
     "backup": {"file": None, "dry_run": False},
     "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},

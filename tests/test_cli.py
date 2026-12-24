@@ -491,6 +491,8 @@ ALONE = {
     "replaced": 0, "replaced --restore Art/Old/1.flac": 0, "replaced --delete Art/Old/1.flac": 2, "replaced --delete Art/Old/1.flac --yes": 0,
     "replaced --delete Art/Old/1.flac --dry-run": 0,
     "lyrics": 0, "lyrics --dry-run": 0, "diff {more}": 0, "diff {more}/gone": 2,
+    "new": 0, "new --notify": 0, "new --hidden": 0, "new --hide {ID}": 2, "new --show {ID}": 2,
+    "discover": 0, "discover --hidden": 0, "discover --hide {ID}": 2, "discover --show {ID}": 2,
     "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,

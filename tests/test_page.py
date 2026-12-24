@@ -15,6 +15,7 @@ import urllib.request
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
@@ -22,7 +23,7 @@ from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac
 
-from tunedex import auto, cli, config, discography, importer, records, setup, ui
+from tunedex import auto, cli, config, discography, discover, importer, records, setup, ui
 
 
 @pytest.fixture
@@ -685,3 +686,85 @@ def test_the_automatic_import_of_the_setup(new, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="settings are saved, but not the automatic import: no systemd"):
         new.save_settings(form | {"source": f"{tmp_path}/in"})
     assert new.library == tmp_path / "lib" and "setup" not in new.state() and not auto.is_on()
+
+
+# ---- Discover
+
+MUSE, PLACEBO, DRONES = (f"{at}c9f1380-2516-4fc9-a3e6-f9f61941d090" for at in (1, 2, 3))
+
+
+@pytest.fixture
+def found(person):
+    """A page with a new release, an artist that fits, and answers that are saved."""
+    site = opened(person)
+    Library(str(site.library_db), directory=str(site.library)).add_album([Item(title="One", album="Showbiz", albumartist="Muse", mb_albumartistid=MUSE, path=b"1.flac")])
+    today = time.strftime("%Y-%m-%d")
+    with discover.changing(site.library_db) as known:
+        known |= {"last": 5.0, "tried": time.time(), "releases": {DRONES: {"title": "Drones", "kind": "Albums", "date": today, "artist": "Muse", "artist_ids": [MUSE], "told": True}}}
+    return site
+
+
+def test_discover_asks_nobody(found, monkeypatch):
+    monkeypatch.setattr(discography, "ask_now", lambda *_, **__: pytest.fail("asks MusicBrainz"))
+    monkeypatch.setattr(discover.requests, "request", lambda *_, **__: pytest.fail("asks a service"))
+    start = time.monotonic()
+    status, answer, headers = asks(found, "/api/discover")
+    assert status == 200 and time.monotonic() - start < 1  # SC-005
+    answer = json.loads(answer)
+    assert (answer["looked"], answer["asked"], answer["artists"], answer["hidden"]) == (5.0, False, [], [])
+    assert [release["title"] for release in answer["releases"]] == ["Drones"]
+    assert "; media-src https://*.dzcdn.net; " in headers["Content-Security-Policy"] and headers["Content-Security-Policy"].count("dzcdn") == 1
+    discography.save(f"similar {MUSE}", [{"id": PLACEBO, "name": "Placebo", "about": "", "score": 50.0, "listeners": 1000}])
+    answer = json.loads(asks(found, "/api/discover")[1])
+    assert answer["asked"] and [artist["name"] for artist in answer["artists"]] == ["Placebo"]
+
+
+def test_hiding_on_discover(found):
+    discography.save(f"similar {MUSE}", [{"id": PLACEBO, "name": "Placebo", "about": "", "score": 50.0, "listeners": 1000}])
+    with served(found) as ask:
+        for kind, one in (("release", DRONES), ("artist", PLACEBO)):
+            assert ask("/api/hide-music", {"kind": kind, "id": one, "hide": True})[0] == 200
+        answer = json.loads(ask("/api/discover")[1])
+        assert (answer["releases"], answer["artists"], [one["name"] for one in answer["hidden"]]) == ([], [], ["Drones by Muse", "Placebo"])
+        assert ask("/api/hide-music", {"kind": "artist", "id": PLACEBO, "hide": False})[0] == 200
+        for wrong in ({"kind": "release", "id": MUSE, "hide": True}, {"kind": "song", "id": MUSE, "hide": True}, {"kind": "artist"}):
+            assert ask("/api/hide-music", wrong)[0] == 400
+        assert [artist["name"] for artist in json.loads(ask("/api/discover")[1])["artists"]] == ["Placebo"]
+
+
+def test_looking_from_discover(found, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ui, "call", lambda *command, **_: asked.append(command))
+    monkeypatch.setattr(discover, "listen", lambda artist: [{"title": "Hysteria", "url": "https://x.dzcdn.net/a"}])
+    end = threading.Event()
+    found.job.start("Import", lambda job: end.wait(60) and None)
+    with served(found) as ask:
+        assert ask("/api/new", {})[0] == ask("/api/suggest", {})[0] == 200 and found.job.running
+        assert json.loads(ask("/api/listen", {"artist": MUSE})[1]) == {"songs": [{"title": "Hysteria", "url": "https://x.dzcdn.net/a"}]}
+
+        def refused(*_, **__):
+            raise ValueError("MusicBrainz did not answer about Muse.")
+        monkeypatch.setattr(ui, "call", refused)
+        assert ask("/api/new", {})[:2] == (400, '{"error": "MusicBrainz did not answer about Muse."}')
+    assert [command[0] for command in asked] == ["new", "discover"]
+    end.set()
+    found.job.thread.join(5)
+
+
+def test_the_page_looks_once_a_day(found, monkeypatch):
+    asked, rounds = [], iter(range(5))
+
+    def sleep(_):
+        if (now := next(rounds)) == 4:
+            raise SystemExit  # Of the thread that never ends.
+        monkeypatch.setattr(discover, "due", lambda _: now != 0)
+        found.job.running = now == 1
+
+    def call(*command, **_):
+        asked.append(command)
+        raise ValueError("MusicBrainz did not answer")
+    monkeypatch.setattr(ui, "time", SimpleNamespace(sleep=sleep, time=time.time))
+    monkeypatch.setattr(ui, "call", call)
+    with pytest.raises(SystemExit):
+        found.watch_downloads()  # There is no slskd key.
+    assert asked == [("new", found.named, "--notify")] * 2

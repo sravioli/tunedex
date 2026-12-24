@@ -142,15 +142,22 @@ DISCO = {"artist": {"id": ID.format(9), "name": "Muse", "details": ["GB"]}, "tim
 DOWNLOADS = {ID.format(at): download(f"Album {at}", state) for at, state in ((7, "failed"), (8, "partial"), (4, "active"))}
 RECENT = [{"id": ID.format(at), "name": name, "details": ["GB"]} for at, name in ((9, "Muse"), (8, "Tool"))]
 
+MUSIC = {"looked": 1.7e9, "asked": True, "hidden": [{"id": ID.format("a"), "kind": "release", "name": "Old by Muse"}, {"id": ID.format("b"), "kind": "artist", "name": "Creed"}],
+         "releases": [{"id": ID.format(at), "title": title, "kind": kind, "date": date, "artist": "Low", "artist_id": ID.format("e"), "announced": out, "mark": mark}
+                      for at, title, kind, date, out, mark in (("c", "Hey What", "Albums", "2026-11-05", False, ""), ("d", "Songs", "EPs", "2026-10", False, "incomplete"),
+                                                               ("f", "Later", "Albums", "2027-02-01", True, ""))],
+         "artists": [{"id": ID.format(at), "name": name, "about": "", "because": because} for at, name, because in (
+             ("5", "Placebo", ["Muse", "Low"]), ("6", "<i>Karnivool", ["Tool"]))]}
+
 # page.js in Node, with a browser that does nothing.
 HARNESS = """
 const vm = require('node:vm'), {readFileSync} = require('node:fs');
 const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
-const element = () => ({addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}});
+const element = () => ({addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, removeAttribute() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}});
 const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
 const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
-Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
+Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
   .then(found => { process.stdout.write(JSON.stringify(found)); process.exit(0); }, error => { console.error(error); process.exit(1); });
 """
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
@@ -159,7 +166,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def page(code: str, whole=None, **state):
     result = subprocess.run(["node", "-e", HARNESS], capture_output=True, text=True, timeout=30, input=json.dumps({
         "script": (ui.PAGE / "page.js").read_text(), "code": code,
-        "data": {"state": whole or STATE | state, "downloads": DOWNLOADS, "disco": DISCO, "recent": RECENT, "releases": [release(at) for at in (1, 2, 3)]}}))
+        "data": {"state": whole or STATE | state, "downloads": DOWNLOADS, "disco": DISCO, "recent": RECENT, "music": MUSIC, "releases": [release(at) for at in (1, 2, 3)]}}))
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -191,8 +198,8 @@ OPEN = "unfolded.add('r1'); unfolded.add('r2'); unfolded.add('dup /lib/Showbiz')
 MATCH = "match = {folder: '%s', folders: ['x'], loading: false, error: '', list: data.releases, open: new Set([data.releases[1].release])};"
 PAGES = {
     "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
-    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "settings": "''", "tools": "'tools'", "files": "'files'", "duplicates": "'duplicates'"}
-FUNCTION = {"attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "tools": "settings", "files": "settings", "duplicates": "settings"}
+    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "tools": "'tools'", "files": "'files'", "duplicates": "'duplicates'"}
+FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "tools": "settings", "files": "settings", "duplicates": "settings"}
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -315,3 +322,98 @@ def test_a_button_that_works_keeps_the_focus():
 def test_the_new_arrivals_are_asked_for_once_there_is_a_library():
     code = SERVER + f"answers['/api/recent'] = []; await load(); const before = asked_for.length; answers['/api/state'] = {json.dumps(STATE | {'job': NEW['job']})}; await load(); await load(); return [before, asked_for.filter(one => one[0] === '/api/recent').length];"
     assert page(code, NEW) == [1, 1]
+
+
+# ---- Discover before a search
+
+ASKED = """
+    const sent = [], said = [], live = document.getElementById('live'), answers = {'/api/discover': data.music, '/api/hide-music': {ok: true}, '/api/new': {ok: true}, '/api/suggest': {ok: true}};
+    Object.defineProperty(live, 'textContent', {set: text => said.push(text), get: () => said.at(-1)});
+    fetch = async (path, options) => { sent.push([path, options?.body && JSON.parse(options.body)]); const answer = answers[path];
+      return {ok: !answer?.error, json: async () => structuredClone(answer ?? {error: 'nobody'})}; };
+    const structuredClone = value => JSON.parse(JSON.stringify(value)), shows = () => pages.discover('');
+"""
+
+
+def rows(html: str) -> dict[str, str]:
+    """The rows of the lists, by their title, without tags."""
+    return {re.search(r"<b>(.*?)</b>", row)[1]: re.sub(r"<[^>]+>", "|", row) for row in html.split('<div class="item">')[1:]}
+
+
+def test_discover_begins_with_what_is_new():
+    html = page("return pages.discover('');")
+    shown = rows(html)
+    assert list(shown) == ["Hey What", "Songs", "Later", "Placebo", "&#60;i&#62;Karnivool", "Old by Muse", "Creed"]
+    assert "Low · Album · 5 November 2026" in shown["Hey What"] and "Low · EP · October 2026 · Incomplete in library" in shown["Songs"]
+    assert "Album · 1 February 2027 · Not out yet" in shown["Later"]
+    assert [name for name in shown if "Download" in shown[name]] == ["Hey What", "Songs"]
+    assert "You have Muse and Low" in shown["Placebo"] and "Checked: " in html and "Look now" in html and "Ask again" in html
+    without = page("data.state.settings.values.slskd_key = ''; return pages.discover('');")
+    assert "Download" not in "".join(rows(without).values()) and "Downloads are off" in without  # The reason.
+
+
+def test_before_the_first_question_to_listenbrainz():
+    html = page("music = {...data.music, looked: null, releases: [], asked: false, artists: []}; return pages.discover('');")
+    assert "IDs of up to 50 of your artists, and nothing else" in html and "ListenBrainz" in html and "Find artists" in html and "Not checked yet" in html
+    assert "last 90 days" in html
+    assert page(f"{ASKED} location.hash = '#discover'; draw(); await null; return sent.map(one => one[0]);") == ["/api/discover"]
+
+
+@pytest.mark.parametrize(("search", "lists"), [
+    ("{loading: true}", False), ("{error: 'no answer'}", False), ("{artists: data.recent.map(a => ({...a, exact: false}))}", False), ("{artists: []}", False),
+    ("null", True), ("data.disco", True)])
+def test_a_search_and_the_lists(search, lists):
+    assert ("New from your artists" in page(f"disco = {search}; return pages.discover('');")) == lists
+
+
+def test_an_open_artist_is_no_list():
+    here = DISCO["artist"]["id"]
+    html = page(f"return pages.discover('{here}/Albums');")
+    assert "New from your artists" not in html and 'href="#discover"' in html and "Listen" in html
+    assert "New from your artists" in page(f"return pages.discover('{ID.format(7)}');")  # Nobody knows that artist.
+    # Those of the lists open too, although they are not among the recent ones.
+    assert page(f"disco = null; recent = []; return [artistOf('{ID.format('e')}'), artistOf('{MUSIC['artists'][0]['id']}').name];") == [
+        {"id": ID.format("e"), "name": "Low", "details": []}, "Placebo"]
+
+
+def test_not_for_me():
+    placebo = {"kind": "artist", "id": MUSIC["artists"][0]["id"], "name": "Placebo"}
+    during, sent, said, after = page(f"""{ASKED}
+        const going = hideMusic({json.dumps(placebo)}), during = music.artists.map(a => a.name);
+        answers['/api/discover'] = {{...data.music, artists: data.music.artists.slice(1)}}; await going;
+        const notice = document.getElementById('notice');
+        await hideMusic({json.dumps(placebo)}, false);
+        answers['/api/hide-music'] = {{error: 'not in the list'}}; answers['/api/discover'] = data.music; await hideMusic({json.dumps(placebo)});
+        return [during, sent.filter(one => one[1]), said, music.artists.length];""")
+    assert during == ["<i>Karnivool"] and after == 2  # At once; and back if it failed.
+    assert [one[1]["hide"] for one in sent] == [True, False, True] and sent[0] == ["/api/hide-music", {"kind": "artist", "id": placebo["id"], "hide": True}]
+
+
+def test_asking_again():
+    busy, said, problem = page(f"""{ASKED}
+        const going = askMusic('new'), busy = pages.discover(''); await askMusic('suggest'); await going;
+        answers['/api/suggest'] = {{error: 'ListenBrainz did not answer about Low.'}}; await askMusic('suggest');
+        return [busy, said, sent.map(one => one[0])];""")
+    assert "Looking…" in busy and said[:2] == ["Asking MusicBrainz…", "3 new releases"]
+    assert problem == ["/api/new", "/api/discover", "/api/suggest", "/api/discover"]  # One at a time. The lists come although it failed.
+
+
+def test_the_player():
+    code = f"""{ASKED}
+        const audio = document.getElementById('audio'), box = document.getElementById('player'), low = {{id: '{ID.format("e")}', name: 'Low'}}, seen = [];
+        const look = () => seen.push([box.hidden, audio.src, document.getElementById('player-next').hidden, player && player.artist.name]);
+        answers['/api/listen'] = {{songs: [{{title: 'Days', url: 'https://x.dzcdn.net/1'}}, {{title: 'White', url: 'https://x.dzcdn.net/2'}}]}};
+        await listen(low); look(); const during = pages.discover('{DISCO["artist"]["id"]}'); draw(); nextSong(); look(); nextSong(); look();
+        await listen(low); await listen(low); look();
+        answers['/api/listen'] = {{songs: []}}; await listen(low); look(); return [seen, said, sent.length];"""
+    seen, said, asked = page(code)
+    assert seen[0] == [False, "https://x.dzcdn.net/1", False, "Low"] and seen[1] == [False, "https://x.dzcdn.net/2", True, "Low"]
+    assert [one[0] for one in seen[2:]] == [True, True, True] and [one[3] for one in seen[2:]] == [None] * 3
+    assert said[:2] == ["Playing a preview: Days by Low", "Playing a preview: White by Low"] and asked == 3
+    assert "Stop" in page("player = {artist: data.disco.artist}; return pages.discover('%s');" % DISCO["artist"]["id"])
+
+
+def test_the_player_is_not_in_what_is_redrawn():
+    html = (ui.PAGE / "index.html").read_text()
+    view = re.search(r'<main id="view".*?</main>', html, re.DOTALL)[0]
+    assert 'id="audio"' in html and 'id="audio"' not in view

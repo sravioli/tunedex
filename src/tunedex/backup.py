@@ -18,7 +18,7 @@ DATABASE = "library.db"
 MANIFEST = "tunedex.json"
 REPLACED = "library.replaced.json"
 # Beside the database. Not the .yaml: tunedex writes it again, and it may hold the Genius token.
-RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".auto-runs.json", ".downloads.json", ".hidden.json", ".looking.json", ".audio.json", ".import.log")
+RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".auto-runs.json", ".downloads.json", ".hidden.json", ".looking.json", ".discover.json", ".audio.json", ".import.log")
 
 
 def _paths(library_db: Path) -> dict[str, Path]:

@@ -25,6 +25,11 @@
 <div id="side">
   <p class="brand">tunedex</p>
   <nav id="nav" aria-label="Sections"></nav>
+  <section id="player" aria-label="Preview" hidden>
+    <b id="player-song"></b>
+    <audio id="audio" controls></audio>
+    <div class="actions"><button type="button" class="btn" data-variant="outline" id="player-next" data-nextsong>Next song</button><button type="button" class="btn" data-variant="ghost" data-closeplayer>Close</button></div>
+  </section>
   <section id="activity" aria-label="What tunedex is doing" hidden></section>
 </div>
 <main id="view" tabindex="-1"><p class="muted">Reading the library…</p></main>

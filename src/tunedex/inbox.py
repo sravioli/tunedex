@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from contextlib import suppress
-from dataclasses import replace
-from functools import lru_cache
 from pathlib import Path
 
 from send2trash import send2trash
@@ -14,7 +11,7 @@ from send2trash import send2trash
 from . import ask, auto, discography, records, strays
 from .config import Failed
 from .importer import pending_albums, skipped_albums
-from .scan import albums_of, audio_files, need_sources, still_downloading
+from .scan import albums_of, need_sources, still_downloading
 
 
 def skipped(library_db: Path) -> list[Path]:
@@ -46,7 +43,7 @@ def waiting(library_db: Path, sources: list[Path], have: list[strays.Album], aut
     downloading = [folder for folder in folders if still_downloading(folder)]
     _, pending = pending_albums([f for f in folders if f not in downloading], library_db)
     without_match = set(skipped(library_db))
-    read = [read_folder(folder) for folder in pending]
+    read = [strays.known_folder(folder) for folder in pending]
     known = discography.releases_of(read, library_db, wait=False, look=look)
     for folder in read:
         folder.release = known.get(folder.path, folder.release)
@@ -93,22 +90,6 @@ def hole_names(album: strays.Album) -> list[str]:
     """"7", or "2-07" on an album of several discs."""
     several = len(album.discs()) > 1
     return [f"{disc}-{number:02d}" if several else str(number) for disc, number in album.holes()]
-
-
-def read_folder(path: Path) -> strays.Album:
-    """`strays.read_folder`, read again only if a file has changed."""
-    stamps = []
-    for file in audio_files(path):
-        with suppress(OSError):
-            stat = file.stat()
-            stamps.append((str(file), stat.st_mtime_ns, stat.st_size))
-    album = _read_folder(path, tuple(sorted(stamps)))
-    return replace(album, tracks=list(album.tracks))  # The caller changes it.
-
-
-@lru_cache(maxsize=1000)
-def _read_folder(path: Path, stamps: tuple) -> strays.Album:
-    return strays.read_folder(path)
 
 
 def states(library: Path, library_db: Path, sources: list[Path], look: bool = True) -> list[dict]:
@@ -187,7 +168,7 @@ def trash(library: Path, library_db: Path, sources: list[Path], folders: list[Pa
         except ValueError:  # slskd may be off.
             return set()
     # Or their downloads would count as lost, and tunedex would get them again.
-    albums, before = discography.downloads_of([read_folder(path) for path in paths], library_db), songs_here()
+    albums, before = discography.downloads_of([strays.known_folder(path) for path in paths], library_db), songs_here()
     for path in paths:
         try:
             send2trash(path)

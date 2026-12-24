@@ -52,7 +52,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 
 | Command | `data` |
 |---|---|
-| `status` | Numbers: `waiting` (folders with the state `new`), `skipped` (those with the state `skipped`), `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`. `auto`: true or false |
+| `status` | Numbers: `waiting` (folders with the state `new`), `skipped` (those with the state `skipped`), `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`, `new_releases` (null if nobody has looked yet). `auto`: true or false |
 | `import` | `added` (artist, album, folder), `skipped` (folder, reason), `videos` (files left out) |
 | `check` | `checked`, `lyrics` (counts by kind), `warnings` (kind, path, text) |
 | `download --list` | `songs` (ID, artist, album, title, seconds) |
@@ -66,6 +66,9 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `replaced` | `files`, `restored` or `deleted` |
 | `hi-res` | `albums` (artist, album, search link) |
 | `config` | `settings`, secrets only as true or false |
+| `new` | `releases` (ID, title, kind, date, artist, announced, mark) |
+| `discover` | `artists` (ID, name, reasons) |
+| `new --hidden`, `discover --hidden` | `hidden` (ID, kind, name) |
 | `playlist` | `file`, `missing` |
 | `backup` | `file` |
 | `diff` | `only_first`, `only_second`, `missing`, `better` |
