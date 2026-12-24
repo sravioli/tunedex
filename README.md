@@ -84,6 +84,26 @@ Run `tunedex COMMAND -h` to see the options of a command.
 | `tunedex auto` | Import what arrives in `source` by itself: `--on` and `--off` (see below). |
 | `tunedex ui [LIBRARY]` | Open a local web page to follow and run the building of a library. |
 
+### In scripts
+
+A command that has a question asks it only in a terminal. Elsewhere it stops before it does anything,
+and names the option to use instead, such as `--yes` or `--auto`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | It worked. Albums that an import skipped, because no match was sure or they still download, are no failure. |
+| 1 | It failed, found problems, or you said no. |
+| 2 | Wrong use, such as an unknown option or a folder that is not there. Nothing was done. |
+| 130 | It was stopped: Ctrl+C, `kill`, or a shutdown. The next run does the rest. |
+
+With `--json`, every command but `ui` writes one JSON object per line to the standard output: `progress`,
+`problem` and, as the last line, `result`. The text for people goes to the error output. After code 2 there is no
+result. The page uses the same lines. [All fields](specs/001-cli-engine/contracts/records.md).
+
+```sh
+tunedex check --fast --json 2>/dev/null | jq -r 'select(.type == "problem") | "\(.problem): \(.path)"'
+```
+
 ## Import
 
 SOURCE is a folder of artist folders (`Artist/Album/track.flac`), one artist
@@ -316,6 +336,7 @@ same path only, and restoring it does not change the music files.
 |---|---|
 | `src/tunedex/cli.py` | Command line: parses the commands and calls the modules below. |
 | `src/tunedex/config.py` | Paths, `config.toml` and the beets config that tunedex writes. |
+| `src/tunedex/records.py`, `ask.py` | What `--json` writes; the questions to the person. |
 | `src/tunedex/scan.py` | Finds the album folders in a source. |
 | `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
 | `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |
@@ -329,7 +350,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/backup.py`, `notify.py` | The `backup` command; desktop notifications. |
 | `src/tunedex/lyrics/` | Lyrics: the servers, which results are sure (`proof.py`), TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
-| `src/beetsplug/` | beets plugins: `quality_upgrade` and `title_retry`. |
+| `src/beetsplug/` | beets plugins, such as `quality_upgrade` and `title_retry`. |
 
 ## Tests
 

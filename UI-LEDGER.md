@@ -22,4 +22,4 @@ in a browser). All are built. Add new ones here.
 | Inbox: "Not found yet"; "Buy" with Qobuz and Bandcamp | In the page, without a mockup | Asked for later |
 | "Stop all" | Asks first if downloads wait | It drops them |
 | Errors | Stay until closed | They were gone before one could read them |
-| Side box: "Show problems" | In the page, without a mockup | Asked for later: "Finished with problems" did not say which |
+| Side box: "Show problems", also for imports and downloads | In the page, without a mockup | Asked for later: "Finished with problems" did not say which |

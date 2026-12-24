@@ -85,7 +85,7 @@ before the code is written. A task that names a test and code in one line also s
 
 - [X] T024 Run commands with `--json` in `Site.run_commands` in `src/tunedex/ui.py`: read records and log at the same time, ask for no colors, count a missing result as failed, and delete `src/tunedex/progress.py`. Test in `tests/test_page.py`: a command that ends without a result counts as failed, one that was stopped does not, and one that ends with code 2 shows its message as the reason
 - [X] T025 Take steps, problems, `Stopped` and failure from the job's records in `src/tunedex/page/page.js`, with a text for each problem name of `contracts/records.md`. Test in `tests/test_page.py` that a step is in the page's state within 2 seconds (SC-008)
-- [ ] T026 Describe `--json` and the exit codes in `README.md`, do "Stage 1" and "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
+- [X] T026 Describe `--json` and the exit codes in `README.md`, do "Stage 1" and "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
 
 **Checkpoint**: tunedex works as before, and each command can be read by a program
 
