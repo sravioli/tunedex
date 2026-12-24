@@ -1,9 +1,11 @@
 # Contract: commands and options
 
-All commands on a library have `--library DIR` (default: `library` in the settings). All but `ui` and `setup` have
-`--json`. All have `-h`. `tunedex -V` prints the version. "Old" is version 0.4.0.
+All commands on a library have `--library DIR` (default: `library` in the settings), but not `auto`, `config` and
+`setup`, which work with the settings themselves. All but `ui` and `setup` have `--json`. All have `-h`. `tunedex -V` prints the version. "Old" is version 0.4.0.
 
 A command that needs a library with a tunedex database refuses without one, as now.
+
+The main help shows `album` in one line that names its four commands; `tunedex album -h` explains them.
 
 ## Old forms
 
@@ -13,11 +15,11 @@ An old form in the first column that differs from the second one prints the new 
 |---|---|---|
 | `import SOURCE` | `import SOURCE` | Without `--auto` it needs a terminal |
 | `import SOURCE DESTINATION` | `import SOURCE --library DESTINATION` | The library may not exist yet |
-| `retry [LIBRARY]` | `import --skipped` | With the options that `retry` has |
+| `retry [LIBRARY]` | `import --skipped` | With the options that `retry` has. No SOURCE, no `--auto` |
 | `retry --list` | `import --skipped --list` | |
 | `check [LIBRARY]` | `check` | |
 | `missing [LIBRARY]` | `download --list` | |
-| `missing -o FILE` | `download --list -o FILE` | CSV, or M3U by its ending. An old FILE is not deleted |
+| `missing -o FILE` | `download --list -o FILE` | CSV, or M3U by its ending. An old FILE is not deleted. Without `-o` no file is written in the current folder any more |
 | `download [CSV] [LIBRARY]` | `download --from CSV` | Without `--from`: looks for what is missing, shows it, asks |
 | `download --suspects [LIBRARY]` | `download --suspects` | |
 | `discography ARTIST [LIBRARY]` | `discography ARTIST` | |
@@ -42,7 +44,7 @@ An old form in the first column that differs from the second one prints the new 
 |---|---|
 | `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
 | `check` | `--fast` |
-| `download` | `--only SONG` (with `--repair`: the ID of an album), `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
+| `download` | `--only SONG`: a song of the last search, without a new one, or of `--from` or `--suspects`; with `--repair` the ID of an album. `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
 | `discography` | `--download ID` or `albums` |
 | `album rematch` | `--release ID`, `--jobs` |
 | `album remove` | `--yes` |
@@ -53,7 +55,10 @@ An old form in the first column that differs from the second one prints the new 
 | `hi-res` | `--open`, `--all` |
 | `playlist` | `--output`, `--name`, `--yes` |
 
-Rules between options stay, for example: `--release` not with `--dry-run`, and only for one album or with `--only`.
+Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run` is
+refused as now, until T070 makes it work.
+New ones: `check --new-audio` not with `--fast`; and of `download` only one of `--list`, `--from`, `--suspects`, `--repair`,
+`--hide` and `--show`.
 
 ## New options
 
@@ -64,15 +69,22 @@ Rules between options stay, for example: `--release` not with `--dry-run`, and o
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
 | `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
 | `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `inbox --trash` | `--dry-run` |
-| `dedupe` | `--only FOLDER`: remove only these of the albums found |
-| `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--yes` |
+| `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
+| `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
+
+## Names
+
+- A song: `ARTIST / ALBUM / TITLE`, as `download --list --json` gives it in `id`. An album to download: the ID of its
+  MusicBrainz release group. `download --hide` and `--show` take both.
+- `hi-res --hide` and `--show`: `ARTIST - ALBUM`, as `hi-res` lists it.
 
 ## Questions
 
 | Command | Asks | The option that answers |
 |---|---|---|
-| `import` without `--auto`, `--release` or `--as-is` | For the match | `--auto` |
+| `import` without `--auto`, `--release` or `--as-is` | For the match, also with `--dry-run` | `--auto` |
+| `import --skipped` | For the match | None: `--list` shows the folders, `import FOLDER --release ID` imports one |
 | `download`, for the missing songs that it found | Before it downloads | `--yes`, or `--list` to stop there |
 | `album remove`, `dedupe`, `replaced --delete`, `inbox --trash` | Before it removes | `--yes`, or `--dry-run` |
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |

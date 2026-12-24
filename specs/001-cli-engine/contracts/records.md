@@ -28,6 +28,9 @@ Fields and their rules: [data-model.md](../data-model.md).
 | `check`, `lyrics`, `download` | `song`, with `done` and `total` |
 | `dedupe` | `album`, with `done` and `total` |
 
+The last step of a folder counts. Only `unchanged` and `failed` do not replace another end step: they come at the end
+of a beets run, for all its folders.
+
 Other commands may give no progress.
 
 ## Problems
@@ -36,7 +39,8 @@ Other commands may give no progress.
 `not in the beets database`, `in the beets database but the file is gone`,
 `never copied to the library, import the album again`: from the check.
 
-From the other commands: `not removed`, `not downloaded`, `service` (a service did not answer; with the folder it
+From the other commands: `not imported` (a folder, with the reason, such as a full disk or an error of beets),
+`not removed`, `not downloaded`, `service` (a service did not answer; with the folder it
 was asked for, if any) and `step failed` (beets reported an error in a late step, such as the loudness or the lyrics).
 
 The page has a text for each.
@@ -48,11 +52,11 @@ As long as an old command still runs, it uses the name and the `data` of its new
 
 | Command | `data` |
 |---|---|
-| `status` | `waiting`, `skipped`, `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`, `auto` |
+| `status` | Numbers: `waiting` (folders with the state `new`), `skipped` (those with the state `skipped`), `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`. `auto`: true or false |
 | `import` | `added` (artist, album, folder), `skipped` (folder, reason), `videos` (files left out) |
 | `check` | `checked`, `lyrics` (counts by kind), `warnings` (kind, path, text) |
-| `download --list` | `songs` (artist, album, title, seconds) |
-| `download` | `asked`, `not_found` (song IDs) |
+| `download --list` | `songs` (ID, artist, album, title, seconds) |
+| `download`, `discography --download` | `asked`, `not_found` (IDs of songs or albums) |
 | `album matches` | `matches` (what the page's match list shows today) |
 | `album remove`, `inbox --trash` | `removed` (folders) |
 | `album rematch` | `album` (artist, album, folder) |

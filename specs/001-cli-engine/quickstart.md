@@ -8,6 +8,8 @@ Never against the real library. All commands run with folders of their own.
 export T=$(mktemp -d)
 export XDG_CONFIG_HOME=$T/config XDG_DATA_HOME=$T/data
 uv run ruff check . && uv run pytest
+mkdir -p $T/in $T/lib $T/config/tunedex
+printf 'library = "%s"\nsource = "%s"\n' $T/lib $T/in > $T/config/tunedex/config.toml
 ```
 
 Copy two or three albums to `$T/in`. Use copies: `--move` and the trash take files away.
@@ -36,11 +38,13 @@ Both libraries, databases and records must be the same afterwards.
 - Each old form in [contracts/commands.md](./contracts/commands.md) prints its new form, with code 2.
 - `uv run tunedex import $T/in --library $T/lib --auto --notify` works.
 - `uv run tunedex status` answers in under 2 seconds with 1,000 made-up albums (a test makes them).
-- `uv run tunedex` twice: the second one opens the page that runs.
+- `uv run tunedex` twice: the second one opens the page that runs. Stop your own page first: it has the same port, and
+  tunedex would name it as the page of another library.
 
 ## Stage 4: setup
 
-- With an empty `XDG_CONFIG_HOME`: `uv run tunedex setup`, then `uv run tunedex import $T/in --auto`. No file edited.
+- With an empty `XDG_CONFIG_HOME`: `uv run tunedex setup`, then `uv run tunedex import $T/in --auto`. No file edited. Answer no to the
+  automatic import: its timer would be one of your own.
 
 ## Safety, after every stage
 
