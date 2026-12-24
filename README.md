@@ -11,8 +11,9 @@ tunedex setup                       # asks for your folders, slskd and Genius, a
 tunedex import ~/Downloads/music    # or `tunedex` for the page
 ```
 
-The script installs the `tunedex` and `beet` commands with uv, from this
-checkout in editable mode, so a `git pull` updates them.
+The script installs the `tunedex` and `beet` commands with uv, from this checkout in editable mode. Run it again after
+every update: a `git pull` brings the new code, but not the packages that it needs. Then start the page again.
+[CHANGELOG.md](CHANGELOG.md) says what is new.
 
 `tunedex setup` shows what is set already: Enter keeps it, `-` removes it. It saves only at the end, so
 Ctrl+C changes nothing. It also names the helper programs that are missing, which you install yourself:
@@ -163,7 +164,7 @@ was, so torrents keep seeding.
 | `--partial` | The folders hold only some tracks of each album, for example songs downloaded from a playlist. The tracks of the album that are not there do not count against the match. At the end, tunedex lists the tracks missing from each album it added. |
 | `--only FOLDER` | Import only this album folder of SOURCE. Repeat it for more folders. |
 | `--also DIR` | Another source folder, imported together with SOURCE: a song in one can complete an album in the other (repeatable). |
-| `--release ID` | Import the folder as this MusicBrainz release, without asking. Use `--only` when SOURCE has more albums. |
+| `--release ID` | Import the folder as this MusicBrainz release, without asking. Use `--only` when SOURCE has more albums. With `--dry-run`, shows what that would do. |
 | `--as-is` | Keep the tags of the files, without a MusicBrainz match. |
 | `--no-lyrics` | Do not fetch lyrics. |
 | `--no-check` | Do not check the new tracks after the import (the check decodes each one). |
@@ -287,6 +288,7 @@ imports with their logs, as long as systemd keeps those.
 - **Inbox**: the folders to import, how far each album of an import is, the queue of imports and downloads (imports go first, and it goes on
   after a restart of the page; what cannot start then stays there with the reason), and the replaced files. "Remove from the list" hides a folder for good, also from
   the automatic import; "Delete the files" moves it to the trash. "Import options" has the options of `tunedex import`; they count for the next import only.
+  "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
 - **Discover**: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page), runs the tools, and holds the files they made.
   "Find duplicate albums" lists them, and you choose which ones to remove.

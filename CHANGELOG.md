@@ -1,0 +1,61 @@
+# Changelog
+
+## 0.5.0 (2026-12-24)
+
+Run `./install.sh` after this update: there are new packages, and a `git pull` alone does not install them. Then start
+the page again. Your settings, library, records and backups of 0.4.0 stay as they are, and so do the qBittorrent hook
+and the automatic import.
+
+### Renamed commands
+
+The library is no longer typed after the command, but with `--library DIR`. Without it a command works on `library` of the
+settings, as before. A command in its old form changes nothing: it prints the new form, and ends with code 2.
+
+| Before | Now |
+|---|---|
+| `import SOURCE DESTINATION` | `import SOURCE --library DESTINATION` |
+| `retry`, `retry --list` | `import --skipped`, `import --skipped --list` |
+| `missing`, `missing -o FILE` | `download --list`, `download --list -o FILE` |
+| `download CSV` | `download --from CSV` |
+| `repair`, `repair --album ID` | `download --repair`, `download --repair --only ID` |
+| `better FOLDER` | `album better FOLDER` |
+| `rematch FOLDER` | `album rematch FOLDER` |
+| `remove FOLDER` | `album remove FOLDER` |
+| `playlist -n NAME` | `playlist --name NAME`; `-n` is `--dry-run` everywhere |
+| `diff LIBRARY OTHER` | `diff OTHER --library LIBRARY` |
+| `--lyrics-jobs N` | `--jobs N` |
+| Cut-off options, such as `--fing` | The whole name |
+
+What does something else now, under the same name:
+
+- `download` looks for what is missing, shows it, asks, and downloads. It does not read `missing.csv` in the current folder.
+- `download --list` writes a file only with `-o`.
+- A command that would ask ends with code 2 where nobody can answer, and names the option that answers.
+- Exit codes: 0 done, 1 failed or finished with problems, 2 wrong use, 130 stopped. Albums without a sure match are no
+  failure of an import.
+
+### New
+
+- `tunedex` alone opens the page, or the one that runs already.
+- `tunedex setup` asks for the folders and the services.
+- `tunedex status` says what needs attention.
+- `inbox`, `config` and `album matches`; `check --new-audio`, `--fine` and `--not-fine`; `hi-res` and `download` with `--hide`
+  and `--show`; `dedupe --only`. Every button of the page is a command now.
+- `--json` for programs, with all commands but `ui` and `setup`.
+- `--dry-run` for all commands that change files, also for `import --release`. On the page, "Preview only" works with a chosen release.
+- Short options: `-n`, `-y`, `-f`, `-o`, `-l`, `-a`, `-j`, `-p`, `-h`, `-V`.
+- Page: "Find missing songs" on the album page and in "Needs attention".
+- Page: "Stop at once", if a task does not end after "Stop".
+- Page: buttons say which album they are for, Discover says what it found, and small counts are easier to read. On a phone the
+  bar at the bottom no longer covers what has the focus.
+
+### Corrected
+
+- Lyrics are written only if they are proven to be right. `--force` never replaces lyrics with less certain ones.
+- No music is lost when a drive is not there, a disk is full, a plugin fails or the computer shuts down.
+- A stopped import never changes the source, and the next one completes it.
+- Only sure songs are downloaded, and none is forgotten.
+- Videos with the name of a song are left out.
+- An album that is still being downloaded cannot be imported.
+- The spectrum of songs under 30 seconds is drawn, and shows the part that was checked.
+- The page opens faster: 0.2 instead of 4 seconds for 1,000 albums.

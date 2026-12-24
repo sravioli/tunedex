@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -451,3 +452,45 @@ def test_the_first_view_of_a_large_library(person):
     state = ui.Site(person / "lib", [person / "in"], person / "old").state()
     assert len(state["albums"]) == len(state["left"]) == 1000 and len(state["albums"][0]["songs"]) == 12
     assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("deaf", ["tunedex", "a program of it"])
+def test_a_task_that_hangs_can_be_stopped_at_once(person, monkeypatch, deaf):
+    """The first Stop is a Ctrl+C. The second one ends what does not listen to that, and the queue goes on."""
+    monkeypatch.setattr(ui, "PATIENCE", 0.5)
+    instead_of_tunedex(monkeypatch, """
+import signal, subprocess
+if sys.argv[1] == "import":
+    if %r:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    else:  # It keeps the output open after tunedex has ended.
+        subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print('deaf', file=__import__('sys').stderr, flush=True); time.sleep(60)"])
+    print("deaf", file=sys.stderr, flush=True)
+    time.sleep(60)
+with records.recording("download", True):
+    raise SystemExit(records.result(0))
+""" % (deaf == "tunedex"))
+    site = opened(person)
+    site.job.stop_now()  # Nothing runs.
+    site.run_commands("Import", ["import"], request={"tool": "import"})
+    until(lambda: "".join(site.job.lines).count("deaf") == (1 if deaf == "tunedex" else 2))
+    site.job.stop_now()  # Not before a first Stop.
+    time.sleep(1)
+    assert site.job.running and not site.job.stopping
+    assert asks(site, "/api/stop", {})[0] == 200
+    site.run_commands("Download", ["download"], request={"tool": "download", "songs": ["a"]})
+    time.sleep(1)
+    assert site.job.running and site.job.stopping
+    assert asks(site, "/api/stop", {"now": True})[0] == 200
+    site.job.thread.join(10)
+    assert not site.job.running and not site.job.failed and site.job.title == "Download"
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("seconds", [1, 10, 100])
+def test_the_spectrum_of_a_short_song(person, seconds):
+    song = person / "lib/1.flac"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"anoisesrc=d={seconds}:r=44100", str(song)], check=True)
+    site = opened(person)
+    site.verdicts_record.write_text(json.dumps({str(path): {"stamp": "s", "notes": [], "ok": False, "limit": 0} for path in (song, person / "lib/gone.flac")}))
+    assert site.spectrogram(str(song)).startswith(b"\x89PNG") and site.spectrogram(str(person / "lib/gone.flac")) is None

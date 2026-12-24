@@ -58,15 +58,19 @@ def judge(samples: np.ndarray, rate: int, bits: int) -> list[str]:
     return notes
 
 
+def start_of(info) -> float:
+    """The second at which the part to look at begins: not in the quiet start of a song."""
+    return min(30.0, info.length * 0.3)
+
+
 def analyze(path: Path, info) -> list[str] | None:
     """The suspicions about one file, none if it is lossy; None if ffmpeg cannot read it."""
     if not track_quality(path, info)[0]:
         return []
     channels = getattr(info, "channels", 0) or 2
-    start = min(30.0, info.length * 0.3)
     try:
         result = subprocess.run(
-            ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start), "-t", str(SECONDS), "-i", str(path),
+            ["ffmpeg", "-nostdin", "-v", "error", "-ss", str(start_of(info)), "-t", str(SECONDS), "-i", str(path),
              "-map", "0:a:0", "-ac", str(channels), "-f", "s32le", "-"], capture_output=True)
     except FileNotFoundError:
         return None

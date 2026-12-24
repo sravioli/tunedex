@@ -18,7 +18,7 @@ svg.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 #nav a{display:flex;gap:8px;align-items:center;padding:8px;border-radius:8px}
 #nav a:hover,#nav a[aria-current]{background:var(--sidebar-accent)}
 #nav a[aria-current]{font-weight:500}
-#nav span{flex:1}#nav small{font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
+#nav span{flex:1}#nav small{font-size:12px;line-height:16px;font-weight:500}
 #activity{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--background);display:grid;gap:4px}
 #activity .what{font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
 #activity .who{font-weight:500;overflow-wrap:anywhere}
@@ -37,8 +37,7 @@ nav.tabs{height:34px;gap:2px;max-width:100%;overflow-x:auto;scrollbar-width:none
 nav.tabs>a{flex:none;height:28px;padding:3px 9px;border-radius:8px;font-weight:500;color:color-mix(in oklab,var(--foreground) 78%,transparent)}
 nav.tabs>a[aria-current]{background:var(--background);color:var(--foreground)}
 .dark nav.tabs>a[aria-current]{background:var(--input)}
-nav.tabs>a[aria-current] small{color:inherit}
-nav.tabs small{font-size:12px;line-height:16px;font-weight:400;color:var(--muted-foreground)}
+nav.tabs small{font-size:12px;line-height:16px;font-weight:400}
 .back{display:inline-flex;gap:6px;align-items:center;align-self:flex-start;color:var(--muted-foreground)}.back:hover{color:var(--foreground)}
 
 .group{display:grid;gap:14px;content-visibility:auto;contain-intrinsic-size:auto 300px;margin:-4px;padding:4px}
@@ -149,6 +148,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 
 @media(max-width:1000px){.about{grid-template-columns:1fr;gap:14px}}
 @media(max-width:767px){
+  html{scroll-padding-bottom:160px} /* What gets the focus is not behind the bar. */
   body{display:block}
   main{padding:20px 16px 160px;gap:16px}
   .head{gap:16px}.head>.search{width:100%}.head>div:first-child{flex-basis:100%}.library>div:first-child p{display:none}
