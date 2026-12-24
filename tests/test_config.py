@@ -1,13 +1,16 @@
 """The settings file and the folders of tunedex."""
 
+import io
 import json
 import os
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from tunedex import config
+from tunedex import cli, config, importer
 
 PATHS = """
 import json
@@ -52,3 +55,80 @@ library = "no"  # not ours
     assert config.user_setting("keep") == "clean" and [str(folder) for folder in config.user_sources()] == ["/y", "/z"]
     config.save_user_settings({"source": ["/z", "/y"], "slskd_key": "secret"})
     assert [str(folder) for folder in config.user_sources()] == ["/z", "/y"] and path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.fixture
+def person(tmp_path, monkeypatch, capfd):
+    """Runs `tunedex config`. Returns its code, its output and its errors."""
+    (tmp_path / "in").mkdir()
+
+    def run(*words, stdin=""):
+        monkeypatch.setattr(sys, "argv", ["tunedex", "config", *words])
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        code = cli.main()
+        return code, *capfd.readouterr()
+    return run
+
+
+def test_config_sets_all_or_none(tmp_path, person):
+    library, source = tmp_path / "lib", tmp_path / "in"
+    assert person(f"library={library}", f"source={source}", "keep=clean")[0] == 0
+    before = config.CONFIG_PATH.read_text()
+    (tmp_path / "in2").mkdir()
+    for wrong in (["keep=radio", "prefer=small"], ["keep=loud"], ["keep=radio", f"source={tmp_path}/gone"], ["keep=radio", f"source={library}/x"],
+                  ["keep=radio", "library="], ["slskd_url=localhost:5030"], ["slskd_url=file:///etc"], ["bad=1"], ["keep=radio", "library"],
+                  ["keep=radio", "keep=clean"], ["keep=radio", "slskd_key=secret"], ["keep=radio", "slskd_key=-"],
+                  [f"source={source}", f"source={source}/A"]):
+        code, out, err = person(*wrong)
+        assert code == 2 and err and config.CONFIG_PATH.read_text() == before, wrong
+    assert person("keep=", f"source={source}", f"source={tmp_path}/in2")[0] == 0
+    assert config.user_setting("keep") == "" and config.user_sources() == [source, tmp_path / "in2"]
+    assert person(f"library={source}", f"source={library}")[0] == 2  # `lib` does not exist.
+    library.mkdir()
+    assert person(f"library={source}", f"source={library}")[0] == 0  # Both move at once.
+    assert (config.configured_library(), config.user_sources()) == (source, [library])
+    library.rmdir()
+    assert person(f"source={library}", "keep=clean")[0] == 0  # Its drive is not there now.
+
+
+def test_config_corrects_a_wrong_file(tmp_path, person):
+    config.CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.CONFIG_PATH.write_text('library = 3\nkeep = "loud"\n')
+    assert "keep = loud" in person()[1]
+    assert person("keep=clean", f"library={tmp_path / 'lib'}")[0] == 0 and config.user_setting("keep") == "clean"
+    config.CONFIG_PATH.write_text("library = [")
+    code, _, err = person("keep=clean")
+    assert code != 0 and str(config.CONFIG_PATH) in err and config.CONFIG_PATH.read_text() == "library = ["
+
+
+def test_config_never_shows_a_key(person):
+    said = [person("slskd_key=-", "genius_token=-", stdin="secret1\nsecret2\n"), person(), person("slskd_key"), person("--json")]
+    assert config.user_setting("slskd_key") == "secret1" and config.user_setting("genius_token") == "secret2"
+    assert all(code == 0 and "secret" not in out + err for code, out, err in said) and "slskd_key = set" in said[1][1]
+    assert json.loads(said[3][1])["data"]["settings"]["slskd_key"] is True
+    code, _, err = person("genius_token=other")
+    assert code == 2 and "other programs" in err and "genius_token=-" in err
+    assert person("slskd_key=")[0] == 0 and config.user_setting("slskd_key") == ""
+
+
+def test_config_with_a_relative_folder(tmp_path, person, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert person("library=lib", "source=in")[0] == 0
+    assert (config.configured_library(), config.user_sources()) == (tmp_path / "lib", [tmp_path / "in"])
+
+
+def test_the_library_stays_while_a_task_runs(tmp_path, person):
+    person(f"library={tmp_path / 'lib'}")
+    with importer.wait_for_lock(config.organizer_data_dir()):
+        code, _, err = person(f"library={tmp_path / 'other'}")
+        assert code == 1 and "task runs" in err and config.configured_library() == tmp_path / "lib"
+        assert person("keep=clean", f"library={tmp_path / 'lib'}")[0] == 0
+
+
+def test_two_saves_at_once_lose_nothing(monkeypatch):
+    read = config.read_settings
+    monkeypatch.setattr(config, "read_settings", lambda: (read(), time.sleep(0.05))[0])
+    values = {"keep": "clean", "prefer": "standard", "slskd_url": "http://localhost:1", "genius_token": "x", "slskd_key": "y"}
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda pair: config.change_settings(dict([pair])), values.items()))
+    assert config.read_settings() == values

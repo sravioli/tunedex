@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from beets.library import Item, Library
 
-from tunedex import cli, config, discography, fingerprint, soulseek
+from tunedex import cli, config, discography, fingerprint, hires, missing, soulseek, ui
 from tunedex.playlist import Wanted
 from tunedex.soulseek import Copy
 
@@ -167,3 +169,71 @@ def test_musicbrainz_is_told_who_asks():
     discography._api.cache_clear()
     agent = discography._api().session.headers["User-Agent"]
     assert agent.startswith("tunedex/") and "@" not in agent
+
+
+def person_runs(monkeypatch, *words) -> int:
+    monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, words)])
+    return cli.main()
+
+
+def test_hiding_a_download_ends_the_daily_search(slskd, library, monkeypatch, capsys):
+    root, db, source = library
+    albums = [{"id": GROUP, "title": "Showbiz", "kind": "Albums"}]
+    discography.download(albums, root, db, [source])  # Nobody shares it.
+    assert set(discography.read_looking(db)) == {GROUP}
+    assert person_runs(monkeypatch, "download", "--hide", GROUP, root) == 0
+    assert discography.read_looking(db) == {} and discography.read_hidden(db) == {GROUP}
+    slskd.searches.clear()
+    monkeypatch.setattr(time, "time", lambda now=time.time: now() + 25 * 3600)
+    assert discography.repair(root, db, [source]) == 0 and slskd.searches == []
+    assert discography.read_hidden(db) == {GROUP}  # The repair does not bring it back,
+    discography.download(albums, root, db, [source])  # the person does.
+    assert discography.read_hidden(db) == set() and set(discography.read_looking(db)) == {GROUP}
+    assert person_runs(monkeypatch, "download", "--hide", "nothing", root) == 2
+
+
+def missing_songs(monkeypatch, *titles, error=""):
+    rows = "\n".join(f"Muse - Showbiz\t{number}\t{title}\tMuse\tShowbiz\t3:20\trec\tMuse\t\t" for number, title in enumerate(titles, 2))
+    monkeypatch.setattr(missing.subprocess, "run", lambda *_, **__: subprocess.CompletedProcess([], 0, rows, error))
+
+
+def test_one_list_of_missing_songs(slskd, library, tmp_path, monkeypatch, capsys):
+    root, db, source = library
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "missing.csv").write_text("mine")  # Not tunedex's, though it has that name.
+    ours = config.missing_list(db)
+    assert person_runs(monkeypatch, "download", "--only=x", root) == 2  # Nobody has looked yet.
+    missing_songs(monkeypatch, "Fillip", "Falling")
+    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint") == 0
+    assert "Fillip" in ours.read_text() and "Falling" in ours.read_text() and (tmp_path / "missing.csv").read_text() == "mine"
+    missing_songs(monkeypatch, "Fillip", error="Error: no answer")
+    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint") == 1 and "Falling" in ours.read_text()  # A search that failed leaves it.
+    missing_songs(monkeypatch, "Fillip")
+    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint", "--live", "-o", tmp_path / "copy.csv") == 0
+    assert ours.read_text() == (tmp_path / "copy.csv").read_text() and "Falling" not in ours.read_text()
+    site = ui.Site(root, [source], None)
+    assert [song["title"] for song in site.wanted()] == ["Fillip"]
+    assert person_runs(monkeypatch, "download", root) == 1 and len(slskd.searches) >= 1  # Looked for, but nobody shares it.
+    assert set(discography.read_looking(db)) == {"Muse / Showbiz / Fillip"}
+    missing_songs(monkeypatch)
+    assert person_runs(monkeypatch, "missing", root, "--no-fingerprint") == 0
+    assert ours.read_text().count("\n") == 1 and "Track Name" in ours.read_text() and site.wanted() == []  # Looked for, and nothing is missing.
+
+
+def test_two_marks_at_once_lose_nothing():
+    names = [f"Artist - {number}" for number in range(40)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda name: hires.mark([name], True), names))
+    assert sorted(hires.recorded_no_hires()) == sorted(names)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda name: hires.mark([name], False), names[1:]))
+    assert hires.recorded_no_hires() == names[:1]
+
+
+def test_an_artist_that_was_opened_is_remembered(library, monkeypatch, capsys):
+    root, _, _ = library
+    artist = {"id": GROUP, "name": "Muse", "type": "Group", "country": "GB"}
+    monkeypatch.setattr(discography, "_get", lambda path, **_: artist)
+    monkeypatch.setattr(discography, "albums_by", lambda *_: [])
+    person_runs(monkeypatch, "discography", GROUP, root)
+    assert discography.recent_artists() == [{"id": GROUP, "name": "Muse", "details": ["Group", "GB"]}]

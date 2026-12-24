@@ -10,8 +10,8 @@ from beets.library import Library
 
 from . import fingerprint as fingerprints
 from . import records
-from .config import BEET, Failed, added_since
-from .playlist import Wanted, song_data, title_key, write_missing
+from .config import BEET, Failed, added_since, write_whole
+from .playlist import Wanted, missing_text, song_data, title_key, write_missing
 from .strays import LENGTH_GAP, Track
 from .text import is_live, version_kind
 
@@ -129,12 +129,12 @@ def missing_by_album(config_path: Path, album_ids: list[int]) -> dict[int, list[
 
 
 def print_missing_tracks(config_path: Path, library: Path, library_db: Path, since: float | None = None,
-                         output: Path | None = None, *, live: bool = False, fingerprint: bool = True,
+                         output: Path | None = None, record: Path | None = None, *, live: bool = False, fingerprint: bool = True,
                          keep: str | None = None) -> int:
     """List, from MusicBrainz, the tracks missing from the albums added since `since`
     (default: every album of the library); also write them to `output` (CSV, or M3U by its
     extension) if given. Tracks the library has under another album, and live tracks
-    unless `live`, are left out."""
+    unless `live`, are left out. `record`: the library's own list (config.missing_list), there also when it is empty."""
     query = [added_since(since)] if since else []
     which = "the albums just added" if since else "the library's albums"
     print(f"\nLooking up the tracks missing from {which}...", flush=True)
@@ -150,14 +150,20 @@ def print_missing_tracks(config_path: Path, library: Path, library_db: Path, sin
     if dropped:
         print(f"\nLeft out ({len(dropped)}): already in the library under another album, or live:")
         print("\n".join(dropped))
-    records.data(songs=[song_data(song) for song in missing_songs(rows)])
+    songs = missing_songs(rows)
+    records.data(songs=[song_data(song) for song in songs])
+    if record:
+        try:
+            write_whole(record, missing_text(record, songs))
+        except OSError as exc:
+            raise Failed(f"cannot write {record}: {exc}") from exc
     lines = group_missing(rows)
     print(f"\nAlbums with missing tracks, to buy them ({sum(not line.startswith('    ') for line in lines)}):"
           if lines else f"None of {which} is missing tracks.")
     print("\n".join(lines))
     if output:
         try:
-            if write_missing(output, missing_songs(rows)):
+            if write_missing(output, songs):
                 print(f"\nThe missing tracks: {output}")
         except OSError as exc:
             raise Failed(f"cannot write {output}: {exc}") from exc

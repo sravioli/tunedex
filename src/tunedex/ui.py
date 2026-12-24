@@ -13,9 +13,8 @@ import threading
 import time
 import urllib.parse
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
+from collections import defaultdict
 from contextlib import suppress
-from dataclasses import replace
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,43 +24,48 @@ from beets.library import Library
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
-from send2trash import send2trash
 
-from . import auto, dedupe, discography, fingerprint, records, soulseek, strays
-from .backup import output_dir
+from . import auto, discography, inbox, records, soulseek, strays
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
+    PREFERENCES,
     SECRETS,
     SETTINGS,
-    make_config,
+    configured_library,
+    missing_list,
     organizer_library_db,
-    save_user_settings,
+    output_dir,
     user_setting,
     user_sources,
     verdicts_path,
     write_whole,
 )
-from .dedupe import quality_text
-from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
-from .importer import pending_albums, skipped_albums
+from .dedupe import quality_of, quality_text
+from .hires import qobuz_search_url, recorded_no_hires
 from .playlist import search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
-from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, still_downloading
+from .scan import AUDIO_EXTENSIONS, check_paths
 from .spectrum import Verdicts
 from .text import VERSIONS
 
 PAGE = Path(__file__).with_name("page")
 PAGE_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     "/page.css": ("page.css", "text/css; charset=utf-8"),
     "/page.js": ("page.js", "text/javascript; charset=utf-8"),
     "/basecoat.css": ("vendor/basecoat.css", "text/css; charset=utf-8"),
     "/geist.woff2": ("vendor/geist.woff2", "font/woff2"),
     "/geist-mono.woff2": ("vendor/geist-mono.woff2", "font/woff2"),
 }
+ENVIRONMENT = {"PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
 LOG_LINES = 2000
+# What the page may load. MusicBrainz's covers come from the Internet Archive, the artists' pictures from Wikimedia.
+POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self'; "
+          "img-src 'self' data: https://coverartarchive.org https://archive.org https://*.archive.org https://*.wikimedia.org; "
+          "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 MAX_BODY = 32 * 1024 * 1024  # A playlist CSV is the largest.
 
 # What the forms of the page may pass on: per command, its flags and its options with fixed values.
@@ -69,7 +73,7 @@ IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics
 TOOLS = {
     "check": (("fast",), {}),
     "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
-    "dedupe": (("force", "no-fingerprint"), {"keep": VERSIONS, "prefer": dedupe.PREFERENCES}),
+    "dedupe": (("no-fingerprint",), {"keep": VERSIONS, "prefer": PREFERENCES}),
     "lyrics": (("force",), {}),
     "diff": ((), {}),
     "playlist": (("yes",), {}),
@@ -104,12 +108,34 @@ class Busy(Exception):
 
 def core(request: dict | None) -> dict | None:
     """A request without what the page only shows: two of the same thing may differ in it."""
-    return request and {name: value for name, value in request.items() if name not in ("title", "art")}
+    return request and {name: value for name, value in request.items() if name not in ("title", "art", "error")}
 
 
 def goes_first(request: dict | None) -> bool:
     """Whether a task passes the waiting downloads: their searches can take hours."""
     return request is None or request.get("tool") == "import"
+
+
+def result_of(process: subprocess.Popen, text: str = "") -> dict:
+    """The `data` of a command that answers soon. ValueError with its reason if it failed."""
+    out, err = process.communicate(text)
+    result = next((record for line in reversed(out.splitlines()) if (record := records.read(line)) and record["type"] == "result"), None)
+    if result and result["outcome"] == "ok":
+        return result["data"]
+    problems = [": ".join(filter(None, (Path(record["path"] or "").name, record["text"])))
+                for line in out.splitlines() if (record := records.read(line)) and record["type"] == "problem"]
+    said = [line for line in err.splitlines() if line.strip()] or ["the command was stopped"]
+    raise ValueError(result and (result["error"] or "; ".join(problems)) or said[-1].removeprefix("tunedex: "))
+
+
+def call(*command: str, text: str = "") -> dict:
+    """Run a short command at once, also while a long task runs. `text`: its standard input, for keys."""
+    return result_of(start(*command), text)
+
+
+def start(*command: str) -> subprocess.Popen:
+    return subprocess.Popen([*TUNEDEX, *command, "--json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, errors="replace", env=os.environ | ENVIRONMENT)
 
 
 class Job:
@@ -130,6 +156,7 @@ class Job:
         self.problems: dict[str, list[dict]] = {}  # Of the last task, by name: {"path", "text"}.
         self.unit = "song"  # What `done` and `total` count: songs or albums.
         self.reason = ""  # Why the last task failed, if a command said it.
+        self.stuck: list[dict] = []  # Requests of an earlier start that cannot start now, each with its "error".
         self.queue_file: Path | None = None  # Keeps what runs or waits, for the next start.
         self.closed = False  # The server stops.
         self.number = 0  # Of the log: the page asks for the new lines of the one it has.
@@ -141,6 +168,7 @@ class Job:
         with self.lock:
             if self.closed:
                 raise Busy
+            self.stuck = [other for other in self.stuck if core(other) != core(request)]
             if self.running:
                 if request is None and self.occupied():
                     raise Busy
@@ -165,7 +193,7 @@ class Job:
                 try:
                     failed = bool(work(self))
                 except Exception as exc:  # Shown on the page; the server goes on.
-                    self.lines.append(f"{type(exc).__name__}: {exc}")
+                    self.say(f"{type(exc).__name__}: {exc}")
                     failed = True
                 self.failed |= failed and not self.stopping  # Stopped by the person: not a problem.
                 with self.lock:
@@ -175,14 +203,19 @@ class Job:
                         self.stopping = False  # Only the one before was stopped.
                         self.done = self.total = 0
                         self.lines.append("")
-                        if (extra := len(self.lines) - LOG_LINES) > 0:  # A long queue would keep them all.
-                            del self.lines[:extra]
-                            self.dropped += extra
                     else:
                         self.running = False
                     self.save_queue()
         self.thread = threading.Thread(target=run, args=(work,))
         self.thread.start()
+
+    def say(self, line: str) -> None:
+        """A line for the log, which keeps only the last ones."""
+        with self.lock:
+            self.lines.append(line)
+            if (extra := len(self.lines) - LOG_LINES) > LOG_LINES // 10:  # Not at every line.
+                del self.lines[:extra]
+                self.dropped += extra
 
     def occupied(self) -> bool:
         """Whether a task runs that the person has to wait for. Call it with the lock, or only to refuse early."""
@@ -197,7 +230,7 @@ class Job:
         if self.queue_file:
             requests = self.asked()[1 if self.stopping and self.request else 0:]  # Without the one being stopped.
             try:
-                write_whole(self.queue_file, json.dumps(requests))
+                write_whole(self.queue_file, json.dumps(requests + self.stuck))
             except OSError as exc:  # The disk may be full: the downloads go on all the same.
                 print(f"The queue is not saved: {exc}", file=sys.stderr)
 
@@ -213,6 +246,7 @@ class Job:
         with self.lock:
             if request is not None and core(request) != core(self.request):
                 self.waiting = [waiting for waiting in self.waiting if core(waiting[2]) != core(request)]
+                self.stuck = [other for other in self.stuck if core(other) != core(request)]
                 self.save_queue()
                 return
             self.stopping = True
@@ -253,21 +287,26 @@ class Job:
         first = max(count - LOG_LINES, known if number == self.number and known <= count else 0, dropped)
         return {"albums": albums, "after": self.after, "problems": problems, "reason": self.reason, "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
                 "number": self.number, "first": first, "lines": lines[first - dropped:], "done": self.done, "total": self.total, "unit": self.unit,
-                "request": self.request, "waiting": [request for _, _, request in self.waiting if request]}
+                "request": self.request, "waiting": [request for _, _, request in self.waiting if request], "stuck": self.stuck}
 
 
 class Site:
-    def __init__(self, library: Path, sources: list[Path], old: Path | None) -> None:
-        self.verdicts_lock, self.matches_lock, self.no_hires_lock = threading.Lock(), threading.Lock(), threading.Lock()
-        self.read_lock, self.last_read = threading.Lock(), (None, None)
-        self.search: subprocess.Popen | None = None  # The match search that runs.
+    def __init__(self, library: Path, sources: list[Path], old: Path | None, given: tuple[str, ...] = ()) -> None:
+        """`given`: which of these three the person named at the start. The others follow the settings file."""
+        self.matches_lock = threading.Lock()
+        self.read_locks, self.last_read = defaultdict(threading.Lock), {}  # Of `kept`.
+        self.search: subprocess.Popen | None = None  # The match search that runs,
+        self.newest: object = None  # and the one asked for last.
         self.job = Job()
+        self.given, self.settings_read, self.settings_lock = set(given), last_change(CONFIG_PATH), threading.Lock()
         config.resolve()  # beets reads its settings on first use, which is not safe in two requests at once.
         self.use(library, sources, old)
 
     def use(self, library: Path, sources: list[Path], old: Path | None) -> None:
         self.library, self.sources, self.old = library, sources, old
-        self.duplicates: list[dict] | None = None  # What the last search for duplicate albums found.
+        self.duplicates: list[dict] | None = None  # What the last search for duplicate albums found,
+        self.duplicate_options: list[str] = []  # and with which options.
+        self.known_downloads: dict[str, dict] | None = None  # What slskd said last.
         self.library_db = organizer_library_db(library)
         self.verdicts_record = verdicts_path(self.library_db)
         # The lists of missing tracks and the playlists' CSVs, to download from the page.
@@ -276,33 +315,43 @@ class Site:
     def open_library(self) -> Library | None:
         return Library(str(self.library_db), directory=str(self.library)) if self.library_db.exists() else None
 
-    def read(self) -> tuple[list[strays.Album], list, tuple[list[dict], list[dict], int]]:
-        """The library as `strays.library_albums`, as items and as `albums`. Read again only after a change."""
-        with self.read_lock:
-            stamps = [(path.stat().st_mtime_ns, path.stat().st_size) if path.exists() else (0, 0)
-                      for path in (self.library_db, self.verdicts_record)]
-            key = (self.library, *stamps)
-            if self.last_read[0] == key:
-                return self.last_read[1]
-            library, have = self.open_library(), strays.library_albums(self.library_db, self.library)
-            found = have, list(library.items()) if library else [], self.albums({album.id: album for album in have})
+    def read(self) -> tuple[list[strays.Album], tuple[list[dict], list[dict], int]]:
+        """The library as `strays.library_albums` and as `albums`. Read again only after a change."""
+        return self.kept("read", (self.library_db, self.verdicts_record), lambda: (
+            have := strays.library_albums(self.library_db, self.library), self.albums({album.id: album for album in have})))
+
+    def items(self) -> list:
+        """The songs of the library. Not for every look at the page: beets needs seconds for them in a large library."""
+        return self.kept("items", (self.library_db,), lambda: list(library.items()) if (library := self.open_library()) else [])
+
+    def kept(self, name: str, files: tuple[Path, ...], make):
+        """What `make` returns, made again only when one of the files has changed."""
+        with self.read_locks[name]:
+            stamps = [last_change(path) for path in files]
+            key = (files, stamps)
+            if self.last_read.get(name, (None,))[0] == key:
+                return self.last_read[name][1]
+            found = make()
             # Changed a moment ago: another change may get the same time.
             if time.time_ns() - max(changed for changed, _ in stamps) > 10**9:
-                self.last_read = key, found
+                self.last_read[name] = key, found
             return found
 
     def state(self, number: int = -1, known: int = 0) -> dict:
         """`number`, `known`: see `Job.state`."""
-        have, _, (albums, suspects, unchecked) = self.read()
+        self.follow_settings()
+        have, (albums, suspects, unchecked) = self.read()
         settings = self.settings()
         # The timer imports into the library of the settings; the page may show another one.
-        automatic = settings["auto"] and Path(user_setting("library")).expanduser().resolve() == self.library.resolve()
+        automatic = settings["auto"] and self.is_configured()
         return {
             "library": str(self.library), "sources": [{"path": str(source), "found": source.is_dir()} for source in self.sources],
             "old": str(self.old or ""),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "files": self.files_by_time(),
-            "waiting": self.waiting(have, automatic), "looking": self.looking(), "hidden": [{"folder": str(folder), "name": folder.name} for folder in self.hidden_folders() if folder.is_dir()], "left": self.left(have), "job": self.job.state(number, known),
+            "waiting": self.with_ready(inbox.waiting(self.library_db, self.sources, have, automatic)), "looking": self.looking(),
+            "hidden": [{"folder": str(folder), "name": folder.name} for folder in inbox.hidden_folders(self.library_db) if folder.is_dir()],
+            "left": self.left(have), "job": self.job_state(number, known),
             "replaced": self.replaced(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
             "automatic": {"last": auto.last_look()} if automatic else None, "imports": auto.read_runs(self.library_db),
@@ -314,37 +363,78 @@ class Site:
             return [], [], 0
         entries = Verdicts(self.verdicts_record).entries
         albums, suspects, unchecked = [], [], 0
+        songs_of: dict[int, list] = {}
+        with library.transaction() as database:  # As strays.library_albums: only what the page shows.
+            vinyl = {row["entity_id"] for row in database.query("SELECT entity_id FROM item_attributes WHERE key = 'vinyl' AND value != ''")}
+            for row in database.query("SELECT id, album_id, path, disc, track, title, artist, length, bitdepth, samplerate, format, media "
+                                      "FROM items ORDER BY disc, track, id"):
+                songs_of.setdefault(row["album_id"], []).append(row)
         for album in library.albums():
-            items = list(album.items())
-            fakes, songs = 0, []
+            items = songs_of.get(album.id, [])
+            fakes, songs, kinds, artist_here = 0, [], [], album.albumartist
             for item in items:
-                path = os.fsdecode(item.path)
+                path = os.path.join(self.library, os.fsdecode(item["path"]))  # beets leaves out the folder of the library.
+                title, artist = item["title"] or "", item["artist"] or ""
                 entry = entries.get(path)
                 unchecked += entry is None
-                songs.append({"disc": item.disc or 1, "number": item.track or 0, "title": item.title, "seconds": item.length or 0,
-                              "artist": item.artist if item.artist != album.albumartist else "", "quality": quality_text([item]),
+                kinds.append(kind := (item["bitdepth"] or 0, item["samplerate"] or 0, item["format"] or ""))
+                songs.append({"disc": item["disc"] or 1, "number": item["track"] or 0, "title": title, "seconds": item["length"] or 0,
+                              "artist": artist if artist != artist_here else "", "quality": quality_of([kind]),
                               "notes": entry["notes"] if entry and not entry["ok"] else []})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
-                    suspects.append({"path": path, "album_id": album.id, "id": song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
-                                     "quality": quality_text([item]), "notes": entry["notes"], "ok": entry["ok"],
-                                     "search": qobuz_search_url(album.albumartist, item.title)})
+                    suspects.append({"path": path, "album_id": album.id, "id": song_id(soulseek.suspect_song(library.get_item(item["id"]))),
+                                     "title": title, "artist": artist_here, "album": album.album,
+                                     "quality": quality_of([kind]), "notes": entry["notes"], "ok": entry["ok"],
+                                     "search": qobuz_search_url(artist_here, title)})
             known = by_id.get(album.id)
             albums.append({
-                "id": album.id, "folder": str(items[0].filepath.parent) if items else "",
+                "id": album.id, "folder": os.path.dirname(os.path.join(self.library, os.fsdecode(items[0]["path"]))) if items else "",
                 "release": album.mb_albumid or "", "artistId": album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
-                "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_text(items),
-                "vinyl": any(item.get("vinyl") for item in items),
-                "holes": hole_names(known) if known else [], "fakes": fakes,
-                "bits": max((item.bitdepth or 0 for item in items), default=0),
+                "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_of(kinds),
+                "vinyl": any(item["id"] in vinyl for item in items),
+                "holes": inbox.hole_names(known) if known else [], "fakes": fakes,
+                "bits": max((bits for bits, _, _ in kinds), default=0),
                 "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []),
                 "added": album.added or 0, "edition": {name: value for name, value in (
-                    ("media", items[0].media if items else ""), ("country", album.country), ("label", album.label),
+                    ("media", items[0]["media"] if items else ""), ("country", album.country), ("label", album.label),
                     ("number", album.catalognum), ("note", album.albumdisambig)) if value and value != "[none]"},
                 "search": qobuz_search_url(album.albumartist, album.album),
             })
         albums.sort(key=lambda a: (a["artist"].casefold(), a["year"], a["album"].casefold()))
         return albums, suspects, unchecked
+
+    def is_configured(self) -> bool:
+        library = configured_library()
+        return library is not None and library.resolve() == self.library.resolve()
+
+    def job_state(self, number: int = -1, known: int = 0) -> dict:
+        return self.job.state(number, known) | {"asked": self.asked()}
+
+    def asked(self) -> dict[str, str]:
+        """What the downloads that run ("searching") or wait ("queued") get: songs and albums by ID, and the folders of better copies."""
+        found: dict[str, str] = {}
+        for request in reversed(self.job.asked()):  # The one that runs comes last, so it counts.
+            runs = request is self.job.request
+            if request["tool"] == "import" or runs and self.job.stopping:
+                continue
+            names = request.get("albums") or request.get("songs") or ([request["folder"]] if request["tool"] == "better" else [])
+            if not names:  # "Download all" names no song.
+                suspects = request.get("suspects") is True
+                names = ["suspects", *self.suspect_ids()] if suspects else ["missing", *(song["id"] for song in self.wanted())]
+            found |= dict.fromkeys(map(str, names), "searching" if runs else "queued")
+        return found
+
+    def with_ready(self, rows: list[dict]) -> list[dict]:
+        """The waiting folders, with whether they can be imported now: not those that download, or that an import has."""
+        taken = {*list(self.job.steps), *(folder for request in self.job.asked() if request["tool"] == "import" for folder in request["folders"])}
+        downloads = self.known_downloads
+        unknown = downloads is None and bool(user_setting("slskd_key"))  # Until slskd has answered.
+
+        def ready(row: dict) -> bool:
+            return not (row["downloading"] or taken & set(row["folders"]) or any(
+                unknown or (downloads or {}).get(name, {}).get("state") in ("active", "checking") for name in row["downloads"]))
+        return [row | {"ready": ready(row)} for row in rows]
 
     def replaced(self) -> list[dict]:
         """The replaced files, per album folder, with what the library has in their place."""
@@ -352,7 +442,7 @@ class Site:
         found = files(folder)
         if not found or not self.library_db.exists():
             return []
-        record, tracks = read_record(folder), Tracks(self.read()[1])
+        record, tracks = read_record(folder), Tracks(self.items())
         albums: dict[Path, dict] = {}
         for path, item in found.items():
             now = tracks.now(item, self.library / original_path(path, folder, record))
@@ -371,36 +461,25 @@ class Site:
 
     def wanted(self) -> list[dict]:
         """The songs that the last "Missing tracks" found and the library still lacks, with what to search for."""
-        path = self.outputs / "missing.csv"
+        path = missing_list(self.library_db)
         if not path.exists() or not self.library_db.exists():
             return []
-        return [{"id": song_id(song), "artist": (artist := next(iter(song.artists), "")), "album": song.album,
-                 "title": song.title, "search": search_words(artist, song.title)}
-                for song in soulseek.songs_of(path, self.read()[1])]
+        return self.kept("wanted", (path, self.library_db), lambda: [
+            {"id": song_id(song), "artist": (artist := next(iter(song.artists), "")), "album": song.album,
+             "title": song.title, "search": search_words(artist, song.title)}
+            for song in soulseek.songs_of(path, self.items())])
 
     def downloads(self) -> dict[str, dict]:
-        """How far slskd is with the missing songs, the copies of suspect tracks and the albums (by their MusicBrainz ID). Not part
-        of state(): slskd may be slow or off."""
-        path, items = self.outputs / "missing.csv", self.read()[1]
-        songs = soulseek.songs_of(path, items) if items and path.exists() else []
-        songs += soulseek.suspects_of(items, Verdicts(self.verdicts_record).entries)
-        albums = discography.read_record(self.library_db)
-        if not songs and not albums or not user_setting("slskd_key"):
-            return {}
-        downloads = discography.Downloads(self.library, self.library_db, self.sources)
-        transfers = downloads.slskd.transfers(timeout=5)
-        states = {song_id(song): state | {"title": song.title} for song in songs
-                  if (state := downloads.song_status(soulseek.progress(song, transfers)))}
-        states |= {group: downloads.status(group, transfers) for group in downloads.record}
-        hidden = discography.read_hidden(self.library_db)
-        return {name: state for name, state in states.items()
-                if state and not (name in hidden and state["state"] in (*discography.FAILED, "checking"))}
+        """Not part of state(): slskd may be slow or off."""
+        try:
+            self.known_downloads = discography.states(self.library, self.library_db, self.sources, self.items())
+        except soulseek.SlskdError:
+            self.known_downloads = {}
+            raise
+        return self.known_downloads
 
-    def song_ids(self) -> tuple[set[str], set[str]]:
-        """What `download --only` may name: the suspect tracks, and the missing songs."""
-        items, path = self.read()[1], self.outputs / "missing.csv"
-        return ({song_id(song) for song in soulseek.suspects_of(items, Verdicts(self.verdicts_record).entries)},
-                {song_id(song) for song in soulseek.songs_of(path, items)} if path.exists() else set())
+    def suspect_ids(self) -> set[str]:
+        return {song_id(song) for song in soulseek.suspects_of(self.items(), Verdicts(self.verdicts_record).entries)}
 
     def looking(self) -> list[dict]:
         """What nobody shared, with links to the shops."""
@@ -408,51 +487,18 @@ class Site:
                  "search": qobuz_search_url(one["artist"], one["title"])}
                 for name, one in discography.read_looking(self.library_db).items()]
 
-    def hide_download(self, name: str) -> None:
-        """Take a failed download off the list, until the person asks for it again."""
-        if name in discography.read_looking(self.library_db):
-            return discography.keep_looking(self.library_db, name, None)
-        if name not in discography.read_record(self.library_db) and not any(name in ids for ids in self.song_ids()):
-            raise ValueError("not a download")
-        discography.set_hidden(self.library_db, {name}, True)
-
-    def hidden_folders(self) -> list[Path]:
-        """The source folders that the person took off the list. Kept with the hidden downloads."""
-        return sorted(Path(name) for name in discography.read_hidden(self.library_db) if name.startswith("/"))
-
-    def hide_folders(self, folders: list[str], hide: bool) -> None:
-        discography.set_hidden(self.library_db, set(self.check_folders(folders)), hide)
+    def call_inbox(self, option: str, folders: list[str], *more: str) -> None:
+        if not folders:
+            raise ValueError("choose a folder first")
+        call("inbox", f"--library={self.library}", *(f"--source={source}" for source in self.sources),
+             *(f"--{option}={folder}" for folder in folders), *more)
 
     def trash(self, folders: list[str]) -> None:
         """Move source folders to the trash of the system."""
-        self.check_folders(folders)
-        paths = [Path(folder) for folder in folders]
-        busy = {folder for request in self.job.asked() if request.get("tool") == "import" for folder in request["folders"]}
-        if busy & set(folders):
+        # A second page of this library does not save its queue, so the command cannot see it.
+        if {folder for request in self.job.asked() if request["tool"] == "import" for folder in request["folders"]} & set(folders):
             raise ValueError("this folder is in the queue of imports")
-        if any(still_downloading(path) for path in paths):
-            raise ValueError("this folder is still downloading")
-        others = {*self.sources, *self.source_folders()} - set(paths)
-        if any(other.is_relative_to(path) for path in paths for other in others) or set(paths) & set(self.sources):
-            raise ValueError("other albums are in this folder")
-
-        def songs_here() -> set[str]:
-            try:
-                return {name for name, state in self.downloads().items() if state["state"] == "done"}
-            except ValueError:  # slskd may be off.
-                return set()
-        # Or their downloads would count as lost, and tunedex would get them again.
-        albums, before = discography.downloads_of([read_folder(path) for path in paths], self.library_db), songs_here()
-        problems = []
-        for path in paths:
-            try:
-                send2trash(path)
-            except OSError as exc:  # The others go all the same.
-                problems.append(f"{path.name} cannot be moved to the trash: {exc}")
-        gone = {path for path in paths if not path.exists()}
-        discography.set_hidden(self.library_db, {albums[path] for path in gone if path in albums} | (before - songs_here()), True)
-        if problems:
-            raise ValueError("; ".join(problems))
+        self.call_inbox("trash", folders, "--yes")
 
     def duplicates_now(self, albums: list[dict]) -> list[dict] | None:
         """The duplicates found, without those where either album has changed since."""
@@ -460,41 +506,10 @@ class Site:
         return self.duplicates and [row for row in self.duplicates if all(
             tracks.get(album["folder"]) == album["tracks"] for album in (row, row["kept"]))]
 
-    def find_duplicates(self, body: dict) -> None:
-        def work(job: Job) -> int:
-            library = self.open_library()
-            albums = {album.id: (f"{album.albumartist} - {album.album}", album.albumartist, list(album.items()))
-                      for album in (library.albums() if library else [])}
-
-            def compare(first: Path, second: Path) -> float | None:
-                return None if job.stopping else fingerprint.similarity(first, second)
-            found = dedupe.redundant_albums(albums, body.get("keep") or user_setting("keep") or None,
-                                            body.get("prefer") or user_setting("prefer") or "deluxe",
-                                            None if body.get("no-fingerprint") is True else compare)
-            if job.stopping:
-                return 1
-
-            rows, left_out = [], 0
-            for row in found:
-                if body.get("force") is not True and any(len(albums[k][2]) < dedupe.release_total(albums[k][2]) for k in row[:2]):
-                    left_out += 1
-                    continue
-                rows.append(dedupe.row_data(library, albums, row))
-            self.duplicates = rows
-            job.lines.append(f"{len(rows)} duplicate album(s) found." + (f" {left_out} incomplete left out." if left_out else ""))
-            return 0
-        self.job.start("dedupe", work)
-
-    def remove_duplicates(self, folders: list[str]) -> None:
-        """Remove the chosen duplicates. For each of them, an album with its songs must stay."""
-        rows = {row["folder"]: row for row in self.duplicates_now(self.read()[2][0]) or []}
-        if not folders or not set(folders) <= set(rows):
-            raise ValueError("the library has changed: look for duplicate albums again")
-        library = self.open_library()
-        albums = {str(items[0].filepath.parent): ("", "", items) for album in library.albums() if (items := list(album.items()))}
-        if dedupe.with_a_copy([(folder, rows[folder]["kept"]["folder"], [], rows[folder].get("lost", [])) for folder in folders], albums)[1]:
-            raise ValueError("these albums hold the same songs: keep one of them")
-        self.run_commands("remove", *(["remove", folder, str(self.library), "--yes"] for folder in folders))
+    def find_duplicates(self, options: list[str]) -> None:
+        def found(data: dict) -> None:
+            self.duplicates, self.duplicate_options = data["albums"], options
+        self.run_commands("dedupe", ["dedupe", str(self.library), "--dry-run", *options], found=found)
 
     def discography(self, artist: dict, fresh: bool) -> dict:
         artist = {"id": str(artist["id"]), "name": str(artist["name"]), "details": [str(value) for value in artist["details"]]}
@@ -510,7 +525,7 @@ class Site:
     def keep_queue(self) -> None:
         """Continue the imports and downloads that ran or waited when the last server stopped, and save the queue from now on.
         Only the first server of a library does so: two would search for everything twice."""
-        path = self.library_db.with_suffix(".queue.json")
+        path = inbox.queue_path(self.library_db)
         lock = path.with_suffix(".lock").open("w")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -522,12 +537,17 @@ class Site:
             requests = json.loads(path.read_text(encoding="utf-8"))
         except (FileNotFoundError, ValueError):
             requests = []
-        self.job.queue_file = path
+        stuck = []
         for request in requests:
             try:
-                self.start_tool(request)
-            except (KeyError, TypeError, ValueError) as exc:  # For example a song that has come since.
-                print(f"Not continued: {request}: {exc}", file=sys.stderr)
+                request = {name: value for name, value in request.items() if name != "error"}
+                if refused := self.queue([request]):
+                    stuck.append(request | {"error": refused[0]["error"]})
+            except AttributeError:  # Not a request at all.
+                print(f"Not continued: {request}", file=sys.stderr)
+        with self.job.lock:  # Only now: until all are in, the file keeps them.
+            self.job.queue_file, self.job.stuck = path, stuck
+            self.job.save_queue()
 
     def watch_downloads(self) -> None:
         """Repair the downloaded albums while the page's server runs."""
@@ -553,71 +573,21 @@ class Site:
             raise ValueError("not an album of the library")
         return folder
 
-    def waiting(self, have: list[strays.Album], automatic: bool = False) -> list[dict]:
-        """The folders of the sources not imported yet, songs in separate folders under their album.
-        `automatic`: with the time of their automatic import."""
-        hidden = set(self.hidden_folders())
-        folders = [folder for folder in self.source_folders() if folder not in hidden]
-        downloading = [folder for folder in folders if still_downloading(folder)]
-        _, pending = pending_albums([f for f in folders if f not in downloading], self.library_db)
-        skipped = set(self.skipped())
-        read = [read_folder(folder) for folder in pending]
-        known = discography.releases_of(read, self.library_db, wait=False)
-        for folder in read:
-            folder.release = known.get(folder.path, folder.release)
-        plan = strays.plan(read, have)
-        downloads = discography.downloads_of(read, self.library_db)
-        rows = {folder.path: self.waiting_row(folder, folder.path in skipped)
-                for folder in (*plan.normal, *plan.incomplete)}
-        folders_by_path = {folder.path: folder for folder in (*plan.normal, *plan.incomplete)}
-        for stray in plan.strays:
-            target = strays.album_for(stray, [*have, *folders_by_path.values()])
-            if target and target.path in rows:
-                target.tracks = [*target.tracks, *stray.tracks]
-                row = rows[target.path]
-                row["folders"].append(str(stray.path))
-                row["extra"] += [track.title for track in stray.tracks]
-                row["parts"][str(stray.path)] = [track.title for track in stray.tracks]
-                row["tracks"], row["holes"] = len(target.tracks), hole_names(target)
-            else:
-                rows[stray.path] = self.waiting_row(stray, stray.path in skipped and not (target and strays.copies(stray, target))) | {
-                    "joins": f"{target.artist} – {target.name}" if target else "",
-                    "extra": [track.title for track in stray.tracks], "holes": [],
-                    "parts": {str(stray.path): [track.title for track in stray.tracks]} if target else {}}
-        # The numbers in the files may be those of a longer edition: these albums are complete.
-        for path in known:
-            if path in rows:
-                rows[path] |= {"known": True, "holes": [], "skipped": False}
-        for row in rows.values():  # The page hides them while these downloads go on.
-            row["downloads"] = sorted({downloads[path] for folder in row["folders"] if (path := Path(folder)) in downloads})
-        for row in rows.values() if automatic else ():
-            paths = [Path(folder) for folder in row["folders"]]
-            if all(any(path.is_relative_to(source) for source in self.sources) for path in paths):
-                row["auto"] = auto.next_try(paths, self.library_db)
-        rows |= {folder: {"name": folder.name, "downloading": True} for folder in downloading}
-        return sorted(rows.values(), key=lambda row: row["name"].casefold())
-
-    @staticmethod
-    def waiting_row(folder: strays.Album, skipped: bool) -> dict:
-        return {"name": folder.path.name, "folders": [str(folder.path)], "artist": folder.artist, "album": folder.name,
-                "tracks": len(folder.tracks), "holes": hole_names(folder), "extra": [], "joins": "",
-                "parts": {},  # The folders that hold only songs for the album, with their titles.
-                "skipped": skipped, "downloading": False}
-
     def left(self, have: list[strays.Album]) -> list[dict] | None:
         """The albums of the old library that this one lacks; None without an old library."""
         if not self.old:
             return None
         keys = {album.key for album in have}
-        old = strays.library_albums(organizer_library_db(self.old), self.old)
+        old_db = organizer_library_db(self.old)
+        old = self.kept("old", (old_db,), lambda: strays.library_albums(old_db, self.old))
         return sorted(({"artist": a.artist, "album": a.name, "tracks": len(a.tracks), "done": a.key in keys,
                         "search": qobuz_search_url(a.artist, a.name)} for a in old),
                       key=lambda a: (a["artist"].casefold(), a["album"].casefold()))
 
     def run_commands(self, title: str, *commands: list[str], request: dict | None = None,
-                     folders: list[str] | None = None) -> None:
+                     folders: list[str] | None = None, found=None) -> None:
         """Run tunedex commands one after the other as the job of the page. `request`: see Job.start.
-        `folders`: the albums to import, whose progress the page shows."""
+        `folders`: the albums to import, whose progress the page shows. `found` gets the data of the result."""
         def work(job: Job) -> bool:
             with job.lock:
                 job.steps, job.after = dict.fromkeys(folders or [], ""), ""
@@ -635,14 +605,14 @@ class Site:
             # A session of its own: stop() can then interrupt beets and ffmpeg with it.
             job.process = subprocess.Popen(
                 [*TUNEDEX, *command, "--json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, errors="replace", start_new_session=True, env=os.environ | {"PYTHONUNBUFFERED": "1", "NO_COLOR": "1"})
+                text=True, errors="replace", start_new_session=True, env=os.environ | ENVIRONMENT)
             if job.stopping:  # Since the look above.
                 job.interrupt(job.process)
             said = [""]
 
             def log(process: subprocess.Popen) -> None:
                 for line in process.stderr:
-                    job.lines.append(line.rstrip())
+                    job.say(line.rstrip())
                     said[0] = line.strip() or said[0]
             reader = threading.Thread(target=log, args=(job.process,))
             reader.start()
@@ -651,6 +621,8 @@ class Site:
                 if record := records.read(line):
                     job.take(record)
                     outcome = record.get("outcome")
+                    if outcome == "ok" and found:
+                        found(record["data"])
             reader.join()
             code = job.process.wait()
             if outcome is None and not job.stopping:  # Refused, with the reason as its last words. Or killed.
@@ -658,17 +630,8 @@ class Site:
             return outcome != "ok"
         self.job.start(title, work, request)
 
-    def source_folders(self) -> list[Path]:
-        """The album folders of the sources, then those that imports from elsewhere skipped."""
-        folders = albums_of(self.sources)
-        return [*folders, *(folder for folder in self.skipped() if folder not in folders)]
-
-    def skipped(self) -> list[Path]:
-        import_log = self.library_db.with_suffix(".import.log")
-        return skipped_albums(import_log.read_text(encoding="utf-8", errors="replace")) if import_log.exists() else []
-
     def check_folders(self, folders: list[str]) -> list[str]:
-        if not folders or not set(folders) <= {str(folder) for folder in self.source_folders()}:
+        if not folders or not set(folders) <= {str(folder) for folder in inbox.source_folders(self.sources, self.library_db)}:
             raise ValueError("not a folder of the sources")
         return folders
 
@@ -701,8 +664,10 @@ class Site:
                 if request["tool"] not in QUEUED:
                     raise ValueError("this cannot wait in the queue")
                 self.start_tool(request)
-            except (Busy, KeyError, TypeError, ValueError) as exc:
+            except (Busy, ValueError) as exc:
                 refused.append({"request": request, "error": str(exc)})
+            except (KeyError, TypeError):
+                refused.append({"request": request, "error": "tunedex does not understand this request"})
         return refused
 
     def start_tool(self, body: dict) -> None:
@@ -718,13 +683,23 @@ class Site:
                     raise ValueError(f"{name}: {value}")
                 options.append(f"--{name}={value}")
         if tool == "dedupe":
-            return self.remove_duplicates([str(folder) for folder in body["folders"]]) if "folders" in body else self.find_duplicates(body)
+            if "folders" not in body:
+                return self.find_duplicates(options)
+            folders = [str(folder) for folder in body["folders"]]
+            rows = {row["folder"]: row for row in self.duplicates_now(self.read()[1][0]) or []}
+            if not folders or not set(folders) <= set(rows):
+                raise ValueError("the library has changed: look for duplicate albums again")
+            # A tick at an album with a reason against it is the person's word, but not for the others.
+            against = [folder for folder in folders if rows[folder]["reasons"]]
+            command = ["dedupe", str(self.library), "--yes", *self.duplicate_options]
+            return self.run_commands("remove", *([*command, *force, *(f"--only={folder}" for folder in some)] for force, some in (
+                ([], [folder for folder in folders if folder not in against]), (["--force"], against)) if some))
         library = str(self.library)
         if tool == "lyrics" and body.get("lyrics-jobs"):
             options.append(f"--lyrics-jobs={int(body['lyrics-jobs'])}")
         if tool == "missing":
-            self.outputs.mkdir(exist_ok=True)
-            options.append(f"--output={self.outputs / ('missing.m3u8' if body.get('m3u') is True else 'missing.csv')}")
+            if body.get("m3u") is True:
+                options.append(f"--output={self.outputs / 'missing.m3u8'}")
         if tool in ("remove", "rematch", "better"):
             command = [tool, self.library_folder(str(body["folder"])), library]
             command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"] if tool == "remove" else []
@@ -742,22 +717,26 @@ class Site:
             return self.run_commands(tool, [tool, library, *([f"--restore={self.outputs / name}"] if name else [])])
         if tool == "download":
             only = [str(song) for song in body.get("songs") or []]
-            suspects, wanted = self.song_ids() if only else (set(), set())
-            if not set(only) <= suspects | wanted:
+            if not set(only) <= set(discography.songs_known(self.library, self.library_db, self.items())):
                 raise ValueError("neither a missing song nor a suspect track")
-            discography.set_hidden(self.library_db, set(only) or discography.read_hidden(self.library_db) - set(map(str, self.hidden_folders())), False)
-            from_suspects = bool(only) and set(only) <= suspects or body.get("suspects") is True
-            return self.run_commands(tool, [tool, str(self.outputs / "missing.csv"), library,
+            if only and set(only) <= set(self.asked()):
+                return None  # They are on their way already.
+            from_suspects = bool(only) and set(only) <= self.suspect_ids() or body.get("suspects") is True
+            return self.run_commands(tool, [tool, str(missing_list(self.library_db)), library,
                                             *(["--suspects"] if from_suspects else []), *(f"--only={song}" for song in only)], request=body)
         if tool == "repair":
             albums = [discography.check_id(str(group)) for group in body["albums"]]
             if not albums:
                 raise ValueError("choose an album first")
+            if set(albums) <= set(self.asked()):
+                return None
             return self.run_commands("Download", [tool, library, *(f"--album={group}" for group in albums)], request=body)
         if tool == "discography":
             chosen = [discography.check_id(str(group)) for group in body["albums"]]
             if not chosen:
                 raise ValueError("choose an album first")
+            if set(chosen) <= set(self.asked()):
+                return None
             return self.run_commands("Download", [tool, discography.check_id(str(body["artist"])), library,
                                                   *(f"--download={group}" for group in chosen)], request=body)
         if tool == "diff":
@@ -790,25 +769,25 @@ class Site:
             folders = [self.library_folder(folder) for folder in folders]
         else:
             self.check_folders(folders)
-        request = {"folders": folders, "config": make_config(self.library, self.library_db, preview=True),
-                   **{key: str(body.get(key) or "").strip() for key in ("artist", "album", "release")}}
-        if before := self.search:  # The page shows only the newest search.
-            before.kill()
+        words = [f"--{name}={value}" for name in ("artist", "album", "release") if (value := str(body.get(name) or "").strip())]
+        self.newest = mine = object()  # The page shows only the newest search.
+        if before := self.search:
+            before.terminate()
         with self.matches_lock:  # MusicBrainz takes one request per second.
-            with subprocess.Popen([sys.executable, "-m", "tunedex.matches"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True) as search:
-                self.search = search
+            if self.newest is mine:
+                self.search = search = start("album", "matches", f"--library={self.library}", *words, *folders)
                 try:
-                    output, errors = search.communicate(json.dumps(request), timeout=180)
+                    if self.newest is not mine:  # Since the look above.
+                        search.terminate()
+                    found = result_of(search)["matches"]
+                except ValueError:
+                    if self.newest is mine:
+                        raise
                 finally:
-                    search.kill()
                     self.search = None
-        if search.returncode:
-            raise ValueError((errors.strip().splitlines() or ["the search was stopped"])[-1])
-        found = json.loads(output.splitlines()[-1])
-        if not found and "Error" in errors:  # A failed request is not "no such release".
-            raise ValueError("MusicBrainz did not answer (it may be busy). Try again in a minute.")
-        return found
+            if self.newest is not mine:
+                raise ValueError("a newer search took its place")
+            return found
 
     def settings(self) -> dict:
         values = {name: user_setting(name) for name in SETTINGS if name != "source"}
@@ -819,31 +798,52 @@ class Site:
     def save_settings(self, values: dict) -> None:
         automatic = values.pop("auto", None)
         values = {name: str(value).strip() for name, value in values.items()}
-        for name, choices in (("keep", VERSIONS), ("prefer", dedupe.PREFERENCES)):
-            if values.get(name) and values[name] not in choices:
-                raise ValueError(f"{name} must be one of {', '.join(choices)}")
-        library, old = (values.get(name, user_setting(name)) for name in ("library", "old"))
-        if not library:
-            raise ValueError("the library folder is needed")
         if self.job.occupied():
             raise Busy
-        lines = [line.strip() for line in values["source"].splitlines()] if "source" in values else None
-        sources = user_sources() if lines is None else [Path(line) for line in lines if line]
-        folders = check_paths(Path(library), sources, Path(old) if old else None)
-        for source in folders[1]:  # A folder already in use may be on an unplugged drive.
-            if source not in self.sources and not source.is_dir():
-                raise ValueError(f"source: no such directory: {source}")
-        if automatic is True and not sources:
+        sources = [line.strip() for line in values.pop("source").splitlines() if line.strip()] if "source" in values else None
+        if automatic is True and not (user_sources() if sources is None else sources):
             raise ValueError("automatic import needs a source folder")
-        if lines is not None:
-            values["source"] = str(sources[0]) if len(sources) == 1 else [str(source) for source in sources]
-        save_user_settings(values)
+        # Other programs can read the arguments of a command, so the keys go through its standard input.
+        keys = [name for name in SECRETS if values.get(name)]
+        words = [f"{name}={'-' if name in keys else value}" for name, value in values.items()]
+        words += [f"source={source}" for source in sources or [""]] if sources is not None else []
+        if words:
+            before = self.settings()["values"]
+            call("config", *words, text="".join(f"{values[name]}\n" for name in values if name in keys))
+            if sources is not None:
+                values["source"] = "\n".join(sources)
+            # What the person changes here counts, also if the page was started with something else.
+            self.given -= {name for name, value in values.items() if value != before[name]}
+            with self.settings_lock:
+                self.settings_read = last_change(CONFIG_PATH)
+                self.use_settings()
+        if automatic is not None and (automatic is True) != auto.is_on():
+            try:
+                call("auto", "--on" if automatic is True else "--off")
+            except ValueError as exc:
+                raise ValueError(f"the settings are saved, but not the automatic import: {exc}") from exc
+
+    def follow_settings(self) -> None:
+        """Take over what was changed in the terminal. Not while a task uses the folders."""
+        with self.settings_lock:
+            if (now := last_change(CONFIG_PATH)) != self.settings_read and not self.job.occupied():
+                with suppress(ValueError):  # A wrong value: the page goes on with what it has, and Settings shows it.
+                    self.use_settings()
+                self.settings_read = now
+
+    def use_settings(self) -> None:
+        """The folders of the settings file, but for those that the page was started with."""
+        library = self.library if "library" in self.given else configured_library()
+        old = self.old if "old" in self.given else user_setting("old")
+        if not library:
+            return
+        folders = check_paths(library, self.sources if "source" in self.given else user_sources(), Path(old) if old else None)
+        if folders == (self.library, self.sources, self.old):
+            return
         same = self.library == folders[0]
         self.use(*folders)
         if not same and self.job.queue_file:
             self.keep_queue()
-        if automatic is not None and (automatic is True) != auto.is_on():
-            auto.switch(automatic is True)
 
     def files(self) -> list[str]:
         return [file["name"] for file in self.files_by_time()]
@@ -856,45 +856,6 @@ class Site:
                 if path.is_file() and path.suffix != ".tmp":
                     found.append({"name": path.name, "when": path.stat().st_mtime})
         return sorted(found, key=lambda file: -file["when"])
-
-    def set_no_hires(self, name: str, recorded: bool) -> None:
-        with self.no_hires_lock:
-            if recorded:
-                record_no_hires([name], set(recorded_no_hires()))
-            else:
-                forget_no_hires(name)
-
-    def start_analysis(self) -> None:
-        def work(job: Job) -> int:
-            library = self.open_library()
-            verdicts = Verdicts(self.verdicts_record)
-            paths = [path for item in (library.items() if library else [])
-                     if str(path := Path(os.fsdecode(item.path))) not in verdicts.entries and path.is_file()]
-            job.total = len(paths)
-
-            def one(path: Path) -> None:
-                if not job.stopping:
-                    verdicts.notes(path)
-                    job.done += 1
-            try:
-                for start in range(0, len(paths), 64):  # Saved in parts, so an interruption loses little.
-                    with ThreadPoolExecutor(max(1, (os.cpu_count() or 4) // 2)) as pool:
-                        list(pool.map(one, paths[start:start + 64]))
-                    with self.verdicts_lock:
-                        verdicts.save()
-            finally:
-                found = sum(bool(verdicts.entries.get(str(path), {}).get("notes")) for path in paths)
-                job.lines.append(f"Analyzed {job.done} track(s), {found} suspect.")
-            return 0
-        self.job.start("Audio analysis", work)
-
-    def set_ok(self, path: str, ok: bool) -> None:
-        with self.verdicts_lock:
-            verdicts = Verdicts(self.verdicts_record)
-            if path not in verdicts.entries:
-                raise ValueError("unknown track")
-            verdicts.set_ok(Path(path), ok)
-            verdicts.save()
 
     def cover(self, album_id: int) -> bytes | None:
         library = self.open_library()
@@ -910,7 +871,7 @@ class Site:
         """The cover of a folder that waits to be imported."""
         folder = Path(name).resolve()
         inside = any(folder.is_relative_to(source.resolve()) for source in self.sources)
-        if not folder.is_dir() or not (inside or Path(name) in self.skipped()):
+        if not folder.is_dir() or not (inside or Path(name) in inbox.skipped(self.library_db)):
             return None
         paths = sorted(path for path in folder.iterdir() if path.is_file())
         pictures = [path for path in paths if path.suffix.lower() in (".jpg", ".jpeg", ".png")]
@@ -934,26 +895,11 @@ class Site:
         return result.stdout if result.returncode == 0 and result.stdout else None
 
 
-def hole_names(album: strays.Album) -> list[str]:
-    """"7", or "2-07" on an album of several discs."""
-    several = len(album.discs()) > 1
-    return [f"{disc}-{number:02d}" if several else str(number) for disc, number in album.holes()]
-
-
-def read_folder(path: Path) -> strays.Album:
-    """`strays.read_folder`, read again only if a file has changed."""
-    stamps = []
-    for file in audio_files(path):
-        with suppress(OSError):
-            stat = file.stat()
-            stamps.append((str(file), stat.st_mtime_ns, stat.st_size))
-    album = _read_folder(path, tuple(sorted(stamps)))
-    return replace(album, tracks=list(album.tracks))  # The caller changes it.
-
-
-@lru_cache(maxsize=1000)
-def _read_folder(path: Path, stamps: tuple) -> strays.Album:
-    return strays.read_folder(path)
+def last_change(path: Path) -> tuple[int, int]:
+    try:
+        return path.stat().st_mtime_ns, path.stat().st_size
+    except FileNotFoundError:
+        return 0, 0
 
 
 @lru_cache(maxsize=2000)
@@ -975,6 +921,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             """Only this page: a website open in the same browser must not reach the server, neither
             under a name of its own that points here (Host) nor by a plain form post (the header)."""
             local = self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+            # Every browser says where a request comes from. "none": the person typed the address. No header: a script on this computer.
+            local &= self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
             return local and (self.command == "GET" or self.headers.get("X-Tunedex") == "1")
 
         def answer(self, status: int, body: bytes, kind: str) -> None:
@@ -982,6 +930,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", POLICY)
             self.send_header("X-Frame-Options", "DENY")  # Another website could lay its own page over the buttons.
             self.send_header("Cache-Control", "private, max-age=300" if kind.startswith(("image/", "font/")) else "no-store")
             try:
@@ -1016,7 +965,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     except soulseek.SlskdError as exc:
                         return self.json({"error": str(exc)}, 502)
                 if url.path == "/api/job":
-                    return self.json(site.job.state(int(query.get("number", -1)), int(query.get("known", 0))))
+                    return self.json(site.job_state(int(query.get("number", -1)), int(query.get("known", 0))))
                 image = None
                 if url.path == "/cover" and query.get("id", "").isdecimal():
                     image, kind = site.cover(int(query["id"])), "image/jpeg"
@@ -1041,7 +990,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 if not isinstance(body, dict):
                     raise ValueError("not a request of the page")
                 if self.path == "/api/analyze":
-                    site.start_analysis()
+                    site.run_commands("Audio analysis", ["check", str(site.library), "--new-audio"])
                 elif self.path == "/api/run":
                     site.start_tool(body)
                 elif self.path == "/api/queue":
@@ -1061,15 +1010,15 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/settings":
                     site.save_settings(dict(body))
                 elif self.path == "/api/no-hires":
-                    site.set_no_hires(str(body["name"]), body["recorded"] is True)
+                    call("hi-res", str(site.library), f"--{'hide' if body['recorded'] is True else 'show'}={body['name']}")
                 elif self.path == "/api/hide-download":
-                    site.hide_download(str(body["id"]))
+                    call("download", f"--hide={body['id']}", str(site.library))
                 elif self.path == "/api/hide-folders":
-                    site.hide_folders([str(folder) for folder in body["folders"]], body["hide"] is True)
+                    site.call_inbox("hide" if body["hide"] is True else "show", [str(folder) for folder in body["folders"]])
                 elif self.path == "/api/trash":
                     site.trash([str(folder) for folder in body["folders"]])
                 elif self.path == "/api/ok":
-                    site.set_ok(str(body["path"]), body["ok"] is True)
+                    call("check", str(site.library), f"--{'fine' if body['ok'] is True else 'not-fine'}={body['path']}")
                 else:
                     return self.json({"error": "not found"}, 404)
                 self.json({"ok": True})
@@ -1086,8 +1035,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
-def run(library: Path, sources: list[Path], old: Path | None, port: int, open_browser: bool) -> int:
-    site = Site(library, sources, old)
+def run(library: Path, sources: list[Path], old: Path | None, port: int, open_browser: bool, given: tuple[str, ...] = ()) -> int:
+    site = Site(library, sources, old, given)
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
     except OSError as exc:

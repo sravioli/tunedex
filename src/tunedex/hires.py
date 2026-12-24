@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import fcntl
 import subprocess
 import urllib.parse
 import webbrowser
 from pathlib import Path
 
+from beets.library import Library
+
 from . import ask, records
-from .config import BEET, NO_HIRES_PATH, Failed, write_config
+from .config import BEET, NO_HIRES_PATH, Failed, organizer_data_dir, write_config, write_whole
 
 
 def hires_candidates(rows: list[str]) -> list[tuple[str, str, int]]:
@@ -36,24 +39,36 @@ def qobuz_search_url(artist: str, album: str) -> str:
 
 
 
+def mark(names: list[str], hidden: bool) -> list[str]:
+    """Add albums that Qobuz has only in 16-bit to NO_HIRES_PATH, or take them out. Returns those that changed."""
+    with (organizer_data_dir() / "no-hires.lock").open("w") as lock:  # The page and a terminal may do so at once.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        before = recorded_no_hires()
+        changed = [name for name in dict.fromkeys(names) if (name in before) != hidden]
+        if changed:
+            now = [*before, *changed] if hidden else [name for name in before if name not in changed]
+            write_whole(NO_HIRES_PATH, "".join(f"{name}\n" for name in now))
+    return changed
+
+
 def record_no_hires(names: list[str], recorded: set[str]) -> None:
-    """Append albums Qobuz has only in 16-bit to NO_HIRES_PATH, once each."""
-    new = [name for name in dict.fromkeys(names) if name not in recorded]
-    if new:
-        NO_HIRES_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with NO_HIRES_PATH.open("a", encoding="utf-8") as recorded_file:
-            recorded_file.writelines(f"{name}\n" for name in new)
-        recorded.update(new)
+    mark(names, True)
+    recorded.update(names)
 
 
 def recorded_no_hires() -> list[str]:
     return NO_HIRES_PATH.read_text(encoding="utf-8").splitlines() if NO_HIRES_PATH.exists() else []
 
 
-def forget_no_hires(name: str) -> None:
-    """List an album again: take its line out of NO_HIRES_PATH."""
-    kept = [line for line in recorded_no_hires() if line != name]
-    NO_HIRES_PATH.write_text("".join(f"{line}\n" for line in kept), encoding="utf-8")
+def hide(library: Path, library_db: Path, names: list[str], hidden: bool) -> int:
+    known = ({f"{album.albumartist} - {album.album}" for album in Library(str(library_db), directory=str(library)).albums()}
+             if hidden else set(recorded_no_hires()))
+    if unknown := [name for name in names if name not in known]:
+        raise ValueError(f"{'not an album of the library' if hidden else 'not hidden'}: {', '.join(unknown)}")
+    changed = mark(names, hidden)
+    records.data(changed=changed)
+    print("\n".join(f"{'Hidden' if hidden else 'Listed again'}: {name}" for name in changed) or "Nothing to change.")
+    return 0
 
 
 ANSWERS = {"y": "yes", "yes": "yes", "n": "no", "no": "no", "s": "skip", "skip": "skip", "": "skip",

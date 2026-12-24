@@ -27,7 +27,7 @@ from requests.exceptions import RequestException
 from beetsplug.quality_upgrade import quality
 
 from . import records, soulseek, strays
-from .config import Failed, organizer_data_dir, user_setting, verdicts_path, write_whole
+from .config import Failed, missing_list, organizer_data_dir, user_setting, verdicts_path, write_whole
 from .playlist import Wanted, search_words, song_id, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
@@ -141,12 +141,16 @@ def check_id(value: str) -> str:
     return value
 
 
+def _artist(answer: dict) -> dict:
+    return {"id": answer["id"], "name": answer["name"],
+            "details": [str(value) for value in (answer.get("disambiguation"), answer.get("type"), answer.get("country")) if value]}
+
+
 def find_artists(name: str) -> list[dict]:
     words = re.sub(r'(["\\])', r"\\\1", name.strip().casefold())
     if not words:
         raise ValueError("type the name of an artist")
-    return [{"id": artist["id"], "name": artist["name"], "exact": norm_match(artist["name"]) == norm_match(name),
-             "details": [str(value) for value in (artist.get("disambiguation"), artist.get("type"), artist.get("country")) if value]}
+    return [_artist(artist) | {"exact": norm_match(artist["name"]) == norm_match(name)}
             for artist in _get("artist", query=f'artist:"{words}" OR alias:"{words}"', limit=8)["artists"]]
 
 
@@ -306,6 +310,53 @@ def set_hidden(library_db: Path, names: set[str], hide: bool) -> None:
         before = read_hidden(library_db)
         if (now := before | names if hide else before - names) != before:
             write_whole(path, json.dumps(sorted(now)))
+
+
+def wanted_again(library_db: Path, names: set[str]) -> None:
+    """The person asks for these: a try that fails is shown again."""
+    if names & read_hidden(library_db):
+        set_hidden(library_db, names, False)
+
+
+def hide(library: Path, library_db: Path, names: list[str], wanted: bool) -> int:
+    """Take downloads off the list and look for them no longer, or put them on it again."""
+    hidden, looking = read_hidden(library_db), read_looking(library_db)
+    known = hidden if not wanted else hidden | set(looking) | set(read_record(library_db)) | set(songs_known(library, library_db))
+    if unknown := [name for name in names if name not in known or name.startswith("/")]:
+        raise ValueError(f"{'not a download' if wanted else 'not hidden'}: {', '.join(unknown)}")
+    changed = [name for name in dict.fromkeys(names) if (name in hidden) != wanted or wanted and name in looking]
+    for name in names if wanted else ():
+        keep_looking(library_db, name, None)
+    set_hidden(library_db, set(names), wanted)
+    records.data(changed=changed)
+    print("\n".join(f"{'Hidden' if wanted else 'On the list again'}: {name}" for name in changed) or "Nothing to change.")
+    return 0
+
+
+def songs_known(library: Path, library_db: Path, items=None) -> dict[str, Wanted]:
+    """The songs that a download may name, by ID: those that the last search found missing, and the suspect ones.
+    `items`: the songs of the library, if they were read already."""
+    if items is None:
+        items = list(Library(str(library_db), directory=str(library)).items()) if library_db.exists() else []
+    path = missing_list(library_db)
+    songs = (soulseek.songs_of(path, items) if items and path.exists() else []) + soulseek.suspects_of(
+        items, Verdicts(verdicts_path(library_db)).entries)
+    return {song_id(song): song for song in songs}
+
+
+def states(library: Path, library_db: Path, sources: list[Path], items=None) -> dict[str, dict]:
+    """How far slskd is with the missing songs, the copies of suspect tracks and the albums (by their MusicBrainz ID)."""
+    songs = songs_known(library, library_db, items)
+    if not songs and not read_record(library_db) or not user_setting("slskd_key"):
+        return {}
+    downloads = Downloads(library, library_db, sources)
+    transfers = downloads.slskd.transfers(timeout=5)
+    found = {name: state | {"title": song.title} for name, song in songs.items()
+             if (state := downloads.song_status(soulseek.progress(song, transfers)))}
+    found |= {group: downloads.status(group, transfers) for group in downloads.record}
+    hidden = read_hidden(library_db)
+    return {name: state for name, state in found.items()
+            if state and not (name in hidden and state["state"] in (*FAILED, "checking"))}
 
 
 def looking_path(library_db: Path) -> Path:
@@ -757,6 +808,7 @@ def note(group: str, title: str, found: bool, exc: ValueError | None = None) -> 
 def download(groups: list[dict], library: Path, library_db: Path, sources: list[Path]) -> int:
     """`groups`: {"id", "title", "kind"} of each album."""
     missed = []
+    wanted_again(library_db, {group["id"] for group in groups})
     with locked(library_db):
         downloads = Downloads(library, library_db, sources)
         for i, group in enumerate(groups, 1):
@@ -781,6 +833,7 @@ def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -
     album = album_in(Library(str(library_db), directory=str(library)), folder)
     if not album.mb_releasegroupid:
         raise ValueError("this album has no MusicBrainz release: choose its match first")
+    wanted_again(library_db, {album.mb_releasegroupid})
     with locked(library_db):
         downloads = Downloads(library, library_db, sources)
         worst = min(downloads.in_library(album.mb_releasegroupid).values())
@@ -792,6 +845,7 @@ def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -
 def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path]) -> int:
     """Look for another copy of what did not arrive of these albums, because the person asks for it."""
     failed = False
+    wanted_again(library_db, set(groups))
     with locked(library_db):
         downloads = Downloads(library, library_db, sources)
         looking = read_looking(library_db)
@@ -815,12 +869,9 @@ def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path
 
 def search_again(downloads: Downloads) -> None:
     """The daily search for what nobody shared before."""
-    from .backup import output_dir  # Here: it needs the importer, which needs this module.
     library_db, due = downloads.library_db, look_again(downloads.library_db)
     items = list(Library(str(library_db), directory=str(downloads.library)).items()) if due and library_db.exists() else []
-    csv = output_dir(library_db) / "missing.csv"
-    songs = (soulseek.songs_of(csv, items) if csv.exists() else []) + soulseek.suspects_of(items, Verdicts(verdicts_path(library_db)).entries)
-    songs = {song_id(song): song for song in songs}
+    songs = songs_known(downloads.library, library_db, items)
     # Those of another list, as of `tunedex download CSV`. A suspect song is in `suspects_of` for as long as it is one.
     others = [Wanted(**one["song"]) for name, one in due.items() if name not in songs and "song" in one and not one["song"]["suspect"]]
     songs |= {song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
@@ -875,10 +926,13 @@ def run(artist: str, chosen: list[str], library: Path, library_db: Path, sources
                 print(f"  {one['id']}  {one['name']}  {', '.join(one['details'])}")
             records.data(artists=[{key: one[key] for key in ("id", "name", "details")} for one in found])
             raise Failed(f"several artists have the name {artist}: use the ID of one" if found else "MusicBrainz knows no such artist")
-        artist, name = exact[0]["id"], exact[0]["name"]
+        one = exact[0]
     else:
-        name = _get(f"artist/{artist}")["name"]
+        one = _artist(_get(f"artist/{artist}"))
+    artist, name = one["id"], one["name"]
     groups = albums_by(artist)
+    if not chosen:
+        remember_artist({key: one[key] for key in ("id", "name", "details")})  # The page offers it again.
     have = marks(groups, name, library, library_db, sources)
     if chosen:
         if unknown := set(chosen) - {"albums", *(group["id"] for group in groups)}:

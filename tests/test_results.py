@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from beets.library import Item, Library
 from requests.exceptions import ConnectionError as NoConnection
-from send2trash import plat_other
 
 from tunedex import albums, cli, config, discography, importer, notify, playlist, soulseek, ui
 from tunedex.playlist import Wanted
@@ -162,8 +161,8 @@ def test_a_trash_that_fails_deletes_nothing(tmp_path, monkeypatch):
     site = ui.Site(tmp_path / "lib", [tmp_path / "in"], None)
     good, bad = tmp_path / "in/Good", tmp_path / "in/Bad"
     bad.chmod(0o500)
-    with pytest.raises(ValueError, match="Bad cannot be moved to the trash: .*Permission denied"):
+    with pytest.raises(ValueError, match="Bad: cannot be moved to the trash: .*Permission denied"):
         site.trash([str(bad), str(good)])
     assert (bad / "1.flac").read_text() == "Bad" and not good.exists()
-    assert Path(plat_other.HOMETRASH, "files/Good/1.flac").read_text() == "Good"  # The real trash, in a folder of the tests.
+    assert Path(os.environ["XDG_DATA_HOME"], "Trash/files/Good/1.flac").read_text() == "Good"  # The real trash, in a folder of the tests.
     bad.chmod(0o700)

@@ -763,7 +763,6 @@ def test_ui_commands(tmp_path, monkeypatch):
 
     from tunedex import ui
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
     config.save_user_settings({"genius_token": "secret"})
     for name in ("src/A", "src/B", "elsewhere/C"):
         (tmp_path / name).mkdir(parents=True)
@@ -807,7 +806,7 @@ def test_chosen_release_config():
 def test_no_hires_can_be_undone(tmp_path, monkeypatch):
     monkeypatch.setattr(hires, "NO_HIRES_PATH", tmp_path / "no-hires.txt")
     hires.record_no_hires(["A - a", "B - b"], set())
-    hires.forget_no_hires("A - a")
+    assert hires.mark(["A - a", "C - c"], False) == ["A - a"]
     assert hires.recorded_no_hires() == ["B - b"]
 
 
@@ -928,7 +927,9 @@ def test_queue_of_downloads_survives_a_restart(tmp_path, monkeypatch):
     assert third.job.asked() == [albums[0], albums[1], albums[3]]
     gate.set()
     third.job.thread.join(5)
-    assert ran == ["1", "2", "4"] and json.loads(saved.read_text()) == []
+    [stuck] = third.job.state()["stuck"]
+    assert ran == ["1", "2", "4"] and stuck["albums"] == ["no ID"] and stuck["error"] and json.loads(saved.read_text()) == [stuck]
+    third.job.stop(stuck)  # Removed by the person.
     gate.clear()
     third.start_tool(albums[0])
     third.job.stop()  # "Stop all" on the page: nothing to continue.
@@ -1219,7 +1220,6 @@ def test_ui_removes_only_the_chosen_duplicates(tmp_path, monkeypatch):
 
     from tunedex import ui
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
     root = tmp_path / "lib"
     site = ui.Site(root, [], None)
     library = Library(str(site.library_db), directory=str(root))
@@ -1233,24 +1233,23 @@ def test_ui_removes_only_the_chosen_duplicates(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="again"):
         site.start_tool({"tool": "dedupe", "folders": [folder("Album")]})  # Nothing was looked for yet.
     assert site.state()["duplicates"] is None
-    site.start_tool({"tool": "dedupe", "no-fingerprint": True})
-    site.job.thread.join(10)
+    with pytest.MonkeyPatch.context() as real:
+        real.setattr(site, "run_commands", ui.Site.run_commands.__get__(site))
+        site.start_tool({"tool": "dedupe", "no-fingerprint": True})
+    site.job.thread.join(20)
     assert not site.job.failed, site.job.lines
     found = {row["folder"]: row for row in site.state()["duplicates"]}
     assert set(found) == {folder("Single"), folder("Album")} and found[folder("Album")]["kept"]["folder"] == folder("Deluxe")
     assert [song["title"] for song in found[folder("Album")]["songs"]] == ["a", "b"]
     site.start_tool({"tool": "dedupe", "folders": [folder("Album")]})
-    assert ran.pop() == (["remove", folder("Album"), str(root), "--yes"],)
-    site.start_tool({"tool": "dedupe", "folders": [folder("Single"), folder("Album")]})  # Deluxe holds both.
-    assert len(ran.pop()) == 2
+    assert ran.pop() == (["dedupe", str(root), "--yes", "--no-fingerprint", f"--only={folder('Album')}"],)  # With the options of the search.
+    found[folder("Single")]["reasons"].append("Single is incomplete")
+    site.start_tool({"tool": "dedupe", "folders": [folder("Single"), folder("Album")]})  # The tick at Single is the person's word for it alone.
+    assert ran.pop() == (["dedupe", str(root), "--yes", "--no-fingerprint", f"--only={folder('Album')}"],
+                         ["dedupe", str(root), "--yes", "--no-fingerprint", "--force", f"--only={folder('Single')}"])
     for bad in ([], [folder("Deluxe")], [folder("Album"), "/etc"]):
         with pytest.raises(ValueError):
             site.start_tool({"tool": "dedupe", "folders": bad})
-    one, two = ({"folder": folder(a), "tracks": n, "kept": {"folder": folder(b), "tracks": m}}
-                for a, n, b, m in (("Single", 1, "Album", 2), ("Album", 2, "Single", 1)))
-    monkeypatch.setattr(site, "duplicates", [one, two])
-    with pytest.raises(ValueError, match="keep one"):  # Each of them stands in for the other.
-        site.start_tool({"tool": "dedupe", "folders": [folder("Single"), folder("Album")]})
     library.items("title:c").get().remove()  # The album that would stay has lost a song.
     monkeypatch.setattr(site, "duplicates", list(found.values()))
     assert folder("Album") not in {row["folder"] for row in site.state()["duplicates"]}
@@ -1260,7 +1259,6 @@ def test_ui_removes_only_the_chosen_duplicates(tmp_path, monkeypatch):
 def test_failed_downloads_can_be_hidden(tmp_path, monkeypatch):
     from tunedex import discography, ui
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
     config.save_user_settings({"slskd_key": "k"})
     site = ui.Site(tmp_path / "lib", [], None)
     site.library_db.parent.mkdir(parents=True, exist_ok=True)
@@ -1269,12 +1267,12 @@ def test_failed_downloads_can_be_hidden(tmp_path, monkeypatch):
     transfers = [{"filename": "x", "batchId": "b", "state": "Completed, Errored", "username": "u"}]
     monkeypatch.setattr(discography.soulseek, "connect", lambda: type("Slskd", (), {"transfers": lambda self, timeout=0: transfers})())
     assert set(site.downloads()) == {"g", "h"}
-    site.hide_download("g")
+    assert discography.hide(site.library, site.library_db, ["g"], True) == 0
     assert set(site.downloads()) == {"h"}
     downloads = discography.Downloads(site.library, site.library_db, [])
     assert set(downloads.to_repair(transfers)) == {"h"}  # tunedex stops trying it by itself, too.
     with pytest.raises(ValueError):
-        site.hide_download("other")
+        discography.hide(site.library, site.library_db, ["other"], True)
     monkeypatch.setattr(downloads, "ask", lambda *args: True)
     downloads.album("g", "Gore", False)
     assert set(site.downloads()) == {"g", "h"}  # Asked for again.
@@ -2048,7 +2046,7 @@ def test_the_page_reads_the_library_once_and_again_after_a_change(tmp_path, monk
     from tunedex import ui
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     site = ui.Site(tmp_path / "lib", [], None)
-    assert site.read() == ([], [], ([], [], 0))
+    assert site.read() == ([], ([], [], 0)) and site.items() == []
     site.library_db.parent.mkdir(parents=True, exist_ok=True)
 
     def add(title):
@@ -2057,9 +2055,10 @@ def test_the_page_reads_the_library_once_and_again_after_a_change(tmp_path, monk
         os.utime(site.library_db, (time.time() - 60, time.time() - 60 + len(title)))
     add("One")
     first = site.read()
-    assert [item.title for item in first[1]] == ["One"] and site.read() is first
+    songs = site.items()
+    assert [item.title for item in songs] == ["One"] and site.read() is first and site.items() is songs
     add("Three")
-    assert {item.title for item in site.read()[1]} == {"One", "Three"}
+    assert {item.title for item in site.items()} == {"One", "Three"} == {album["album"] for album in site.read()[1][0]}
     changed = site.read()
     site.verdicts_record.write_text("{}")  # Just now: it may change again within the same tick.
     assert site.read() is not changed and site.read() is not site.read()
@@ -2087,26 +2086,27 @@ def test_repair_gives_way_to_an_import():
     assert ran == ["repair", "import", "download"] and not job.running and not job.failed
 
 
-def test_long_log_is_shortened_between_tasks(monkeypatch):
+def test_a_long_log_is_shortened(monkeypatch):
     from tunedex import ui
     monkeypatch.setattr(ui, "LOG_LINES", 3)
     job, gates = ui.Job(), [threading.Event(), threading.Event()]
 
     def work(name, gate):
         def run(job):
-            job.lines.extend(f"{name}{i}" for i in range(4))
+            for i in range(4):
+                job.say(f"{name}{i}")
             gate.wait(5)
         return run
     job.start("Download", work("a", gates[0]), {"songs": ["a"]})
     job.start("Download", work("b", gates[1]), {"songs": ["b"]})
-    while len(job.lines) < 4:
+    while "a3" not in job.lines:
         time.sleep(0.01)
     seen = job.state()
     assert (seen["first"], seen["lines"]) == (1, ["a1", "a2", "a3"])
     gates[0].set()
     while "b3" not in job.lines:
         time.sleep(0.01)
-    assert job.lines == ["a2", "a3", "", "b0", "b1", "b2", "b3"]
+    assert job.lines == ["b1", "b2", "b3"]
     assert job.state(seen["number"], 4)["lines"] == ["b1", "b2", "b3"]  # Never more than the limit.
     assert job.state(seen["number"], 8)["lines"] == ["b3"] and job.state(seen["number"], 9)["lines"] == []
     gates[1].set()
@@ -2379,11 +2379,10 @@ def test_page_knows_which_folders_hold_songs_of_an_album(tmp_path, monkeypatch):
     assert row["folders"] == [str(tmp_path / "src" / "Album"), song] and row["parts"] == {song: ["Let Down"]} and row["holes"] == []
 
 
-def test_folders_leave_the_list(tmp_path, monkeypatch):
+def test_folders_leave_the_list(tmp_path, monkeypatch, capfd):
 
-    from tunedex import auto, discography, ui
+    from tunedex import auto, discography, inbox, records, ui
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
     source, trash = tmp_path / "src", tmp_path / "trash"
     trash.mkdir()
     for name in ("A", "B", "C", "D/CD 1", "D/CD 2"):
@@ -2395,16 +2394,15 @@ def test_folders_leave_the_list(tmp_path, monkeypatch):
     def names(key="waiting"):
         return [row["name"] for row in site.state()[key]]
     assert names() == ["A", "B", "C", "D"] and names("hidden") == []
-    site.hide_folders([a], True)
+    inbox.hide(site.library_db, [source], [source / 'A'], True)
     assert names() == ["B", "C", "D"] and site.state()["hidden"] == [{"folder": a, "name": "A"}]
     offered = []
     monkeypatch.setattr(auto, "due", lambda pending, *rest: offered.extend(pending))
     auto.run([source], tmp_path / "library", None, tmp_path)
     assert [folder.name for folder in offered] == ["B", "C", "D"]
-    monkeypatch.setattr(site, "run_commands", lambda *args, **options: None)
-    site.start_tool({"tool": "download", "songs": []})  # Shows hidden downloads again, not folders.
+    discography.wanted_again(site.library_db, {"a song"})  # Shows hidden downloads again, not folders.
     assert names("hidden") == ["A"]
-    site.hide_folders([a], False)
+    inbox.hide(site.library_db, [source], [source / 'A'], False)
     assert names() == ["A", "B", "C", "D"]
 
     moved = []
@@ -2413,21 +2411,25 @@ def test_folders_leave_the_list(tmp_path, monkeypatch):
         if str(folder) == c:
             raise OSError("no trash here")
         moved.append(shutil.move(folder, trash))
-    monkeypatch.setattr(ui, "send2trash", send2trash)
+    monkeypatch.setattr(inbox, "send2trash", send2trash)
     monkeypatch.setattr(discography, "downloads_of", lambda folders, db: {folder.path: f"group {folder.path.name}" for folder in folders})
-    site.trash([b, d])
+
+    def trash_them(*folders, sources=(source,)):
+        return inbox.trash(site.library, site.library_db, list(sources), [Path(folder) for folder in folders], yes=True, dry_run=False)
+    assert trash_them(b, d) == 0
     assert names() == ["A", "C"] and len(moved) == 2
-    with pytest.raises(ValueError, match="no trash here"):
-        site.trash([c])
+    with records.recording("inbox --trash", True):
+        trash_them(c)
+        assert records.result(0) == 1
+    assert "no trash here" in capfd.readouterr().out
     # What is gone is not downloaded again; what is still there is not forgotten.
     assert discography.read_hidden(site.library_db) == {"group B", "group D"}
     (source / "A" / "2.flac.part").touch()
-    for bad, why in (([a], "still downloading"), ([str(source)], "not a folder"), ([str(tmp_path)], "not a folder"), ([], "not a folder")):
-        with pytest.raises(ValueError, match=why):
-            site.trash(bad)
-    alone = ui.Site(tmp_path / "library", [source / "C"], None)  # The source is the album.
-    with pytest.raises(ValueError, match="other albums"):
-        alone.trash([c])
+    for bad, why, kind in ((a, "still downloading", config.Failed), (source, "not a folder", ValueError), (tmp_path, "not a folder", ValueError)):
+        with pytest.raises(kind, match=why):
+            trash_them(bad)
+    with pytest.raises(config.Failed, match="other albums"):  # The source is the album.
+        trash_them(c, sources=[source / "C"])
     assert (source / "C" / "1.flac").exists()
 
 
@@ -2471,7 +2473,7 @@ def test_what_nobody_shares_is_looked_for_every_day(tmp_path, monkeypatch, capsy
     site.outputs.mkdir(parents=True)
     site.library.mkdir()
     (site.outputs / "missing.csv").write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Fillip","Muse","Showbiz","200000"\n')
-    [song] = site.song_ids()[1]
+    [song] = [row["id"] for row in site.wanted()]
 
     def a_day_later():
         looking = discography.read_looking(db)
@@ -2490,7 +2492,7 @@ def test_what_nobody_shares_is_looked_for_every_day(tmp_path, monkeypatch, capsy
     assert repair() == []  # Not before a day has passed.
     a_day_later()
     assert len(repair()) == 3 and repair() == [] and len(discography.read_looking(db)) == 3
-    site.hide_download(two)  # "Stop looking".
+    discography.hide(site.library, db, [two], True)  # "Stop looking".
     a_day_later()
     shared[:] = ["Sunburn", "Fillip"]
     assert len(repair()) == 2 and discography.read_looking(db) == {}

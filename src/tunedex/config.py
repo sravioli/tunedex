@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import fcntl
+import getpass
 import hashlib
 import json
 import os
@@ -9,12 +11,15 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.parse
 from pathlib import Path
 
 import platformdirs
 import tomlkit
 
 from . import records
+from .scan import check_paths
+from .text import VERSIONS
 
 # beets runs in this interpreter's environment, so it always matches the installed version.
 BEET = [sys.executable, "-m", "beets"]
@@ -256,6 +261,16 @@ def verdicts_path(library_db: Path) -> Path:
     return library_db.with_suffix(".audio.json")
 
 
+def output_dir(library_db: Path) -> Path:
+    """Where the page finds what the commands made for it."""
+    return library_db.with_suffix(".files")
+
+
+def missing_list(library_db: Path) -> Path:
+    """The songs that the last search for missing ones found. No file: never looked for."""
+    return output_dir(library_db) / "missing.csv"
+
+
 def write_config(destination: Path, library_db: Path, **options) -> Path:
     """Write the library's config next to its DB; it stays for later `beet` use.
 
@@ -301,6 +316,7 @@ def user_sources() -> list[Path]:
 
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
 SETTINGS = ("library", "source", "old", "keep", "prefer", "slskd_url", *SECRETS)
+PREFERENCES = ("deluxe", "standard")
 
 
 def write_whole(path: Path, text: str, mode: int | None = None) -> None:
@@ -315,7 +331,8 @@ def write_whole(path: Path, text: str, mode: int | None = None) -> None:
 
 
 def save_user_settings(values: dict[str, str | list[str]]) -> None:
-    """Set settings in CONFIG_PATH (an empty value removes one). The other lines, comments included, stay."""
+    """Set settings in CONFIG_PATH (an empty value removes one). The other lines, comments included, stay.
+    `change_settings` checks them first."""
     text = CONFIG_PATH.read_text(encoding="utf-8") if CONFIG_PATH.exists() else ""
     settings = tomlkit.parse(text)
     for name, value in values.items():
@@ -345,3 +362,109 @@ def configured_library() -> Path | None:
     library = user_setting("library")
     return Path(library).expanduser() if library else None
 
+
+
+def read_settings() -> dict:
+    """All that is in CONFIG_PATH, also what is wrong."""
+    try:
+        return tomllib.loads(CONFIG_PATH.read_text(encoding="utf-8")) if CONFIG_PATH.exists() else {}
+    except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
+        raise ValueError(f"Cannot read {CONFIG_PATH}: {exc}") from exc
+
+
+def shown_settings() -> dict:
+    """For people and programs: of a secret only whether it is set."""
+    values = read_settings()
+    shown = {name: values.get(name) or "" for name in SETTINGS} | {name: bool(values.get(name)) for name in SECRETS}
+    return shown | {"source": [shown["source"]] if isinstance(shown["source"], str) and shown["source"] else shown["source"] or []}
+
+
+def _folder(value: str) -> str:
+    """As it was typed, but good from every folder."""
+    return value if not value or value.startswith("~") else str(Path(value).absolute())
+
+
+def change_settings(given: dict[str, str | list[str]]) -> None:
+    """Check these settings together, then save all of them, or none. An empty value removes one."""
+    if unknown := [name for name in given if name not in SETTINGS]:
+        raise ValueError(f"unknown setting: {', '.join(unknown)}. There are {', '.join(SETTINGS)}")
+    for name, choices in (("keep", VERSIONS), ("prefer", PREFERENCES)):
+        if given.get(name) and given[name] not in choices:
+            raise ValueError(f"{name} must be one of {', '.join(choices)}")
+    if url := given.get("slskd_url"):
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("slskd_url must be an address such as http://127.0.0.1:5030")
+    with (organizer_data_dir() / "settings.lock").open("w") as lock:  # Between the look at the file and the change of it.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = read_settings()
+        values = dict(given)
+        for name in ("library", "old"):
+            if name in values:
+                values[name] = _folder(values[name])
+        if "source" in values:
+            sources = [_folder(value) for value in values["source"] if value]
+            values["source"] = sources[0] if len(sources) == 1 else sources
+        if {"library", "source", "old"} & set(values):
+            _check_folders(now, now | values, set(values))
+        save_user_settings(values)
+
+
+def _check_folders(now: dict, new: dict, given: set[str]) -> None:
+    def folders(value) -> list[Path]:
+        return [Path(one) for one in ([value] if isinstance(value, str) else value or []) if one]
+    if not (library := new.get("library")):
+        raise ValueError("the library folder is needed")
+    if not isinstance(library, str):
+        raise ValueError(f"`library` in {CONFIG_PATH} must be a string")
+    old = new.get("old") if "old" in given and new.get("old") != now.get("old") else None  # Its drive may be away now.
+    root, sources, _ = check_paths(Path(library), folders(new.get("source")), Path(old) if old else None)
+    before = {folder.expanduser().resolve() for folder in folders(now.get("source"))}
+    for source in sources:  # A folder already in use may be on an unplugged drive.
+        if source not in before and not source.is_dir():
+            raise ValueError(f"source: no such directory: {source}")
+    if isinstance(now.get("library"), str) and now["library"] and Path(now["library"]).expanduser().resolve() != root:
+        with (organizer_data_dir() / "import.lock").open("w") as lock:  # As importer.wait_for_lock.
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Failed("the library cannot change while a task runs") from None
+
+
+def _secret(name: str) -> str:
+    """One line from the person or from the program that runs this. Never an argument: other programs can read those."""
+    value = (getpass.getpass(f"{name}: ") if sys.stdin.isatty() and not records.active() else sys.stdin.readline()).strip()
+    if not value:
+        raise ValueError(f"no value for {name}. To remove it: {name}=")
+    return value
+
+
+def run(words: list[str]) -> int:
+    """`words`: names to show, or NAME=VALUE to set."""
+    pairs = [word.partition("=") for word in words]
+    if {bool(sign) for _, sign, _ in pairs} == {True, False}:
+        raise ValueError("either show settings (NAME) or set them (NAME=VALUE)")
+    names = list(dict.fromkeys(name for name, _, _ in pairs))
+    if unknown := [name for name in names if name not in SETTINGS]:
+        raise ValueError(f"unknown setting: {', '.join(unknown)}. There are {', '.join(SETTINGS)}")
+    if pairs and pairs[0][1]:
+        given: dict[str, str | list[str]] = {}
+        for name, _, value in pairs:
+            value = value.strip()
+            if name == "source":
+                given[name] = [*given.get(name, []), value]
+                continue
+            if name in given:
+                raise ValueError(f"{name} is there twice")
+            if name in SECRETS and value and value != "-":
+                raise ValueError(f"other programs can read what is typed here: use {name}=- and give the key when asked")
+            given[name] = value
+        read_settings()  # Before it asks for a key.
+        change_settings(given | {name: _secret(name) for name in given if name in SECRETS and given[name]})
+        print(f"Saved in {CONFIG_PATH}")
+    shown = {name: value for name, value in shown_settings().items() if name in (names or SETTINGS)}
+    records.data(settings=shown)
+    for name, value in shown.items():
+        text = ("set" if value else "") if name in SECRETS else ", ".join(value) if isinstance(value, list) else str(value)
+        print(f"{name} = {text or 'not set'}")
+    return 0

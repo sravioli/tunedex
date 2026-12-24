@@ -1,17 +1,15 @@
-"""The MusicBrainz releases that fit some folders, as JSON for the match picker of `tunedex ui`.
-
-Runs in a process of its own (`python -m tunedex.matches`), as beets keeps its config and
-plugins in globals. Reads {"config", "folders", "artist", "album", "release"} from stdin.
-"""
+"""`tunedex album matches`: the MusicBrainz releases that fit some folders."""
 
 from __future__ import annotations
 
-import json
+import logging
 import os
 import sys
 import tempfile
 from pathlib import Path
 
+from . import records
+from .config import Failed, make_config
 from .scan import audio_files
 
 
@@ -53,20 +51,36 @@ def find(folders: list[Path], artist: str = "", album: str = "", release: str = 
     return [describe(match) for match in proposal.candidates]
 
 
-def main() -> int:
-    request = json.load(sys.stdin)
+class Errors(logging.Handler):
+    """What beets only writes in its log: that a service did not answer."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.ERROR)
+        self.said: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.said.append(record.getMessage())
+
+
+def run(library: Path, library_db: Path, folders: list[Path], artist: str, album: str, release: str) -> int:
+    """beets keeps its settings and plugins in globals: only once in a process."""
     from beets import config
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yaml") as config_file:
-        config_file.write(request["config"])
+        config_file.write(make_config(library, library_db, preview=True))
         config_file.flush()
         config.set_file(config_file.name)
         config["import"]["timid"].get()  # Read the file while it exists.
-    # Plugins may print: only the last line is the answer.
-    result = find([Path(folder) for folder in request["folders"]],
-                  *(request.get(key, "") for key in ("artist", "album", "release")))
-    print("\n" + json.dumps(result))
+    logging.getLogger("beets").addHandler(errors := Errors())
+    found = find(folders, artist, album, release)
+    if not found and errors.said:  # A failed request is not "no such release".
+        print("\n".join(errors.said), file=sys.stderr)
+        raise Failed("MusicBrainz did not answer (it may be busy). Try again in a minute")
+    records.data(matches=found)
+    for match in found:
+        print(f"{match['score']:5.1f}%  {match['artist']} - {match['album']} ({', '.join([str(match['year'] or '?'), *match['details']])}), "
+              f"{match['total']} tracks\n        {match['release']}")
+        for name, titles in (("lacks", match["missing"]), ("not on it", match["extra"])):
+            if titles:
+                print(f"        {name}: {', '.join(titles)}")
+    print(f"\n{len(found)} release(s). Import as one of them: tunedex import FOLDER --release ID" if found else "No release fits.")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

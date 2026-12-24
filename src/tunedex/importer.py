@@ -89,7 +89,8 @@ def copied(library: Library, item: Item) -> bool:
 
 def new_songs(library: Library, since: float) -> list[Item]:
     """The songs that came into the library folder since `since`."""
-    return [item for item in library.items(added_since(since)) if copied(library, item)]
+    return [item for item in library.items(added_since(since))
+            if item.added >= since and copied(library, item)]  # The query counts whole seconds.
 
 
 def whole_albums(library: Library, album_ids: set[int]) -> dict[int, list[Item]]:
@@ -102,8 +103,7 @@ def albums_added(library_db: Path, destination: Path, since: float) -> list[dict
     """The albums that got songs since `since`, by artist. A song without an album has "" for it."""
     if not library_db.exists():
         return []
-    first = {item.album_id: item for item in new_songs(Library(str(library_db), directory=str(destination)), since)
-             if item.added >= since}
+    first = {item.album_id: item for item in new_songs(Library(str(library_db), directory=str(destination)), since)}
     return sorted(({"artist": item.albumartist or item.artist, "album": item.album if key else "", "folder": str(item.filepath.parent)}
                    for key, item in first.items()), key=lambda album: (album["artist"], album["album"], album["folder"]))
 

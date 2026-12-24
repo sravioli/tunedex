@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 
 from . import records, replaced
-from .config import NO_HIRES_PATH, Failed, organizer_data_dir
+from .config import NO_HIRES_PATH, Failed, organizer_data_dir, output_dir
 from .importer import wait_for_lock
 
 DATABASE = "library.db"
@@ -19,11 +19,6 @@ MANIFEST = "tunedex.json"
 REPLACED = "library.replaced.json"
 # Beside the database. Not the .yaml: tunedex writes it again, and it may hold the Genius token.
 RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".auto-runs.json", ".downloads.json", ".hidden.json", ".looking.json", ".audio.json", ".import.log")
-
-
-def output_dir(library_db: Path) -> Path:
-    """Where the page finds what the commands made for it."""
-    return library_db.with_suffix(".files")
 
 
 def _paths(library_db: Path) -> dict[str, Path]:

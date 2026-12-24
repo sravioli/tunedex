@@ -156,6 +156,33 @@ def test_dedupe_lists_an_album_once_and_never_loses_a_song_unsaid():
     assert {row[0] for row in chosen} == {1, 2} and not dropped
 
 
+def test_dedupe_removes_only_the_chosen_ones(tmp_path, monkeypatch):
+    root = tmp_path / "lib"
+    db = config.organizer_library_db(root)
+    library = Library(str(db), directory=str(root))
+    for album, titles, total in (("Whole", "abcd", 4), ("Part", "ab", 5), ("Small", "c", 1), ("Twin", "d", 1), ("Twin 2", "xy", 2), ("Twin 3", "xy", 2)):
+        library.add_album([Item(title=title, album=album, artist="Muse", albumartist="Muse", track=number, tracktotal=total,
+                                path=os.fsencode(flac(root / album / f"{title}.flac", 44100, title=title))) for number, title in enumerate(titles, 1)])
+
+    def remove(*names, force=False, **options):
+        return dedupe.run(root, db, tmp_path, dry_run=False, force=force, yes=True, fingerprints=False, only=[root / name for name in names], **options)
+    everything = sorted(root.rglob("*.flac"))
+    for names, force, why in ((["Whole"], True, "no longer a duplicate"), (["Small", "Whole"], False, "no longer a duplicate"), (["gone"], False, "no longer"),
+                              (["Small", "Part"], False, "reason to keep Muse - Part")):
+        with pytest.raises(config.Failed, match=why):
+            remove(*names, force=force)
+        assert sorted(root.rglob("*.flac")) == everything, names  # All of them, or none.
+    both = {album.album: album.id for album in library.albums()}
+    with monkeypatch.context() as two:  # Each stands in for the other.
+        two.setattr(dedupe, "redundant_albums", lambda *_: [(both["Twin 2"], both["Twin 3"], [], []), (both["Twin 3"], both["Twin 2"], [], [])])
+        with pytest.raises(config.Failed, match="the same songs"):
+            remove("Twin 2", "Twin 3", force=True)
+    assert remove("Small") == 0
+    assert not (root / "Small").exists() and (root / "Twin/d.flac").exists() and (root / "Part").exists()
+    assert remove("Part", force=True) == 0 and not (root / "Part").exists() and (root / "Twin 3").exists()
+    assert sorted(path.name for path in replaced.files(replaced.replaced_dir(db))) == ["a.flac", "b.flac", "c.flac"]
+
+
 @needs_ffmpeg
 @pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
 def test_a_stop_by_the_system_is_like_ctrl_c(tmp_path, name):
