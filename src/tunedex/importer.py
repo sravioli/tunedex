@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -226,7 +227,7 @@ def lock_library(library: Path, library_db: Path, data_dir: Path):
 
 
 IMPORT_LOG_GROUPS = {
-    "skip": "Skipped, no confident match (run `tunedex retry` to choose one)",
+    "skip": "Skipped, no confident match (run `tunedex import --skipped` to choose one)",
     "asis": "Imported as-is, without a MusicBrainz match",
     # beets logs "keep" even when the upgrade then took no track.
     "duplicate-keep": "Already in the library: a track replaced the old one only if better quality",
@@ -330,8 +331,8 @@ def finish_new_tracks(options: Options, destination: Path, library_db: Path, con
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")
         return 130 if interrupted else 1 if failed else 0
     if interrupted:
-        print(f"Their lyrics and checks were skipped: run `tunedex lyrics {destination}` "
-              "and `tunedex check`.")
+        named = shlex.quote(str(destination))
+        print(f"Their lyrics and checks were skipped: run `tunedex lyrics --library {named}` and `tunedex check --library {named}`.")
         return 130
     try:
         if not options.no_lyrics:
@@ -541,7 +542,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
                 homeless.append(stray.path)
                 records.progress("skip", stray.path)
                 with import_log.open("a", encoding="utf-8", errors="surrogateescape") as log:
-                    log.write(f"skip {stray.path}\n")  # `tunedex retry` offers it again.
+                    log.write(f"skip {stray.path}\n")  # `tunedex import --skipped` offers it again.
                 continue
             print(f"\n{stray.path.name}: for {album.artist} - {album.name}", flush=True)
             # Never with force: it would replace the whole album by these songs.
@@ -594,7 +595,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
     if downloading:
         print(f"\nNot imported, still downloading ({len(downloading)}):")
         print("\n".join(f"  {album}" for album in downloading))
-    print(f"Full log: {import_log}. Run `tunedex retry` to choose matches for the skipped albums.")
+    print(f"Full log: {import_log}. Run `tunedex import --skipped` to choose matches for the skipped albums.")
 
     return finish_new_tracks(options, destination, library_db, config_path, data_dir, import_started,
                              interrupted=interrupted, failed=bool(failures or unanswered))

@@ -17,8 +17,6 @@ from tunedex import cli, config, discography, hires, importer, lyrics, missing, 
 CONTRACT = Path(__file__).parents[1] / "specs/001-cli-engine/contracts/records.md"
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 GROUP = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
-# For now only an old command has this form.
-OTHER_NAMES = {"download --list": "missing", "album remove": "remove", "album rematch": "rematch", "album better": "better"}
 
 
 @pytest.fixture
@@ -147,20 +145,20 @@ def test_missing_and_download(tmp_path, tunedex, monkeypatch):
     row = "Art - Alb\t2\tTwo\tArt\tAlb\t3:20\trec\tArt\t\t"
     monkeypatch.setattr(missing.subprocess, "run", lambda *_, **__: subprocess.CompletedProcess([], 0, row, ""))
     song = {"id": "Art / Alb / Two", "artist": "Art", "album": "Alb", "title": "Two", "seconds": 200}
-    result, *_ = tunedex("missing", "--no-fingerprint", "-o", tmp_path / "m.csv")
+    result, *_ = tunedex("download", "--list", "--no-fingerprint", "-o", tmp_path / "m.csv")
     assert (result["command"], result["data"]) == ("download", {"songs": [song]})
     monkeypatch.setattr(missing.subprocess, "run", lambda *_, **__: subprocess.CompletedProcess([], 0, "", "Error: no answer"))
-    result, *_ = tunedex("missing", "-o", tmp_path / "m.csv")
+    result, *_ = tunedex("download", "--list", "-o", tmp_path / "m.csv")
     assert (result["outcome"], result["data"]) == ("failed", {"songs": []}) and "no answer" in result["error"]
 
     class Fake(soulseek.Slskd):
         transfers = staticmethod(lambda timeout=0: [])
     monkeypatch.setattr(soulseek, "connect", lambda: Fake("", ""))
     monkeypatch.setattr(soulseek, "ask", lambda slskd, song, transfers: True)
-    result, problems, steps = tunedex("download", tmp_path / "m.csv")
+    result, problems, steps = tunedex("download", "--from", tmp_path / "m.csv")
     assert result["data"] == {"asked": [song["id"]], "not_found": []} and (steps[0]["done"], steps[0]["total"]) == (1, 1)
     monkeypatch.setattr(soulseek, "ask", lambda slskd, song, transfers: False)
-    result, problems, _ = tunedex("download", tmp_path / "m.csv")
+    result, problems, _ = tunedex("download", "--from", tmp_path / "m.csv")
     assert result["data"] == {"asked": [], "not_found": [song["id"]]}
     assert [(one["problem"], one["path"]) for one in problems] == [("not downloaded", song["id"])]
 
@@ -180,7 +178,7 @@ def test_discography_better_and_repair(tmp_path, tunedex, monkeypatch):
     assert result["outcome"] == "failed" and result["data"]["artists"] == [{"id": GROUP, "name": "Art", "details": ["GB"]}] * 2
 
     monkeypatch.setattr(discography.Downloads, "album", lambda *_: True)
-    for command in (("discography", "Art", "--download", GROUP), ("better", folder)):
+    for command in (("discography", "Art", "--download", GROUP), ("album", "better", folder)):
         result, *_ = tunedex(*command)
         assert result["data"] == {"asked": [GROUP], "not_found": []} and result["outcome"] == "ok"
     assert result["command"] == "album better"
@@ -193,7 +191,7 @@ def test_discography_better_and_repair(tmp_path, tunedex, monkeypatch):
     monkeypatch.setattr(discography.Downloads, "album", busy)
     result, [problem], _ = tunedex("discography", "Art", "--download", GROUP)
     assert problem["problem"] == "service" and "MusicBrainz" in problem["text"]
-    result, *_ = tunedex("repair")
+    result, *_ = tunedex("download", "--repair")
     assert (result["command"], result["outcome"], result["data"]) == ("download", "ok", {"asked": [], "not_found": []})
 
 
@@ -215,7 +213,7 @@ def test_dedupe_remove_and_replaced(tmp_path, tunedex, monkeypatch):
     [file] = result["data"]["files"]
     result, *_ = tunedex("replaced", "--restore", file)
     assert result["data"] == {"restored": [file], "dry_run": False} and Path(small).exists()
-    result, *_ = tunedex("remove", small, "--yes")
+    result, *_ = tunedex("album", "remove", small, "--yes")
     assert (result["command"], result["data"]) == ("album remove", {"removed": [small], "dry_run": False})
     result, *_ = tunedex("replaced", "--delete", file, "--yes")
     assert result["data"] == {"deleted": [file], "dry_run": False} and tunedex("replaced")[0]["data"] == {"files": []}
@@ -223,7 +221,7 @@ def test_dedupe_remove_and_replaced(tmp_path, tunedex, monkeypatch):
     def full(*_):
         raise OSError("No space left")
     monkeypatch.setattr(replaced, "remove", full)
-    result, [problem], _ = tunedex("remove", folders["Else"], "--yes")
+    result, [problem], _ = tunedex("album", "remove", folders["Else"], "--yes")
     assert (problem["problem"], problem["path"], problem["text"]) == ("not removed", str(folders["Else"]), "No space left")
     assert result["data"] == {"removed": [], "dry_run": False}
 
@@ -242,7 +240,7 @@ def test_a_dry_run_says_what_would_be(tmp_path, tunedex, monkeypatch):
         return 0
     monkeypatch.setattr(importer, "run_beets", beets)
     for words, data in (
-            (("remove", folder), {"removed": [str(folder)]}), (("rematch", folder, "--release", GROUP), {"album": other}),
+            (("album", "remove", folder), {"removed": [str(folder)]}), (("album", "rematch", folder, "--release", GROUP), {"album": other}),
             (("replaced", "--restore", "Art/Old"), {"restored": ["Art/Old/1.flac"]}), (("replaced", "--delete", "Art/Old"), {"deleted": ["Art/Old/1.flac"]}),
             (("backup", "--restore", tmp_path / "b.zip"), {"file": str(tmp_path / "b.zip")}),
             (("playlist", tmp_path / "p.csv"), {"file": str(tmp_path / "lib/p.m3u8"), "missing": []}),

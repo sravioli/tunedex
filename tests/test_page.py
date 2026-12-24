@@ -105,11 +105,11 @@ def test_a_command_that_was_stopped_is_no_failure(site, monkeypatch):
 def test_the_page_runs_the_real_command(site, tmp_path):
     (tmp_path / "library").mkdir()
     (tmp_path / "library" / "1.flac").write_bytes(b"no music")
-    site.run_commands("check", ["check", str(tmp_path / "library"), "--fast"])
+    site.run_commands("check", ["check", f"--library={tmp_path / 'library'}", "--fast"])
     site.job.thread.join(30)
     state = site.job.state()
     assert state["problems"] == {"unreadable": [{"path": "1.flac", "text": ""}]} and state["failed"] and "Checked 1 track(s)" in "".join(state["lines"])
-    assert subprocess.run([*ui.TUNEDEX, "check", str(tmp_path / "gone"), "--json"], capture_output=True, check=False).stdout == b""
+    assert subprocess.run([*ui.TUNEDEX, "check", f"--library={tmp_path / 'gone'}", "--json"], capture_output=True, check=False).stdout == b""
 
 
 def test_the_page_has_a_text_for_every_name():
@@ -405,7 +405,7 @@ def test_the_queue_of_an_earlier_version(person, monkeypatch):
     path = site.library_db.with_suffix(".queue.json")
     path.write_text(json.dumps([gone[0], *queue, gone[1], "?"]))
     site.keep_queue()
-    assert [command[0] for command in commands] == ["import", "discography", "repair", "download", "download"]
+    assert [command[0] for command in commands] == ["import", "discography", "download", "download", "download"]
     stuck = site.job.state()["stuck"]
     assert [{name: value for name, value in request.items() if name != "error"} for request in stuck] == gone
     assert "not a folder of the sources" in stuck[0]["error"] and stuck[1]["error"]

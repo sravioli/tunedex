@@ -336,7 +336,7 @@ def lacking(songs: list[Wanted], items, other_albums: bool = False) -> list[Want
 
 
 def songs_of(csv: Path, items) -> list[Wanted]:
-    """The songs of a `tunedex missing` CSV that the library still lacks."""
+    """The songs of a CSV like that of `tunedex download --list` that the library still lacks."""
     return lacking(read_exportify(csv), items)
 
 

@@ -46,7 +46,7 @@ class Wanted:
     duration: float | None
     isrc: str
     uri: str = ""  # spotify:track:ID
-    link: str = ""  # Web page of a track without a Spotify URI (MusicBrainz, for `tunedex missing`).
+    link: str = ""  # Web page of a track without a Spotify URI (MusicBrainz, for `tunedex download --list`).
     # For a song that replaces a suspect track of the library:
     since: float = 0  # When that track was added: an older download is not the new copy.
     suspect: tuple[int, int] | None = None  # Its bit depth and sample rate.

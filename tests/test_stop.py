@@ -73,12 +73,12 @@ def stop(run: subprocess.Popen, name: str) -> dict:
 
 
 @pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
-@pytest.mark.parametrize("command", ["check", "lyrics", "dedupe --yes", "download {csv}", "missing -o {out}"])
+@pytest.mark.parametrize("command", ["check", "lyrics", "dedupe --yes", "download --from {csv}", "download --list -o {out}"])
 def test_a_long_command_stops(tmp_path, library, name, command):
     root, db = library
     before = {path: path.read_bytes() for path in root.rglob("*.flac")}
     arguments = [word.format(csv=tmp_path / "m.csv", out=tmp_path / "out.csv") for word in command.split()]
-    arguments.insert(2 if "download" in command else 1, root)
+    arguments += ["--library", root]
     run = start(SLOW, *arguments)
     while (line := run.stderr.readline()) and "at work" not in line:
         pass
@@ -101,7 +101,7 @@ def test_an_import_stops_and_goes_on(tmp_path, name):
         media.album = f"Alb{number}"
         media.save()
     before = {path: path.read_bytes() for path in source.rglob("*.flac")}
-    arguments = ("import", source, root, "--as-is", "--no-lyrics", "--no-check")
+    arguments = ("import", source, "--library", root, "--as-is", "--no-lyrics", "--no-check")
     main = "import sys; from tunedex.cli import main; sys.exit(main())"
     run = start(main, *arguments)
     while (line := run.stdout.readline()) and '"done"' not in line.partition('"path"')[0]:
@@ -131,7 +131,7 @@ def test_a_stop_between_the_copy_and_its_record(tmp_path):
     root, source = tmp_path / "lib", tmp_path / "in"
     noise(song := source / "Art/A/1.flac", title="One", track=1, album="Alb")
     main = "import sys; from tunedex.cli import main; sys.exit(main())"
-    arguments = ("import", source, root, "--as-is", "--no-lyrics", "--no-check")
+    arguments = ("import", source, "--library", root, "--as-is", "--no-lyrics", "--no-check")
     assert start(main, *arguments).wait(60) == 0
     [copy] = root.rglob("*.flac")
     db = config.organizer_library_db(root)

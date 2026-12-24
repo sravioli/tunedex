@@ -137,7 +137,7 @@ def test_import_log_summary():
         "asis /other/Album; /other/Album/CD2",
     ])
     assert importer.import_log_summary(log, Path("/src")) == [
-        "\nSkipped, no confident match (run `tunedex retry` to choose one) (1):",
+        "\nSkipped, no confident match (run `tunedex import --skipped` to choose one) (1):",
         "  Muse/Origin of Symmetry",
         "\nImported as-is, without a MusicBrainz match (1):",
         "  /other/Album",
@@ -774,18 +774,19 @@ def test_ui_commands(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: ran.append(commands))
     source, library = str(tmp_path / "src"), str(tmp_path / "lib")
+    named = f"--library={library}"
     site.start_import({"folders": [a, b], "partial": True, "force": False, "auto": "x"})
-    assert ran.pop() == (["import", source, library, "--partial", "--auto", f"--only={a}", f"--only={b}"],)
+    assert ran.pop() == (["import", source, named, "--partial", "--auto", f"--only={a}", f"--only={b}"],)
     site.start_import({"folders": [c, a], "release": "ID"})  # The release is for the album; A joins it.
-    assert ran.pop() == (["import", c, library, "--auto", "--release=ID"],
-                         ["import", source, library, "--auto", f"--only={a}"])
+    assert ran.pop() == (["import", c, named, "--auto", "--release=ID"],
+                         ["import", source, named, "--auto", f"--only={a}"])
     (tmp_path / "more" / "D").mkdir(parents=True)
     (tmp_path / "more" / "D" / "1.flac").touch()
     more, d = str(tmp_path / "more"), str(tmp_path / "more" / "D")
     site.save_settings({"library": library, "source": f"{source}\n {more}\n"})
     assert config.user_sources() == [Path(source), Path(more)]
     site.start_import({"folders": [a, d]})  # One run: a song in one source may complete an album in the other.
-    assert ran.pop() == (["import", source, library, f"--also={more}", "--auto", f"--only={a}", f"--only={d}"],)
+    assert ran.pop() == (["import", source, named, f"--also={more}", "--auto", f"--only={a}", f"--only={d}"],)
     for wrong in (f"{source}\n{a}", library, "/no/such"):  # Nested, the library itself, missing.
         with pytest.raises(ValueError):
             site.save_settings({"source": wrong})
@@ -1207,7 +1208,7 @@ def test_ui_changes_only_what_it_lists(tmp_path, monkeypatch):
     monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: ran.append(commands))
     folder = str(root / "Muse/Drones")
     site.start_tool({"tool": "remove", "folder": folder})
-    assert ran.pop() == (["remove", folder, str(root), "--yes"],)
+    assert ran.pop() == (["album", "remove", folder, f"--library={root}", "--yes"],)
     for bad in ({"tool": "remove", "folder": str(root)}, {"tool": "rematch", "folder": "/etc", "release": "x"},
                 {"tool": "replaced", "action": "delete", "paths": ["../x"]}, {"tool": "replaced", "action": "delete", "paths": []},
                 {"tool": "backup", "restore": "../x.zip"}):
@@ -1242,11 +1243,11 @@ def test_ui_removes_only_the_chosen_duplicates(tmp_path, monkeypatch):
     assert set(found) == {folder("Single"), folder("Album")} and found[folder("Album")]["kept"]["folder"] == folder("Deluxe")
     assert [song["title"] for song in found[folder("Album")]["songs"]] == ["a", "b"]
     site.start_tool({"tool": "dedupe", "folders": [folder("Album")]})
-    assert ran.pop() == (["dedupe", str(root), "--yes", "--no-fingerprint", f"--only={folder('Album')}"],)  # With the options of the search.
+    assert ran.pop() == (["dedupe", f"--library={root}", "--yes", "--no-fingerprint", f"--only={folder('Album')}"],)  # With the options of the search.
     found[folder("Single")]["reasons"].append("Single is incomplete")
     site.start_tool({"tool": "dedupe", "folders": [folder("Single"), folder("Album")]})  # The tick at Single is the person's word for it alone.
-    assert ran.pop() == (["dedupe", str(root), "--yes", "--no-fingerprint", f"--only={folder('Album')}"],
-                         ["dedupe", str(root), "--yes", "--no-fingerprint", "--force", f"--only={folder('Single')}"])
+    assert ran.pop() == (["dedupe", f"--library={root}", "--yes", "--no-fingerprint", f"--only={folder('Album')}"],
+                         ["dedupe", f"--library={root}", "--yes", "--no-fingerprint", "--force", f"--only={folder('Single')}"])
     for bad in ([], [folder("Deluxe")], [folder("Album"), "/etc"]):
         with pytest.raises(ValueError):
             site.start_tool({"tool": "dedupe", "folders": bad})
@@ -2235,7 +2236,7 @@ def test_check_tells_a_good_library_from_a_bad_one(tmp_path, monkeypatch, capsys
     shutil.copy(tmp_path / "b.db", db)
 
     def run(*options):
-        monkeypatch.setattr(sys, "argv", ["tunedex", "check", str(library), *options])
+        monkeypatch.setattr(sys, "argv", ["tunedex", "check", "--library", str(library), *options])
         code = cli.main()
         return code, capsys.readouterr().out
     code, out = run()
@@ -2351,7 +2352,7 @@ def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
     assert ran == [["A"]]
     second = site()  # The import that was cut off goes on, then the others.
     second.job.thread.join(5)
-    assert ran[1:] == [["A"], ["C"], ["--album=1c9f1380-2516-4fc9-a3e6-f9f61941d090"]] and second.job.asked() == []
+    assert ran[1:] == [["A"], ["C"], ["--only=1c9f1380-2516-4fc9-a3e6-f9f61941d090"]] and second.job.asked() == []
 
     # The repair that tunedex starts by itself gives way to them.
     gate.clear()
@@ -2484,7 +2485,7 @@ def test_what_nobody_shares_is_looked_for_every_day(tmp_path, monkeypatch, capsy
         assert discography.repair(site.library, db, [source]) == 0
         return searches
     discography.download([{"id": group, "title": "Showbiz", "kind": "Albums"} for group in (one, two)], site.library, db, [source])
-    monkeypatch.setattr(sys, "argv", ["tunedex", "download", str(site.outputs / "missing.csv"), str(site.library)])
+    monkeypatch.setattr(sys, "argv", ["tunedex", "download", "--from", str(site.outputs / "missing.csv"), "--library", str(site.library)])
     from tunedex import cli
     assert cli.main() == 1  # Nobody shares it.
     assert [(row["id"], row["title"], row["artist"], row["album"]) for row in site.state()["looking"]] == [

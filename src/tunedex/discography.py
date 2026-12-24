@@ -872,7 +872,7 @@ def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path
 def still_wanted(looking: dict[str, dict], library: Path, library_db: Path, items) -> dict[str, Wanted]:
     """The songs of `read_looking` that the library still lacks, and all that `songs_known` gives. `items`: the songs of the library."""
     songs = songs_known(library, library_db, items)
-    # Those of another list, as of `tunedex download CSV`. A suspect song is in `suspects_of` for as long as it is one.
+    # Those of another list, as of `tunedex download --from`. A suspect song is in `suspects_of` for as long as it is one.
     others = [Wanted(**one["song"]) for name, one in looking.items() if name not in songs and "song" in one and not one["song"]["suspect"]]
     return songs | {song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
 

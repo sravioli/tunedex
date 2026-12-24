@@ -105,7 +105,7 @@ def test_a_dry_run_changes_nothing(shelf, tmp_path, monkeypatch, capsys, command
     song = lyrics.Found("lrclib", "lrclib", "[00:01.00] New words")
     monkeypatch.setattr(lyrics, "search", lambda *_: (song, True))
     monkeypatch.setattr(lyrics.time, "sleep", lambda _: None)
-    words = {"remove": ["remove", folder], "rematch": ["rematch", folder, "--release", release], "replaced --restore": ["replaced", "--restore", old],
+    words = {"remove": ["album", "remove", folder], "rematch": ["album", "rematch", folder, "--release", release], "replaced --restore": ["replaced", "--restore", old],
              "replaced --delete": ["replaced", "--delete", old], "backup --restore": ["backup", "--restore", tmp_path / "old.zip"],
              "lyrics": ["lyrics"], "playlist": ["playlist", tmp_path / "Mine.csv"], "playlist, new": ["playlist", tmp_path / "Mine.csv"]}[command]
     config.save_user_settings({"library": str(root)})
@@ -131,8 +131,8 @@ def test_a_dry_run_finds_what_would_fail(shelf, tmp_path):
         albums.remove(root, db, data, root / "gone", yes=False, dry_run=True)
 
 
-@pytest.mark.parametrize("command", [["remove", "{folder}", "{root}", "--yes"], ["dedupe", "{root}", "--yes"],
-                                     ["import", "{source}", "{root}", "--auto", "--no-lyrics"], ["lyrics", "{root}"]])
+@pytest.mark.parametrize("command", [["album", "remove", "{folder}", "--library={root}", "--yes"], ["dedupe", "--library={root}", "--yes"],
+                                     ["import", "{source}", "--library={root}", "--auto", "--no-lyrics"], ["lyrics", "--library={root}"]])
 def test_nothing_changes_while_the_drive_is_not_there(shelf, tmp_path, command):
     root, db, folder = shelf
     root.rename(tmp_path / "unplugged")

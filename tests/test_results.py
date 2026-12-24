@@ -40,14 +40,14 @@ def test_a_server_that_is_off_is_no_wrong_use(library, tmp_path, monkeypatch, ca
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
     config.save_user_settings({"slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
     (tmp_path / "m.csv").write_text('"Track Name","Artist Name(s)"\n"Uno","Muse"\n')
-    assert run(monkeypatch, "download", tmp_path / "m.csv", root) == 1
+    assert run(monkeypatch, "download", "--from", tmp_path / "m.csv", "--library", root) == 1
     assert "slskd does not answer" in capsys.readouterr().err
 
     monkeypatch.setattr(discography._api().__class__, "get_json", lambda *_, **__: (_ for _ in ()).throw(NoConnection("down")))
-    assert run(monkeypatch, "discography", "Muse", root) == 1
+    assert run(monkeypatch, "discography", "Muse", "--library", root) == 1
     err = capsys.readouterr().err
     assert "MusicBrainz did not answer" in err and "usage:" not in err
-    assert run(monkeypatch, "download", tmp_path / "nothing.csv", root) == 2  # This one is wrong use.
+    assert run(monkeypatch, "download", "--from", tmp_path / "nothing.csv", "--library", root) == 2  # This one is wrong use.
 
 
 def test_a_download_that_nobody_shares_is_a_problem(monkeypatch):
@@ -117,7 +117,7 @@ def test_a_preview_sends_no_notification(library, tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(notify, "send", sent.append)
     monkeypatch.setattr(importer, "preview_albums", lambda *_: 0)
-    assert run(monkeypatch, "import", tmp_path / "src", root, "--auto", "--dry-run", "--notify") == 0
+    assert run(monkeypatch, "import", tmp_path / "src", "--library", root, "--auto", "--dry-run", "--notify") == 0
     assert sent == []
 
 
