@@ -24,3 +24,4 @@ in a browser). All are built. Add new ones here.
 | Errors | Stay until closed | They were gone before one could read them |
 | Side box: "Show problems", also for imports and downloads | In the page, without a mockup | Asked for later: "Finished with problems" did not say which |
 | Inbox: "Did not start" | In the page, without a mockup | A task of the queue that cannot start after a restart was dropped without a word |
+| Album and "Needs attention": "Find missing songs" | In the page, without a mockup | Without the titles there is no download button, and the notice sent the person to another page |
