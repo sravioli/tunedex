@@ -26,6 +26,7 @@ from beets.library import Library
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
+from send2trash import send2trash
 
 from . import auto, dedupe, discography, fingerprint, progress, soulseek, strays
 from .backup import output_dir
@@ -40,6 +41,7 @@ from .config import (
     user_setting,
     user_sources,
     verdicts_path,
+    write_whole,
 )
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
@@ -192,10 +194,8 @@ class Job:
         """Call it with the lock."""
         if self.queue_file:
             requests = self.asked()[1 if self.stopping and self.request else 0:]  # Without the one being stopped.
-            temporary = self.queue_file.with_suffix(".tmp")
             try:
-                temporary.write_text(json.dumps(requests), encoding="utf-8")
-                temporary.replace(self.queue_file)
+                write_whole(self.queue_file, json.dumps(requests))
             except OSError as exc:  # The disk may be full: the downloads go on all the same.
                 print(f"The queue is not saved: {exc}", file=sys.stderr)
 
@@ -435,14 +435,16 @@ class Site:
                 return set()
         # Or their downloads would count as lost, and tunedex would get them again.
         albums, before = discography.downloads_of([read_folder(path) for path in paths], self.library_db), songs_here()
-        try:
-            result = subprocess.run(["gio", "trash", "--", *folders], capture_output=True, text=True, errors="replace", check=False)
-        except FileNotFoundError:
-            raise ValueError("the gio command is needed to move files to the trash") from None
+        problems = []
+        for path in paths:
+            try:
+                send2trash(path)
+            except OSError as exc:  # The others go all the same.
+                problems.append(f"{path.name} cannot be moved to the trash: {exc}")
         gone = {path for path in paths if not path.exists()}
         discography.set_hidden(self.library_db, {albums[path] for path in gone if path in albums} | (before - songs_here()), True)
-        if result.returncode:
-            raise ValueError(result.stderr.strip() or "the files could not be moved to the trash")
+        if problems:
+            raise ValueError("; ".join(problems))
 
     def duplicates_now(self, albums: list[dict]) -> list[dict] | None:
         """The duplicates found, without those where either album has changed since."""

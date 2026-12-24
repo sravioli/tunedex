@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 from mutagen import File as MutagenFile
 
+from .config import write_whole
 from .diff import track_quality
 
 # Of 70 songs, 66 made from MP3 320 drop by more, and no genuine one. Those made from MP3 V0 and AAC 256
@@ -139,7 +140,5 @@ class Verdicts:
             fcntl.flock(lock, fcntl.LOCK_EX)
             merged = {path: entry for path, entry in self._read().items() if path not in self.changed}
             merged |= {path: self.entries[path] for path in self.changed if path in self.entries}
-            temporary = self.record.with_suffix(".tmp")
-            temporary.write_text(json.dumps(merged, indent=0), encoding="utf-8")
-            temporary.replace(self.record)
+            write_whole(self.record, json.dumps(merged, indent=0))
         self.changed.clear()

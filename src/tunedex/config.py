@@ -5,12 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import subprocess
 import sys
 import time
 import tomllib
 from pathlib import Path
+
+import platformdirs
+import tomlkit
 
 from . import progress
 
@@ -240,10 +242,7 @@ ignore: [".*", "*~", "System Volume Information", "lost+found", "*(HTOA)*"]
 
 
 def organizer_data_dir() -> Path:
-    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    database_dir = data_home / "tunedex"
-    database_dir.mkdir(parents=True, exist_ok=True)
-    return database_dir.resolve()  # The file lists hold resolved paths.
+    return platformdirs.user_data_path("tunedex", ensure_exists=True).resolve()  # The file lists hold resolved paths.
 
 
 def organizer_library_db(destination: Path) -> Path:
@@ -268,7 +267,7 @@ def write_config(destination: Path, library_db: Path, **options) -> Path:
     return config_path
 
 
-CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "tunedex" / "config.toml"
+CONFIG_PATH = platformdirs.user_config_path("tunedex") / "config.toml"
 
 
 # "Artist - Album" lines: albums the user found only in 16-bit on Qobuz. `tunedex hi-res` hides them.
@@ -302,50 +301,41 @@ SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
 SETTINGS = ("library", "source", "old", "keep", "prefer", "slskd_url", *SECRETS)
 
 
-def value_end(lines: list[str], start: int, end: int) -> int:
-    """The line after the setting at `start`: a list may take several lines."""
-    for stop in range(start + 1, end + 1):
-        try:
-            tomllib.loads("\n".join(lines[start:stop]))
-            return stop
-        except tomllib.TOMLDecodeError:
-            continue
-    return start + 1
+def write_whole(path: Path, text: str, mode: int | None = None) -> None:
+    """Write a file so that nobody ever finds half of it, for example after a full disk."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    if mode is not None:
+        temporary.touch(mode=0o600)
+        temporary.chmod(mode)  # Before the text is in it: it may hold secrets.
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
 
 
 def save_user_settings(values: dict[str, str | list[str]]) -> None:
     """Set settings in CONFIG_PATH (an empty value removes one). The other lines, comments included, stay."""
     text = CONFIG_PATH.read_text(encoding="utf-8") if CONFIG_PATH.exists() else ""
-    before = tomllib.loads(text)
-    lines = text.splitlines()
+    settings = tomlkit.parse(text)
     for name, value in values.items():
         if name not in SETTINGS:
             raise ValueError(f"unknown setting {name!r}")
-        # Only the top of the file: below a [table] header the same name is another setting.
-        end = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), len(lines))
-        line_of = next((i for i, line in enumerate(lines[:end]) if re.match(rf"\s*{name}\s*=", line)), None)
-        new = [f"{name} = {json.dumps(value, ensure_ascii=False)}"] if value else []
-        if line_of is not None:
-            lines[line_of:value_end(lines, line_of, end)] = new
-        else:
-            lines[end:end] = new
-    text = "\n".join(lines) + "\n"
-    # A file written by hand in an unusual way (a quoted name): refuse rather than break it.
-    expected = {name: value for name, value in (before | values).items() if value or name not in values}
-    try:
-        written = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        written = None
-    if written != expected:
+        old = settings.get(name)
+        if not value:
+            settings.pop(name, None)
+            continue
+        if isinstance(old, list) and isinstance(value, list):  # Line by line, for the comments between them.
+            for index in reversed(range(len(old))):
+                if old[index] not in value:
+                    del old[index]
+            old.extend(one for one in value if one not in old)
+        if old != value:
+            settings[name] = value
+    expected = {name: value for name, value in (tomllib.loads(text) | values).items() if value or name not in values}
+    if tomllib.loads(text := tomlkit.dumps(settings)) != expected:
         raise ValueError(f"cannot change {CONFIG_PATH} safely: edit it by hand")
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     target = CONFIG_PATH.resolve()  # It may be a link into a dotfiles folder.
-    temporary = target.with_name(target.name + ".tmp")
-    temporary.touch(mode=0o600)  # It may hold secrets.
-    if target.exists() and not any(name in expected for name in SECRETS):
-        temporary.chmod(target.stat().st_mode & 0o777)
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(target)
+    secret = any(name in expected for name in SECRETS) or not target.exists()
+    write_whole(target, text, mode=0o600 if secret else target.stat().st_mode & 0o777)
 
 
 def configured_library() -> Path | None:

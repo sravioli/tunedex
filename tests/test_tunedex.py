@@ -750,14 +750,12 @@ def test_settings_are_saved_in_place(tmp_path, monkeypatch):
     path.write_text('source = [  # mine\n  "/x",\n  "/y",\n]\nkeep = "clean"\n')
     assert config.user_sources() == [Path("/x"), Path("/y")]
     config.save_user_settings({"source": ["/y", "/z"]})
-    assert path.read_text() == 'source = ["/y", "/z"]\nkeep = "clean"\n'
-    odd = '"library" = "/a"\n'
-    path.write_text(odd)
-    with pytest.raises(ValueError):
-        config.save_user_settings({"library": "/b"})
-    with pytest.raises(ValueError):
-        config.save_user_settings({"other": "x"})
-    assert path.read_text() == odd
+    assert path.read_text() == 'source = [  # mine\n  "/y",\n  "/z",\n]\nkeep = "clean"\n'
+    path.write_text(broken := 'library = "/a\n')
+    for name in ("library", "other"):
+        with pytest.raises(ValueError):
+            config.save_user_settings({name: "/b"})
+    assert path.read_text() == broken
 
 
 def test_ui_commands(tmp_path, monkeypatch):
@@ -2424,7 +2422,6 @@ def test_page_knows_which_folders_hold_songs_of_an_album(tmp_path, monkeypatch):
 
 
 def test_folders_leave_the_list(tmp_path, monkeypatch):
-    from types import SimpleNamespace
 
     from tunedex import auto, discography, ui
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
@@ -2454,14 +2451,11 @@ def test_folders_leave_the_list(tmp_path, monkeypatch):
 
     moved = []
 
-    def gio(command, **options):
-        assert command[:3] == ["gio", "trash", "--"]
-        for folder in command[3:]:
-            if folder == c:
-                return SimpleNamespace(returncode=1, stderr="no trash here\n")
-            moved.append(shutil.move(folder, trash))
-        return SimpleNamespace(returncode=0, stderr="")
-    monkeypatch.setattr(ui.subprocess, "run", gio)
+    def send2trash(folder):
+        if str(folder) == c:
+            raise OSError("no trash here")
+        moved.append(shutil.move(folder, trash))
+    monkeypatch.setattr(ui, "send2trash", send2trash)
     monkeypatch.setattr(discography, "downloads_of", lambda folders, db: {folder.path: f"group {folder.path.name}" for folder in folders})
     site.trash([b, d])
     assert names() == ["A", "C"] and len(moved) == 2
