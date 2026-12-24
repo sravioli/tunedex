@@ -47,10 +47,11 @@ class Wanted:
     duration: float | None
     isrc: str
     uri: str = ""  # spotify:track:ID
-    link: str = ""  # Web page of a track without a Spotify URI (MusicBrainz, for `tunedex download --list`).
+    link: str = ""  # Web page of a track without a Spotify URI: MusicBrainz.
     # For a song that replaces a suspect track of the library:
     since: float = 0  # When that track was added: an older download is not the new copy.
     suspect: tuple[int, int] | None = None  # Its bit depth and sample rate.
+    recording: str = ""  # MusicBrainz ID.
 
     def __str__(self) -> str:
         return f"{', '.join(self.artists)} - {self.title} ({self.album})"
@@ -75,6 +76,7 @@ class Track:
     isrcs: set[str]
     path: Path
     quality: tuple[int, int]  # Bit depth, sample rate.
+    recording: str = ""  # MusicBrainz ID.
 
 
 def title_key(title: str) -> str:
@@ -123,7 +125,7 @@ def library_tracks(library: Path, library_db: Path) -> list[Track]:
             tracks.append(Track(
                 title=item.title, artist=norm_match(f"{item.artist} {item.albumartist}"), album=item.album,
                 duration=item.length, isrcs={isrc.strip().upper() for isrc in (item.get("isrc") or "").split(";") if isrc.strip()},
-                path=path, quality=(item.bitdepth or 0, item.samplerate or 0),
+                path=path, quality=(item.bitdepth or 0, item.samplerate or 0), recording=item.mb_trackid or "",
             ))
     return tracks
 
@@ -147,16 +149,21 @@ def best(wanted: Wanted, candidates: list[Track]) -> Track:
 
 
 def match(wanted: list[Wanted], tracks: list[Track]) -> list[tuple[Wanted, Track | None, str]]:
-    """Each wanted track with its library track (or None) and how it matched: isrc, title or close title."""
+    """Each wanted track with its library track (or None) and how it matched: recording, isrc, title or close title."""
+    by_recording: dict[str, list[Track]] = {}
     by_isrc: dict[str, list[Track]] = {}
     by_title: dict[str, list[Track]] = {}
     for track in tracks:
+        by_recording.setdefault(track.recording, []).append(track)
         for isrc in track.isrcs:
             by_isrc.setdefault(isrc, []).append(track)
         by_title.setdefault(title_key(track.title), []).append(track)
 
     results = []
     for song in wanted:
+        if song.recording and song.recording in by_recording:
+            results.append((song, best(song, by_recording[song.recording]), "recording"))
+            continue
         if song.isrc in by_isrc:
             results.append((song, best(song, by_isrc[song.isrc]), "isrc"))
             continue
@@ -267,6 +274,27 @@ def write_missing(path: Path, missing: list[Wanted]) -> bool:
     return True
 
 
+def write_missing_lists(folder: Path, name: str, missing: list[Wanted]) -> None:
+    for suffix in ("csv", "m3u8"):
+        if write_missing(path := folder / f"{name} - missing.{suffix}", missing):
+            print(f"The missing tracks as {suffix.upper()}: {path}")
+
+
+def show_missing(missing: list[Wanted]) -> None:
+    if missing:
+        print(f"\nWARNING: {len(missing)} track(s) are not in the library:", file=sys.stderr)
+        for song in missing:
+            print(f"  {song}", file=sys.stderr)
+
+
+def show_close(results: list[tuple[Wanted, Track | None, str]], library: Path) -> None:
+    close = [(song, track) for song, track, how in results if how == "close title"]
+    if close:
+        print(f"Matched by a similar title ({len(close)}), check these:")
+        for song, track in close:
+            print(f"  {song}\n    -> {os.path.relpath(track.path, library)}")
+
+
 # ---- Smart playlists
 
 SMART = "#TUNEDEX:smart"  # In every playlist that tunedex keeps current. Only these are replaced or removed.
@@ -278,11 +306,11 @@ def file_name(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name).rstrip(". ")
 
 
-def is_smart(path: Path) -> bool:
+def is_smart(path: Path, mark: str = SMART) -> bool:
     """Also by its name: a copy that the person made under another one is theirs."""
     with suppress(OSError), path.open(encoding="utf-8", errors="replace") as file:
         lines = [file.readline().strip() for _ in range(3)]
-        return SMART in lines and any(file_name(line.removeprefix("#PLAYLIST:")).casefold() == path.stem.casefold() for line in lines if line.startswith("#PLAYLIST:"))
+        return mark in lines and any(file_name(line.removeprefix("#PLAYLIST:")).casefold() == path.stem.casefold() for line in lines if line.startswith("#PLAYLIST:"))
     return False
 
 
@@ -409,11 +437,7 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
     results = match(wanted, library_tracks(library, library_db))
     matched = [(song, track) for song, track, _ in results if track]
 
-    close = [(song, track) for song, track, how in results if how == "close title"]
-    if close:
-        print(f"Matched by a similar title ({len(close)}), check these:")
-        for song, track in close:
-            print(f"  {song}\n    -> {os.path.relpath(track.path, library)}")
+    show_close(results, library)
 
     text = m3u8_text(output, name, matched)
     records.data(dry_run=dry_run)
@@ -434,10 +458,7 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
     records.data(file=str(output), missing=list(map(song_data, missing)))
     print(f"\nPlaylist {status}: {output}\n{len(matched)} of {len(wanted)} track(s) found in the library.",
           flush=True)
-    if missing:
-        print(f"\nWARNING: {len(missing)} track(s) are not in the library:", file=sys.stderr)
-        for song in missing:
-            print(f"  {song}", file=sys.stderr)
+    show_missing(missing)
     if dry_run:
         return 0
     # Next to the CSV, not in the library: it must not be copied to the phone with the music.
@@ -446,9 +467,44 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         if write_missing_links(links_path, missing):
             print(f"\nSpotify links of the missing tracks: {links_path}\n"
                   "Copy them all and paste them into an empty playlist in the Spotify desktop app.")
-        for suffix in ("csv", "m3u8"):
-            if write_missing(path := csv_path.with_name(f"{name} - missing.{suffix}"), missing):
-                print(f"The missing tracks as {suffix.upper()}: {path}")
+        write_missing_lists(csv_path.parent, name, missing)
     except OSError as exc:
         print(f"Cannot write the list of missing tracks: {exc}", file=sys.stderr)
+    return 0
+
+
+# ---- Playlists from ListenBrainz
+
+RECOMMENDED = "#TUNEDEX:ListenBrainz"  # In every playlist made from there: only these are replaced without a question.
+
+
+def recommended(lists: dict[str, list[Wanted]], library: Path, library_db: Path, folder: Path, assume_yes: bool, dry_run: bool) -> int:
+    """Make a playlist of each of `lists` (see `discover.recommended`). The lists of missing songs go to `folder`."""
+    records.data(dry_run=dry_run)
+    if not lists:
+        print("ListenBrainz has no playlists for you now. It makes them from time to time, once it knows some weeks of your listening.")
+        return 0
+    tracks = library_tracks(library, library_db)
+    found = {name: match(wanted, tracks) for name, wanted in lists.items()}
+    texts = {library / f"{name}.m3u8": m3u8_text(library / f"{name}.m3u8", name, matched).replace("\n", f"\n{RECOMMENDED}\n", 1)
+             for name, results in found.items() if (matched := [(song, track) for song, track, _ in results if track])}
+    if theirs := [path.name for path in texts if path.exists() and not is_smart(path, RECOMMENDED)]:
+        print(f"Not from ListenBrainz, but with the same name: {', '.join(theirs)}", flush=True)
+        if not assume_yes and not dry_run:
+            ask.confirm("Replace them?", "use --yes to replace them, or --dry-run", "No playlist is changed.")
+    try:
+        for name, results in found.items():
+            path, missing = library / f"{name}.m3u8", [song for song, track, _ in results if not track]
+            print(f"\n{name}: {len(results) - len(missing)} of {len(results)} track(s) found in the library."
+                  + ("" if path in texts else " No playlist is written."))
+            show_close(results, library)
+            show_missing(missing)
+            if not dry_run:
+                if path in texts:
+                    write_whole(path, texts[path])
+                folder.mkdir(exist_ok=True)
+                write_missing_lists(folder, name, missing)
+            records.data(playlists=[{"name": name, "file": str(path) if path in texts else None, "missing": list(map(song_data, missing))}])
+    except OSError as exc:
+        raise Failed(f"cannot write the playlists: {exc}") from exc
     return 0

@@ -32,4 +32,4 @@ in a browser). All are built. Add new ones here.
 | Discover before a search: "New from your artists", "Artists you may like", "Hidden by you" | In the page, without a mockup | Asked for later. It was empty until a search. It uses the parts of the Inbox |
 | Player for songs and previews, above the box of the task | In the page, without a mockup | Asked for later. It is the browser's own player, so the keyboard and a screen reader can use it |
 | "Play" on albums, songs, suspect songs and replaced files; "Compare" on replaced files | In the page, without a mockup | Asked for later. "Is this song fine?" and "Delete for good" could not be answered by ear |
-| Settings: "Phone"; Tools: "Copy for the phone", "Smart playlists" | In the page, without a mockup | Asked for later. They use the parts of Settings and Tools |
+| Settings: "Phone"; Tools: "Copy for the phone", "Smart playlists", "Playlists from ListenBrainz" | In the page, without a mockup | Asked for later. They use the parts of Settings and Tools |

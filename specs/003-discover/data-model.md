@@ -32,7 +32,7 @@ The present table `answers`, kept for 30 days as now. New questions:
 
 ## Setting
 
-`Setting.listenbrainz_user`: a name, no secret. In `config.toml`, `tunedex config` and Settings on the page.
+`Setting.listenbrainz_user`: a name, no secret. What looks like a token is refused. In `config.toml`, `tunedex config` and Settings on the page.
 
 ## Given, not stored
 
@@ -45,4 +45,4 @@ The present table `answers`, kept for 30 days as now. New questions:
 
 ## Playlist file
 
-As now, with one more line after `#PLAYLIST:`: `#TUNEDEX:ListenBrainz`. Players pass over it. It is how tunedex knows its own file.
+As now, with one more line after `#EXTM3U`: `#TUNEDEX:ListenBrainz`. Players pass over it. It is how tunedex knows its own file.

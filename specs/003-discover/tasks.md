@@ -70,8 +70,6 @@ one, and open another.
 
 ## Phase 5: User Story 3 - Playlists from what I listen to (P3)
 
-**On hold since 2026-12-25**: ListenBrainz now answers programs without a personal token with a browser check. See decision 1 in [DECISIONS.md](../DECISIONS.md).
-
 **Goal**: playlist files from ListenBrainz, matched by recording.
 
 **Independent Test**: with a made-up answer that has a song of the library under the same recording, one under another recording of the same song, and one that is not
@@ -79,16 +77,16 @@ there, make the playlist and look at the file and the list of missing songs.
 
 ### Tests
 
-- [ ] T023 [P] [US3] Test in `tests/test_tunedex.py`, beside the playlist tests: the recording counts before the ISRC and the title; without one all is as before, also a `Wanted` that an older version saved; the newest of each kind with an expiry that is not past; the names of the files by kind, also for one with `/`; the separate names of the artists; a file from ListenBrainz is replaced without a question, for others there is one question before anything is written, and after "no", without a terminal or if one playlist cannot be read nothing is; no file without a song, and the missing ones are listed in both files; an unknown name changes nothing (FR-018, FR-019, FR-020, FR-021, SC-006)
-- [ ] T024 [P] [US3] Test in `tests/test_config.py` and `tests/test_cli.py`: `Setting.listenbrainz_user` of `data-model.md`, in `config` and in the answer for the page; `playlist --listenbrainz` with its data and codes, and not together with a CSV, `--output` or `--name` (FR-017, FR-024)
-- [ ] T025 [P] [US3] Test the tool and the setting in `tests/test_page.py` and `tests/test_accessibility.py`: the task, and without a name the reason and the way to Settings; opening the page makes no playlist (FR-017, FR-022, FR-023)
+- [X] T023 [P] [US3] Test in `tests/test_discover.py`: the recording counts before the ISRC and the title; without one all is as before, also a `Wanted` that an older version saved; the newest of each kind with an expiry that is not past; the names of the files by kind, also for one with `/`; the separate names of the artists; a file from ListenBrainz is replaced without a question, for others there is one question before anything is written, and after "no", without a terminal or if one playlist cannot be read nothing is; no file without a song, and the missing ones are listed in both files; an unknown name changes nothing (FR-018, FR-019, FR-020, FR-021, SC-006)
+- [X] T024 [P] [US3] Test in `tests/test_config.py` and `tests/test_cli.py`: `Setting.listenbrainz_user` of `data-model.md`, in `config` and in the answer for the page; `playlist --listenbrainz` with its data and codes, and not together with a CSV, `--output` or `--name` (FR-017, FR-024)
+- [X] T025 [P] [US3] Test the tool and the setting in `tests/test_page.py` and `tests/test_accessibility.py`: the task, and without a name the reason and the way to Settings; opening the page makes no playlist (FR-017, FR-022, FR-023)
 
 ### Code
 
-- [ ] T026 [US3] Add `Setting.listenbrainz_user` of `data-model.md` to `src/tunedex/config.py` (needs T024)
-- [ ] T027 [US3] Add the recording to `Wanted`, `Track` and `match` in `src/tunedex/playlist.py`, move the part of `run` after the reading into `make`, and add the playlists of ListenBrainz, as in research 7 and with `Playlist.file` and `Playlist.missing` of `data-model.md` (needs T023, T026)
-- [ ] T028 [US3] Add `--listenbrainz` to `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T024, T027)
-- [ ] T029 [US3] Add the tool to `src/tunedex/ui.py`, and the tool and the setting to `src/tunedex/page/page.js` (needs T022, T025, T028)
+- [X] T026 [US3] Add `Setting.listenbrainz_user` of `data-model.md` to `src/tunedex/config.py` (needs T024)
+- [X] T027 [US3] Add the recording to `Wanted`, `Track` and `match` in `src/tunedex/playlist.py`, move the part of `run` after the reading into `make`, and add the playlists of ListenBrainz, as in research 7 and with `Playlist.file` and `Playlist.missing` of `data-model.md` (needs T023, T026)
+- [X] T028 [US3] Add `--listenbrainz` to `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T024, T027)
+- [X] T029 [US3] Add the tool to `src/tunedex/ui.py`, and the tool and the setting to `src/tunedex/page/page.js` (needs T022, T025, T028)
 
 **Checkpoint**: Story 3 of `quickstart.md`.
 

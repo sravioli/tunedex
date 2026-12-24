@@ -107,7 +107,7 @@ one. The commands work on the `library` of the settings; `--library DIR` names a
 | `tunedex replaced` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
 | `tunedex lyrics` | Look for better lyrics for every track (for example, after an interrupted import). `--force`: also check the tracks that have a time for each word. |
 | `tunedex diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. Changes nothing. |
-| `tunedex playlist [CSV]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. `--smart`: playlists that keep themselves up to date (see "Smart playlists"). |
+| `tunedex playlist [CSV]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. `--smart`: playlists that keep themselves up to date (see "Smart playlists"). `--listenbrainz`: those that ListenBrainz makes for you (see "Playlists from ListenBrainz"). |
 | `tunedex phone` | Keep a smaller copy of the library in a folder, and with `--push` on the phone (see "The copy for the phone"). |
 | `tunedex backup` | Save the database, the import history and your marks in a zip file. `--restore FILE` puts them back. |
 | `tunedex config [NAME[=VALUE]...]` | Show or change the settings (see above). |
@@ -263,6 +263,7 @@ turns, those with the most albums first, so that each side of your taste gets it
 |---|---|---|
 | MusicBrainz | The IDs of your artists | Once a day, and with "Look now" |
 | ListenBrainz | The IDs of up to 50 of your artists, and of those that people hear with them | Only with `tunedex discover` or the button |
+| ListenBrainz | Your name there | Only with `tunedex playlist --listenbrainz` or its button |
 | Deezer | The ID of one artist; your browser gets the preview from there | Only with "Listen" |
 
 ### The copy for the phone
@@ -291,6 +292,20 @@ The folder must be there already: so an unplugged disk is not mistaken for an em
 
 `tunedex playlist --smart` makes "Added in the last 30 days", "24-bit" and one playlist for each genre in the library folder. Each import and each phone copy brings them up to date. To end that, delete them all.
 A playlist of yours with one of these names stays as it is.
+
+### Playlists from ListenBrainz
+
+[ListenBrainz](https://listenbrainz.org) makes playlists for you ("Daily Jams", "Weekly Jams", "Weekly Exploration") if your player sends it what you listen to. It needs some weeks of that first, and does not make each kind every week.
+
+```sh
+tunedex config listenbrainz_user=NAME # your name there; tunedex needs no token
+tunedex playlist --listenbrainz # or "Playlists from ListenBrainz" in Settings > Tools
+```
+
+This makes a playlist in the library folder of the songs that you have, matched by their MusicBrainz ID, then as those from Spotify. Run it again when there are new ones: it replaces its own files,
+and asks before it replaces a playlist of yours that has the same name. The songs that you lack are in `NAME - missing.csv`, under "Files made here" on the page; `tunedex download --from FILE` gets them.
+
+These playlists are public at ListenBrainz: everyone who knows your name there can see them, and what you listen to.
 
 ### Fake quality
 
@@ -340,7 +355,7 @@ imports with their logs, as long as systemd keeps those.
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
 - **Discover**: what is new from your artists, and artists you may like, with previews. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page), runs the tools, and holds the files they made.
-  "Copy for the phone" and "Smart playlists" are there too. "Find duplicate albums" lists them, and you choose which ones to remove.
+  "Copy for the phone", "Smart playlists" and "Playlists from ListenBrainz" are there too. "Find duplicate albums" lists them, and you choose which ones to remove.
 
 Two more settings:
 

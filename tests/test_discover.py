@@ -6,15 +6,15 @@ import socket
 import sys
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
 from requests.exceptions import ConnectionError as Offline
-from requests.exceptions import HTTPError, RetryError, Timeout
+from requests.exceptions import HTTPError, JSONDecodeError, RetryError, Timeout
 
-from tunedex import auto, backup, cli, config, discography, discover, notify, strays
+from tunedex import ask, auto, backup, cli, config, discography, discover, notify, playlist, strays
 
 
 def mbid(number: int) -> str:
@@ -546,3 +546,113 @@ def test_previews(listenbrainz, monkeypatch):
             discover.listen(MUSE)
     listenbrainz.top, listenbrainz.down = {"error": {"code": 800}}, {}
     assert discover.listen(MUSE) == []
+
+
+# ---- Playlists from ListenBrainz
+
+def made_for(number, kind, days, left, songs, naive=False):
+    """A playlist as ListenBrainz gives it, `days` old and good for `left` more days (None: it does not expire)."""
+    now = datetime.now(timezone.utc)
+    ends = None if left is None else now + timedelta(days=left)
+    about = {"algorithm_metadata": {"source_patch": kind}} | ({"expires_at": (ends.replace(tzinfo=None) if naive else ends).isoformat()} if ends else {})
+    tracks = [{"identifier": [f"https://musicbrainz.org/recording/{one}"], "title": title, "creator": " feat. ".join(artists), "album": "Somewhere", "duration": 200000,
+               "extension": {"https://musicbrainz.org/doc/jspf#track": {"additional_metadata": {"artists": [{"artist_credit_name": name} for name in artists]}}}}
+              for one, title, *artists in songs]
+    return {"playlist": {"identifier": f"https://listenbrainz.org/playlist/{mbid(number)}", "title": f"{kind} for someone", "date": (now - timedelta(days=days)).isoformat(),
+                         "extension": {"https://musicbrainz.org/doc/jspf#playlist": {"additional_metadata": about}}, "track": tracks}}
+
+
+@pytest.fixture
+def made(monkeypatch):
+    """`lists`: what ListenBrainz made for the name "some one". An address with a text in `down` raises what is there."""
+    service = SimpleNamespace(lists=[], down={}, asked=[])
+
+    def request(method, url, params=None, timeout=None, headers=None):
+        assert method == "GET" and timeout and set(headers) == {"User-Agent"}
+        service.asked.append(url)
+        for text, error in service.down.items():
+            if text in url:
+                raise error
+        if url.endswith("/createdfor"):
+            answer = {"playlists": [{"playlist": one["playlist"] | {"track": []}} for one in service.lists]}
+        else:
+            answer = next(one for one in service.lists if one["playlist"]["identifier"].endswith(url.rpartition("/")[2]))
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: answer)
+    monkeypatch.setattr(discover.requests, "request", request)
+    monkeypatch.setattr(discover, "PAUSE", 0)
+    return service
+
+
+def test_the_playlists_for_a_name(made):
+    song = [(mbid(501), "Starlight", "Muse", "Guest")]
+    made.lists = [made_for(1, "weekly-jams", 9, 5, song), made_for(2, "weekly-jams", 2, 12, song, naive=True), made_for(3, "weekly-exploration", 2, 12, []), made_for(4, "daily-jams", 20, -1, song),
+                  made_for(5, "top-discoveries-for-year", 300, None, song), made_for(6, "../../Etc/x", 1, 5, []), made_for(7, "///", 1, 5, song)]
+    found = discover.recommended("some one/?")
+    assert set(found) == {"Weekly Jams", "Weekly Exploration", "Etc X"}  # The newest of each kind that has an end which is not past.
+    assert made.asked[0].endswith("/1/user/some%20one%2F%3F/playlists/createdfor") and len(made.asked) == 4 and any(mbid(2) in url for url in made.asked)
+    one, = found["Weekly Jams"]
+    assert (one.title, one.artists, one.duration, one.recording, one.link) == ("Starlight", ["Muse", "Guest"], 200.0, mbid(501), f"https://musicbrainz.org/recording/{mbid(501)}")
+
+
+@pytest.mark.parametrize(("where", "error", "text"), [
+    ("createdfor", HTTPError("404", response=SimpleNamespace(status_code=404)), "^ListenBrainz does not know the name someone$"), ("createdfor", Offline("down"), "^ListenBrainz did not answer. Is"),
+    ("/playlist/", HTTPError("503"), "did not answer as it should: 503"), ("createdfor", JSONDecodeError("x", "<html>", 0), "web page")])
+def test_no_playlists_from_listenbrainz(library, made, tunedex, where, error, text):
+    library.add("Muse", "Showbiz", MUSE)
+    config.change_settings({"listenbrainz_user": "someone"})
+    made.lists, made.down = [made_for(1, "weekly-jams", 1, 5, [])], {where: error}
+    with pytest.raises(config.Failed, match=text):
+        discover.recommended("someone")
+    assert tunedex("playlist", "--listenbrainz")[0] == 1 and not list(library.root.glob("*.m3u8"))
+
+
+@pytest.fixture
+def heard(library, made):
+    """A library with songs of both playlists, and the setting."""
+    for title, recording in (("Drones", 501), ("Absolution", 502)):
+        album = library.add("Muse", title, MUSE, mb_trackid=mbid(recording))
+        for item in album.items():
+            item.filepath.parent.mkdir(parents=True)
+            item.filepath.touch()
+    made.lists = [made_for(1, "weekly-jams", 1, 5, [(mbid(502), "Named otherwise", "Someone else"), (mbid(900), "Drones 1 (feat. Guest)", "Muse"), (mbid(901), "Not here", "Muse")]),
+                  made_for(2, "weekly-exploration", 1, 5, [(mbid(902), "Unknown", "Nobody")])]
+    return library.root
+
+
+def test_the_command_for_playlists_from_listenbrainz(library, made, heard, tunedex, monkeypatch):
+    jams, files = heard / "Weekly Jams.m3u8", config.output_dir(library.db)
+    code, _, _, err = tunedex("playlist", "--listenbrainz")
+    assert code == 2 and "listenbrainz_user=" in err and not made.asked
+    config.change_settings({"library": str(heard), "listenbrainz_user": "someone"})
+    for more in ("--smart", "--name=x", "--output=x.m3u8", "some.csv"):
+        assert tunedex("playlist", "--listenbrainz", more)[0] == 2
+    assert not made.asked and tunedex("playlist", "--listenbrainz", "--dry-run")[0] == 0 and not jams.exists() and not files.exists()
+
+    code, data, _, _ = tunedex("playlist", "--listenbrainz")
+    assert code == 0 and [(one["name"], one["file"], [song["title"] for song in one["missing"]]) for one in data["playlists"]] == [
+        ("Weekly Jams", str(jams), ["Not here"]), ("Weekly Exploration", None, ["Unknown"])]
+    assert [line for line in jams.read_text().splitlines() if not line.startswith("#")] == ["Muse/Absolution/1.flac", "Muse/Drones/1.flac"]  # In their order.
+    assert [path.name for path in heard.glob("*.m3u8")] == ["Weekly Jams.m3u8"]
+    assert [song.title for song in playlist.read_exportify(files / "Weekly Exploration - missing.csv")] == ["Unknown"]
+    assert mbid(901) in (files / "Weekly Jams - missing.m3u8").read_text()
+
+    made.lists[0] = made_for(3, "weekly-jams", 0, 6, [(mbid(501), "Drones 1", "Muse")])
+    monkeypatch.setattr(ask, "possible", lambda: False)
+    assert tunedex("playlist", "--listenbrainz")[0] == 0 and "Absolution" not in jams.read_text()  # Its own file: no question.
+    assert not (files / "Weekly Jams - missing.csv").exists()
+
+
+def test_a_playlist_of_the_person_with_that_name(library, made, heard, tunedex, monkeypatch):
+    config.change_settings({"library": str(heard), "listenbrainz_user": "someone"})
+    made.lists[1] = made_for(2, "weekly-exploration", 1, 5, [(mbid(501), "Drones 1", "Muse")])
+    jams, other = heard / "Weekly Jams.m3u8", heard / "Weekly Exploration.m3u8"
+    jams.write_text(mine := "#EXTM3U\nmine.flac\n")
+    monkeypatch.setattr(ask, "possible", lambda: False)
+    code, _, _, err = tunedex("playlist", "--listenbrainz")
+    assert code == 2 and "--yes" in err and jams.read_text() == mine and not other.exists()  # Nothing is written.
+    asked = []
+    monkeypatch.setattr(ask, "possible", lambda: True)
+    monkeypatch.setattr(ask, "yes", lambda question, default=False: asked.append(question) or False)
+    assert tunedex("playlist", "--listenbrainz")[0] == 1 and len(asked) == 1 and jams.read_text() == mine and not other.exists()
+    assert tunedex("playlist", "--listenbrainz", "--dry-run")[0] == 0 and len(asked) == 1 and jams.read_text() == mine
+    assert tunedex("playlist", "--listenbrainz", "--yes")[0] == 0 and len(asked) == 1 and jams.read_text() != mine and other.exists()

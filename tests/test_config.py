@@ -219,6 +219,13 @@ def test_an_error_of_genius_does_not_show_the_token(tmp_path, monkeypatch, capfd
     assert "SECRET" not in "".join(capfd.readouterr())
 
 
+def test_the_name_at_listenbrainz(person):
+    code, out, _ = person("listenbrainz_user=some one")
+    assert code == 0 and "listenbrainz_user = some one" in out
+    code, _, err = person("listenbrainz_user=1c9f1380-2516-4fc9-a3e6-f9f61941d090")  # A token: it would be shown, and sent as a name.
+    assert code == 2 and "token" in err and "1c9f1380" not in err and config.user_setting("listenbrainz_user") == "some one"
+
+
 def test_the_phone_folder(tmp_path, person):
     for name in ("lib/x", "in/x", "phone", "old"):
         (tmp_path / name).mkdir(parents=True)

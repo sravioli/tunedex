@@ -7,6 +7,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -323,7 +324,7 @@ def user_sources() -> list[Path]:
 
 
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "slskd_url", *SECRETS)
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", *SECRETS)
 PREFERENCES = ("deluxe", "standard")
 QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
 CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES}
@@ -448,6 +449,8 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("slskd_url must be an address such as http://127.0.0.1:5030")
+    if re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", str(given.get("listenbrainz_user") or "").strip()):
+        raise ValueError("listenbrainz_user is your name there, not your token. tunedex needs no token")
     values = dict(given)
     for name in ("library", "old", "phone"):
         if name in values:

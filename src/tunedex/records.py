@@ -72,6 +72,7 @@ DATA = {
     "discover --hidden": {"hidden": []},
     "playlist": {"file": None, "missing": [], "dry_run": False},
     "playlist --smart": {"files": [], "dry_run": False},
+    "playlist --listenbrainz": {"playlists": [], "dry_run": False},
     "phone": {"made": [], "removed": [], "size": 0, "sent": 0, "deleted": 0, "dry_run": False},
     "backup": {"file": None, "dry_run": False},
     "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},

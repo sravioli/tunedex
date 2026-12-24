@@ -498,6 +498,13 @@ def test_the_player_is_not_in_what_is_redrawn():
     assert 'id="audio"' in html and 'id="audio"' not in view
 
 
+def test_the_name_at_listenbrainz_is_in_settings_and_tools():
+    settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"listenbrainz_user": "<b>x"}}
+    without, with_it, form = (page("return pages.settings('tools');"), page("return pages.settings('tools');", settings=settings), page("return pages.settings('');"))
+    assert "Enter your ListenBrainz name in Settings first" in without and "Enter your ListenBrainz name" not in with_it and "<b>x" not in with_it
+    assert 'data-tool="listenbrainz"' in without and 'id="set-listenbrainz_user"' in form
+
+
 def test_the_phone_folder_is_named_in_tools():
     settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"phone": "/mnt/<b>x"}}
     without, with_it, form = (page("return pages.settings('tools');"), page("return pages.settings('tools');", settings=settings), page("return pages.settings('');"))

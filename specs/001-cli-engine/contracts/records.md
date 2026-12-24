@@ -71,6 +71,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `new --hidden`, `discover --hidden` | `hidden` (ID, kind, name) |
 | `playlist` | `file`, `missing` |
 | `playlist --smart` | `files` |
+| `playlist --listenbrainz` | `playlists` (name, file, missing) |
 | `phone` | `made`, `removed`, `size`, `sent`, `deleted` |
 | `backup` | `file` |
 | `diff` | `only_first`, `only_second`, `missing`, `better` |
