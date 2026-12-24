@@ -71,6 +71,7 @@ Run `tunedex COMMAND -h` to see the options of a command.
 
 | Command | Effect |
 |---|---|
+| `tunedex status` | What needs attention, and the command for it: folders to import, albums without a sure match, missing and suspect songs, failed downloads, the automatic import. Asks no service. |
 | `tunedex import SOURCE [DESTINATION]` | Import SOURCE into the library. |
 | `tunedex inbox` | List the album folders of `source` that wait: ready, without a sure match, still downloading, or hidden. `--hide FOLDER` and `--show FOLDER` change what is offered, `--trash FOLDER` moves a folder to the trash of the computer. |
 | `tunedex retry [LIBRARY]` | Ask about each album that earlier imports skipped. |
@@ -350,6 +351,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/cli.py` | Command line: parses the commands and calls the modules below. |
 | `src/tunedex/config.py` | Paths, the `config` command and `config.toml`, and the beets config that tunedex writes. |
 | `src/tunedex/records.py`, `ask.py` | What `--json` writes; the questions to the person. |
+| `src/tunedex/status.py` | The `status` command. |
 | `src/tunedex/scan.py` | Finds the album folders in a source. |
 | `src/tunedex/importer.py` | Runs beets imports and previews, and their summaries. |
 | `src/tunedex/strays.py` | Finds the folders that fill holes in an album, and folders with new songs. |

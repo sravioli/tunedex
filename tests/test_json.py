@@ -17,9 +17,8 @@ from tunedex import cli, config, discography, hires, importer, lyrics, missing, 
 CONTRACT = Path(__file__).parents[1] / "specs/001-cli-engine/contracts/records.md"
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 GROUP = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
-# For now only an old command has this form, or the command is not there yet.
+# For now only an old command has this form.
 OTHER_NAMES = {"download --list": "missing", "album remove": "remove", "album rematch": "rematch", "album better": "better"}
-LATER = {"status"}
 
 
 @pytest.fixture
@@ -63,8 +62,8 @@ def test_the_table_is_that_of_the_contract():
     listed = {}
     for forms, keys in re.findall(r"^\| ((?:`[^`]+`(?:, )?)+) \| (.+) \|$", CONTRACT.read_text().split("## `data` of the result")[1], re.MULTILINE):
         for form in re.findall(r"`([^`]+)`", forms):
-            listed[form] = {key for key in re.findall(r"`([^`]+)`", keys) if key.isidentifier()} - {"new", "skipped" if form == "status" else ""}
-    assert {form for form in listed if form not in records.DATA} <= LATER
+            listed[form] = {key for key in re.findall(r"`([^`]+)`", keys) if key.isidentifier()} - {"new"}
+    assert listed.keys() <= records.DATA.keys()
     listed["replaced"], listed["replaced --restore"], listed["replaced --delete"] = {"files"}, {"restored"}, {"deleted"}
     listed["auto"], listed["album better"] = listed["import"], listed["download"]
     for form, keys in records.DATA.items():

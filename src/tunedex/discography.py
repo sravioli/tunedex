@@ -18,6 +18,7 @@ from contextlib import closing, contextmanager
 from functools import cached_property, lru_cache
 from importlib.metadata import version
 from pathlib import Path, PureWindowsPath
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from beets.library import Library
@@ -432,20 +433,20 @@ def copy_rank(copy: Copy) -> list[int]:
     return [1, 1, not is_vinyl(copy.filename), copy.bits, copy.rate]
 
 
-def item_rank(item, verdicts: dict[str, dict]) -> list[int]:
-    """How good a library track is, in the order of the quality_upgrade plugin: that decides at the import."""
+def item_rank(item: SimpleNamespace, verdicts: dict[str, dict]) -> list[int]:
+    """How good a track of `strays.library_songs` is, in the order of the quality_upgrade plugin: that decides at the import."""
     lossless, bits, rate, _ = quality(item)
     if not lossless:
         return [0, 0, 0, 0, 0]
     entry = verdicts.get(str(item.filepath)) or {}
-    return [1, not entry.get("notes") or bool(entry.get("ok")), not item.get("vinyl"), bits, rate]
+    return [1, not entry.get("notes") or bool(entry.get("ok")), not item.vinyl, bits, rate]
 
 
 _asking: set[str] = set()
 
 
-def _answered(group: str) -> bool:
-    """Whether the editions of an album are saved. If not, get them in the background."""
+def _answered(group: str, look: bool = True) -> bool:
+    """Whether the editions of an album are saved. If not, `look` gets them in the background."""
     with _saved() as database:
         if database.execute("SELECT 1 FROM answers WHERE question LIKE 'release?%' AND instr(question, ?) AND time > ?",
                             (group, time.time() - KEEP_ANSWERS)).fetchone():
@@ -458,16 +459,16 @@ def _answered(group: str) -> bool:
             print(f"MusicBrainz: {exc}", file=sys.stderr)
         finally:
             _asking.discard(group)
-    if group not in _asking:
+    if look and group not in _asking:
         _asking.add(group)
         threading.Thread(target=ask, daemon=True).start()
     return False
 
 
-def releases_of(folders: list[strays.Album], library_db: Path, wait: bool = True) -> dict[Path, str]:
+def releases_of(folders: list[strays.Album], library_db: Path, wait: bool = True, look: bool = True) -> dict[Path, str]:
     """The release of each source folder that is an album downloaded here, or songs of it. Only if all its
     songs are there: a part of it, imported as that release, would count as the album.
-    Without `wait`, MusicBrainz is asked in the background, and the next call knows more."""
+    Without `wait`, MusicBrainz is asked in the background, and the next call knows more; without `look`, not at all."""
     releases: dict[Path, str] = {}
     record = read_record(library_db)
     files = {folder.path: {norm_match(file.stem) for file in audio_files(folder.path)} for folder in folders} if record else {}
@@ -479,7 +480,7 @@ def releases_of(folders: list[strays.Album], library_db: Path, wait: bool = True
             tracks = {tuple(track[:3]) for track in attempt["songs"].values()}
             if {songs[name] for folder in mine for name in files[folder.path]} != tracks:
                 continue
-            if not wait and not _answered(group):
+            if not wait and not _answered(group, look):
                 continue
             try:
                 edition = next((one for one in editions(group) if {track[:3] for track in one.tracks} == tracks), None)
@@ -531,9 +532,10 @@ def unsettled(folders: list[strays.Album], library_db: Path) -> set[Path]:
 class Downloads:
     """The albums asked for from Soulseek, and what became of them."""
 
-    def __init__(self, library: Path, library_db: Path, sources: list[Path]) -> None:
+    def __init__(self, library: Path, library_db: Path, sources: list[Path], ask: bool = True) -> None:
+        """Without `ask`, only what the records tell."""
         self.library, self.library_db, self.sources = library, library_db, sources
-        self.slskd = soulseek.connect()
+        self.slskd = soulseek.connect() if ask else None
         self.record = read_record(library_db)
 
     def save(self) -> None:
@@ -559,19 +561,20 @@ class Downloads:
     @cached_property
     def library_ranks(self) -> dict[str, dict[str, list[int]]]:
         """The songs of the library by release group, and how good they are. Read once: a list of downloads needs it often."""
-        if not self.library_db.exists():
-            return {}
         verdicts = Verdicts(verdicts_path(self.library_db)).entries
-        library = Library(str(self.library_db), directory=str(self.library))
-        groups = {album.id: album.mb_releasegroupid for album in library.albums()}
         ranks: dict[str, dict[str, list[int]]] = {}
-        for item in library.items():
-            if group := groups.get(item.album_id):
-                ranks.setdefault(group, {})[title_key(item.title)] = item_rank(item, verdicts)
+        for item in strays.library_songs(self.library_db, self.library):
+            if item.group:
+                ranks.setdefault(item.group, {})[title_key(item.title)] = item_rank(item, verdicts)
         return ranks
 
     def in_library(self, group: str) -> dict[str, list[int]]:
         return self.library_ranks.get(group, {})
+
+    def has(self, group: str, attempt: dict, title: str) -> bool:
+        """Whether the library has a song of an attempt; if that was for a better copy, whether it has a better one."""
+        rank = self.in_library(group).get(title_key(title))
+        return bool(rank and rank > (attempt["better"] or []))
 
     def held(self, file: dict, attempt: dict | None = None) -> bool:
         """Whether a file is downloaded, but has not come to the sources: a virus check may stand between."""
@@ -608,13 +611,12 @@ class Downloads:
 
     def lost(self, group: str, attempt: dict, transfers: list[dict]) -> list[str]:
         """The files that will not come: failed, stuck in a queue, not taken by slskd, or downloaded but held back by a check."""
-        files, have = files_of(attempt, transfers), self.in_library(group)
+        files = files_of(attempt, transfers)
         if not files:
             return []  # Cleared from slskd's list: nothing to tell.
         lost = []
         for name, (_, _, title, _) in attempt["songs"].items():
-            rank = have.get(title_key(title))
-            if rank and rank > (attempt["better"] or []):
+            if self.has(group, attempt, title):
                 continue
             file = files.get(name)
             if file is None:  # Failed, or cleared from slskd's list after it came.
@@ -867,14 +869,33 @@ def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path
     return int(failed)
 
 
+def still_wanted(looking: dict[str, dict], library: Path, library_db: Path, items) -> dict[str, Wanted]:
+    """The songs of `read_looking` that the library still lacks, and all that `songs_known` gives. `items`: the songs of the library."""
+    songs = songs_known(library, library_db, items)
+    # Those of another list, as of `tunedex download CSV`. A suspect song is in `suspects_of` for as long as it is one.
+    others = [Wanted(**one["song"]) for name, one in looking.items() if name not in songs and "song" in one and not one["song"]["suspect"]]
+    return songs | {song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
+
+
+def failed(library: Path, library_db: Path, sources: list[Path], items) -> set[str]:
+    """The downloads that did not work, by the records alone: what nobody shared, and the albums that had to be asked for
+    again and still lack songs. `items`: the songs of the library."""
+    downloads, looking = Downloads(library, library_db, sources, ask=False), read_looking(library_db)
+    songs = still_wanted(looking, library, library_db, items)
+    found = {name for name in looking if (not downloads.in_library(name) if UUID.fullmatch(name) else name in songs)}
+    for group, attempts in downloads.record.items():
+        attempt = attempts[-1]
+        if attempt["repairs"] and not attempt.get("settled") and any(
+                not downloads.has(group, attempt, title) and not downloads.came(name, attempt) for name, (_, _, title, _) in attempt["songs"].items()):
+            found.add(group)
+    return found - read_hidden(library_db)
+
+
 def search_again(downloads: Downloads) -> None:
     """The daily search for what nobody shared before."""
     library_db, due = downloads.library_db, look_again(downloads.library_db)
     items = list(Library(str(library_db), directory=str(downloads.library)).items()) if due and library_db.exists() else []
-    songs = songs_known(downloads.library, library_db, items)
-    # Those of another list, as of `tunedex download CSV`. A suspect song is in `suspects_of` for as long as it is one.
-    others = [Wanted(**one["song"]) for name, one in due.items() if name not in songs and "song" in one and not one["song"]["suspect"]]
-    songs |= {song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
+    songs = still_wanted(due, downloads.library, library_db, items)
     for name, one in due.items():
         album = bool(UUID.fullmatch(name))
         if album and downloads.in_library(name) or not album and name not in songs:
