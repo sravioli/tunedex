@@ -1,0 +1,80 @@
+# Contract: commands and options
+
+All commands on a library have `--library DIR` (default: `library` in the settings). All but `ui` and `setup` have
+`--json`. All have `-h`. `tunedex -V` prints the version. "Old" is version 0.4.0.
+
+A command that needs a library with a tunedex database refuses without one, as now.
+
+## Old forms
+
+An old form in the first column that differs from the second one prints the new form and ends with code 2.
+
+| Old | New | Notes |
+|---|---|---|
+| `import SOURCE` | `import SOURCE` | Without `--auto` it needs a terminal |
+| `import SOURCE DESTINATION` | `import SOURCE --library DESTINATION` | The library may not exist yet |
+| `retry [LIBRARY]` | `import --skipped` | With the options that `retry` has |
+| `retry --list` | `import --skipped --list` | |
+| `check [LIBRARY]` | `check` | |
+| `missing [LIBRARY]` | `download --list` | |
+| `missing -o FILE` | `download --list -o FILE` | CSV, or M3U by its ending. An old FILE is not deleted |
+| `download [CSV] [LIBRARY]` | `download --from CSV` | Without `--from`: looks for what is missing, shows it, asks |
+| `download --suspects [LIBRARY]` | `download --suspects` | |
+| `discography ARTIST [LIBRARY]` | `discography ARTIST` | |
+| `better FOLDER [LIBRARY]` | `album better FOLDER` | |
+| `rematch FOLDER [LIBRARY]` | `album rematch FOLDER` | |
+| `remove FOLDER [LIBRARY]` | `album remove FOLDER` | |
+| `repair [LIBRARY]` | `download --repair` | Silent if there is nothing to do |
+| `repair --album ID` | `download --repair --album ID` | |
+| `dedupe`, `replaced`, `backup`, `lyrics`, `hi-res` `[LIBRARY]` | The same without LIBRARY | |
+| `playlist [CSV] [LIBRARY]` | `playlist [CSV]` | Without CSV it needs a terminal |
+| `playlist -n NAME` | `playlist --name NAME` | |
+| `diff OTHER` | `diff OTHER` | |
+| `diff LIBRARY OTHER` | `diff OTHER --library LIBRARY` | |
+| `auto`, `auto --on`, `auto --off` | The same | `--on` and `--off` together are refused, as now |
+| `ui [LIBRARY]` | `ui` | `--source`, `--old`, `--port`, `--no-browser` stay |
+| `--lyrics-jobs N` | `--jobs N` | At least 1, default 4 |
+| `--fing` and other cut-off names | The whole name | |
+
+## Options that stay
+
+| Command | Options |
+|---|---|
+| `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
+| `check` | `--fast` |
+| `download` | `--only SONG`, `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
+| `discography` | `--download ID` or `albums` |
+| `album rematch` | `--release ID`, `--jobs` |
+| `album remove` | `--yes` |
+| `dedupe` | `--dry-run`, `--force`, `--yes`, `--keep`, `--prefer`, `--no-fingerprint` |
+| `replaced` | `--restore PATH` or `--delete PATH`, `--yes` |
+| `backup` | `--output FILE` or `--restore FILE` |
+| `lyrics` | `--force`, `--jobs` |
+| `hi-res` | `--open`, `--all` |
+| `playlist` | `--output`, `--name`, `--yes` |
+
+Rules between options stay, for example: `--release` not with `--dry-run`, and only for one album or with `--only`.
+
+## New options
+
+| Command | Options |
+|---|---|
+| `check` | `--new-audio`, `--fine FILE`, `--not-fine FILE` |
+| `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
+| `hi-res` | `--hide ALBUM`, `--show ALBUM` |
+| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
+| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `inbox --trash` | `--dry-run` |
+| `dedupe` | `--only FOLDER`: remove only these of the albums found |
+| `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--yes` |
+| `config` | `config` shows all, `config NAME` one, `config NAME VALUE...` sets, `config NAME --unset` removes. A secret: `config NAME`, then the prompt or the standard input |
+
+## Short flags
+
+`-h` help, `-V` version, `-n` `--dry-run`, `-y` `--yes`, `-f` `--force`, `-o` `--output`, `-l` `--list`,
+`-a` `--all`, `-j` `--jobs`, `-p` `--port`. No other short flags.
+
+## Must not change
+
+`import SOURCE --auto --notify` and `auto`: the hook and the timer call them. `auto` runs the repair of the downloads
+first, waits until a folder is quiet for half an hour, tries a folder without a match again after a day, and
+passes over hidden folders.
