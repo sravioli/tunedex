@@ -142,7 +142,10 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **No library is set**: a command that needs one says so and names `tunedex setup`. Plain `tunedex` in a
   terminal offers to start the setup. Without a terminal it ends like any other command: the page cannot
   open without a library until it has a setup screen of its own, which is the next feature.
-- **The page already runs**: plain `tunedex` opens the running page instead of failing on the busy port.
+- **The page already runs**: plain `tunedex` opens the running page instead of failing on the busy port. If
+  another program, or a page of another library, has the port, it says so and opens nothing.
+- **The settings file has an error**: `config` and `setup` still work as far as the file can be read, so that they
+  can correct a wrong value. If it cannot be read at all, they name the line and change nothing.
 - **Another task changes the library**: the command says that it waits, and goes on when the other one ends.
   This also counts between the page and a terminal.
 - **The source or library drive is not connected**: the command says so and changes nothing. No song is
@@ -186,7 +189,8 @@ A person types a command from before the rework. tunedex tells them the new one.
 
 - **FR-001**: The CLI MUST offer the commands in the table above, and the help MUST show them in those groups.
 - **FR-002**: Every command that works on a library MUST accept `--library DIR` and otherwise use the
-  configured library. No command takes the library as a positional argument.
+  configured library. No command takes the library as a positional argument. `auto`, `config` and `setup` have
+  no `--library`: they work with the settings themselves.
 - **FR-003**: An option with the same meaning MUST have the same name in every command, and a short flag
   MUST have one meaning everywhere: `-h` help, `-V` version, `-n` dry run, `-y` yes, `-f` force, `-o` output,
   `-l` list, `-a` all, `-j` jobs, `-p` port. Other options have a long name only. Option names cannot be cut off.
@@ -195,12 +199,14 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **FR-005**: `tunedex status` MUST show the folders that wait, skipped albums, missing songs, suspect
   songs, failed downloads and the state of the automatic import, from what tunedex already knows. It MUST
   NOT use the network, nor ask slskd. Failed downloads are the songs and albums that nobody shared, and the
-  albums that did not arrive whole, had to be asked for again and are still not complete.
-  Without a list of missing songs it says that nobody has looked yet.
+  albums that did not arrive whole, had to be asked for again and are still not complete. What the person
+  has hidden, and missing songs that have come since, do not count. Without a list of missing songs it says that
+  nobody has looked yet.
 - **FR-006**: `tunedex download` MUST find the missing songs, show them and ask before it downloads.
   `--list` MUST stop after the list, and MUST still be able to write it as CSV or M3U. `--from FILE` MUST
   download the songs of any CSV with Exportify's columns instead. It asks only for missing songs that it found
-  itself. What the person names (`--from`, `--only`, `--suspects`, `--repair`, `discography --download`) needs no question.
+  itself. What the person names (`--from`, `--only`, `--suspects`, `--repair`, `discography --download`) needs no
+  question. `--only` takes songs from the last search, without a new one.
 - **FR-026**: tunedex MUST keep one list of missing songs per library, which the page, `status` and
   `download` share. A file written with `--output` is a copy of it.
 - **FR-007**: Everything else that the commands of version 0.4.0 can do MUST remain possible.
