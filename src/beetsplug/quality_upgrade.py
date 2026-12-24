@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -118,11 +119,21 @@ class QualityUpgradePlugin(BeetsPlugin):
         """beets picks the superseded items of an album of the same run before their files are copied:
         their paths are those of the source by then, and the user's own files would be moved away."""
         add, remove = tasks.ImportTask.add, tasks.ImportTask._remove_upgrade_duplicates
-        finalize = tasks.ImportTask.finalize
+        finalize, manipulate = tasks.ImportTask.finalize, tasks.ImportTask.manipulate_files
+
+        def cut_off(task) -> list:
+            """The songs of the task that an earlier import had in the database, but did not copy."""
+            return [item for item in task.imported_items() if task.replaced_items[item] and not in_library(item)]
 
         def add_and_remember(task, lib):
             add(task, lib)
             self.added.add(task.album.id)
+            # beets keeps the date of a file that it knows. A song that was not copied then comes into the library now:
+            # with the old date, tunedex would take it for an old one, and get no lyrics for it.
+            for item in cut_off(task):
+                item.added = task.album.added = time.time()
+                item.store()
+                task.album.store(inherit=False)
 
         def remove_moved(task, lib):
             new = task.imported_items()
@@ -133,8 +144,12 @@ class QualityUpgradePlugin(BeetsPlugin):
                 item.load()
                 self.superseded.add(item.path)
             remove(task, lib)
-            if self.stale:
-                self.clear_cut_off(new, lib)
+
+        def clear_and_manipulate(task, session, *arguments, **options):
+            # Without a stale one too: beets calls an album no duplicate if none of its songs was copied.
+            if self.stale or cut_off(task):
+                self.clear_cut_off(task.imported_items(), session.lib)
+            manipulate(task, session, *arguments, **options)
 
         def finalize_and_record(task, session):
             finalize(task, session)
@@ -142,7 +157,7 @@ class QualityUpgradePlugin(BeetsPlugin):
             if task.duplicate_action is tasks.DuplicateAction.SKIP and session.config["incremental"]:
                 task.save_history()
         tasks.ImportTask.add, tasks.ImportTask._remove_upgrade_duplicates = add_and_remember, remove_moved
-        tasks.ImportTask.finalize = finalize_and_record
+        tasks.ImportTask.finalize, tasks.ImportTask.manipulate_files = finalize_and_record, clear_and_manipulate
 
     def clear_cut_off(self, new, lib) -> None:
         """The import that was cut off may have left half a file where a new one goes."""
