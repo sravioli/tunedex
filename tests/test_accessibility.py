@@ -156,10 +156,10 @@ Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.s
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 
 
-def page(code: str, **state):
+def page(code: str, whole=None, **state):
     result = subprocess.run(["node", "-e", HARNESS], capture_output=True, text=True, timeout=30, input=json.dumps({
         "script": (ui.PAGE / "page.js").read_text(), "code": code,
-        "data": {"state": STATE | state, "downloads": DOWNLOADS, "disco": DISCO, "recent": RECENT, "releases": [release(at) for at in (1, 2, 3)]}}))
+        "data": {"state": whole or STATE | state, "downloads": DOWNLOADS, "disco": DISCO, "recent": RECENT, "releases": [release(at) for at in (1, 2, 3)]}}))
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
@@ -228,3 +228,90 @@ def test_stop_can_be_pressed_again():
     for stopping, word in ((False, "Stop all"), (True, "Stop at once")):
         html = page("drawJob(job); return document.getElementById('activity').innerHTML + pages.inbox();", job=running | {"stopping": stopping})
         assert word in Names(html).found and f"{word.replace(' all', '')}: Song A" in Names(html).found and " disabled>Stop" not in html
+
+
+# ---- The setup
+
+NEW = {
+    "library": "", "sources": [], "albums": [], "waiting": [], "setup": {"programs": [{"name": "flac", "without": "`tunedex check` finds less"}, {"name": "fpcalc", "without": "no sound"}], "timer": True},
+    "job": STATE["job"] | {"title": "", "running": False, "request": None, "waiting": [], "stuck": [], "number": 0},
+    "settings": {"path": "/config.toml", "auto": False, "values": {"library": "", "source": "/in", "old": "/old", "keep": "", "prefer": "", "slskd_url": "", "slskd_key": True, "genius_token": False}}}
+# What the server gets and answers. `answers`: by path, an error if it is a text.
+SERVER = """
+    document.querySelector = () => null; // No open menu: it would hold back a redraw.
+    const asked_for = [], answers = {'/api/state': data.state, '/api/downloads': {}};
+    fetch = async (path, request) => { const name = path.split('?')[0], answer = answers[name] ?? {ok: true}; asked_for.push([name, request?.body && JSON.parse(request.body)]);
+        return {ok: typeof answer !== 'string', json: async () => typeof answer === 'string' ? {error: answer} : JSON.parse(JSON.stringify(answer))}; };
+    const view = () => document.getElementById('view').innerHTML, field = id => document.getElementById(id).value;
+"""
+
+
+@pytest.mark.parametrize("address", ["", "#library", "#inbox", "#settings", "#settings/tools", "#album/1", "#setup"])
+def test_the_setup_is_all_there_is(address):
+    html, nav, library, source = page(SERVER + f"location.hash = '{address}'; draw(); return [view(), document.getElementById('nav').innerHTML, field('set-library'), field('set-source')];", NEW)
+    assert nav == "" and (library, source) == ("", "/in") and "first import makes it" in html
+    names = Names(html).found
+    assert "Save" in names and all(names) and len(set(names)) == len(names)
+    fields = re.findall(r'<(?:input|textarea|select)[^>]* id="([^"]+)"', html)
+    assert {"set-library", "set-source"} <= set(fields) and not {"set-old", "set-keep", "set-prefer"} & set(fields)
+    for name in fields:  # In its label, or named by it.
+        assert f'for="{name}"' in html or re.search(rf'<label(?:(?!</label>).)*id="{name}"', html, re.S), name
+
+
+def test_what_was_typed_stays():
+    typed = "form['set-library'] = '/typed'; edited.add('set-library'); draw(); "
+    assert page(SERVER + typed + "await load(); draw(); return [form['set-library'], field('set-library')];", NEW) == ["/typed", "/typed"]
+    left, said, html = page(SERVER + typed + """answers['/api/settings'] = 'no such directory: /typed';
+        await saveSettings({library: '/typed'}); return [form['set-library'], document.getElementById('alarm').textContent, view()];""", NEW)
+    assert left == "/typed" and said == "no such directory: /typed" and 'id="set-library"' in html
+
+
+def test_the_setup_looks_for_a_library_and_nothing_else():
+    assert page(SERVER + "asked = false; draw(); await look(); await look(); return asked_for.map(one => one[0]);", NEW) == ["/api/state"] * 2
+
+
+@pytest.mark.parametrize(("sources", "address"), [([{"path": "/in", "found": True}], "#inbox"), ([], "#library")])
+def test_after_the_setup(sources, address):
+    code = SERVER + f"location.hash = '#inbox'; draw(); form['set-library'] = '/lib'; edited.add('set-library'); answers['/api/state'] = {json.dumps(STATE | {'sources': sources, 'job': NEW['job']})};"
+    for after in ("await saveSettings({library: '/lib'});", "await look();"):
+        hash_now, html, typed = page(f"{code} {after} return [location.hash, view(), Object.keys(form).filter(name => name.startsWith('set-'))];", NEW)
+        assert hash_now == address and 'id="set-library"' not in html and typed == []
+
+
+def test_the_services_of_the_setup():
+    html = page(SERVER + "draw(); return view();", NEW)
+    assert re.findall(r'type="(\w+)" id="set-(slskd_key|slskd_url|genius_token)"', html) == [("password", "slskd_key"), ("text", "slskd_url"), ("password", "genius_token")]
+    assert "A key is saved" in html and "A token is saved" not in html
+    # What the check said, also to a screen reader. An error stays until it is closed.
+    check = """form['set-slskd_url'] = 'http://x'; form['set-slskd_key'] = 'k'; edited.add('set-slskd_url'); draw(); answers['/api/slskd'] = %s; await checkSlskd();
+        return [asked_for.at(-1), document.getElementById('%s').textContent, view().includes('Checking')];"""
+    for answer, box, said in (({"problem": ""}, "live", "slskd answers"), ({"problem": "wrong key"}, "alarm", "wrong key"), ("no address", "alarm", "no address")):
+        assert page(SERVER + check % (json.dumps(answer), box), NEW) == [["/api/slskd", {"url": "http://x", "key": "k"}], said, False]
+
+
+def test_the_programs_and_the_timer_of_the_setup():
+    html = page(SERVER + "draw(); return view();", NEW)
+    assert "flac is not installed" in html and "<code>tunedex check</code> finds less" in html and "Check again" in Names(html).found
+    assert not re.search(r'id="set-auto"[^>]*disabled', html)
+    code = SERVER + "form['set-library'] = '/typed'; edited.add('set-library'); draw(); answers['/api/state'].setup = {programs: [], timer: false}; await load(); return [view(), field('set-library')];"
+    html, typed = page(code, NEW)
+    assert "is not installed" not in html and typed == "/typed" and re.search(r'id="set-auto"[^>]*disabled', html) and "systemd" in html
+
+
+def test_a_setup_that_is_saved_but_not_the_timer():
+    code = SERVER + f"draw(); answers['/api/state'] = {json.dumps(STATE | {'job': NEW['job']})}; answers['/api/settings'] = 'saved, but not the automatic import'; await saveSettings({{auto: true}});"
+    assert page(code + "return [location.hash, document.getElementById('alarm').textContent];", NEW) == ["#inbox", "saved, but not the automatic import"]
+
+
+def test_a_button_that_works_keeps_the_focus():
+    code = """
+        const button = () => ({dataset: {refresh: ''}, getAttribute: () => null, focus() { document.activeElement = this; }}), b = button(), drawn = button(), other = button();
+        document.querySelectorAll = () => [drawn]; document.activeElement = b;
+        await hold(b, async () => { document.activeElement = %s; }); return [document.activeElement === drawn, document.activeElement === other, b.disabled];"""
+    assert page(code % "document.body") == [True, False, False]
+    assert page(code % "other") == [False, True, False]  # The person went on.
+
+
+def test_the_new_arrivals_are_asked_for_once_there_is_a_library():
+    code = SERVER + f"answers['/api/recent'] = []; await load(); const before = asked_for.length; answers['/api/state'] = {json.dumps(STATE | {'job': NEW['job']})}; await load(); await load(); return [before, asked_for.filter(one => one[0] === '/api/recent').length];"
+    assert page(code, NEW) == [1, 1]

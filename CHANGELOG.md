@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the
+  automatic import. It shows while no library is set.
+- `tunedex` and `tunedex ui` open the page without a library too. Before, they ended with code 2. In a terminal, `tunedex`
+  still offers the setup there first.
+- `tunedex setup` says so if another program than slskd answers at the address.
+
 ## 0.5.0 (2026-12-24)
 
 Run `./install.sh` after this update: there are new packages, and a `git pull` alone does not install them. Then start

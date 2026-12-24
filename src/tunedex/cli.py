@@ -114,7 +114,7 @@ def main() -> int:
 
 
 def alone() -> list[str]:
-    """What `tunedex` runs without a command, also from a menu: the page. It needs a library, so first the setup."""
+    """What `tunedex` runs without a command, also from a menu: the page. In a terminal it offers the setup there first."""
     with suppress(OSError, ValueError, EOFError):  # Settings that cannot be read: the page says so.
         if ask.possible() and not configured_library() and ask.yes("No library is set yet. Set up tunedex now?", default=True):
             return ["setup"]
@@ -723,6 +723,10 @@ def ui_command(
     """Open a local web page with the albums of the library, what they miss, the folders of a source to import, the tracks of suspect
     quality and the albums of an old library left to rebuild. --source and --old default to `source` and `old` in the settings."""
     given = tuple(name for name, value in (("library", library), ("source", source), ("old", old)) if value)
+    with wrong_use():
+        if not given and not configured_library():
+            user_sources()  # A wrong value: the setup cannot show it.
+            return ui.run(None, [], None, port, not no_browser)
     if not old and (value := user_setting("old")):
         old = Path(value)
     with wrong_use():

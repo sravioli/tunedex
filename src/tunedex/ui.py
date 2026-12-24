@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, discography, inbox, records, soulseek, strays
+from . import auto, discography, inbox, records, setup, soulseek, strays
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -35,10 +36,12 @@ from .config import (
     SECRETS,
     SETTINGS,
     Failed,
+    checked,
     configured_library,
     missing_list,
     organizer_library_db,
     output_dir,
+    read_settings,
     user_setting,
     user_sources,
     verdicts_path,
@@ -64,6 +67,7 @@ PAGE_FILES = {
 }
 ENVIRONMENT = {"PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
 TUNEDEX = [sys.executable, "-c", "from tunedex.cli import main; raise SystemExit(main())"]
+SETUP = (*PAGE_FILES, "/api/state", "/api/settings", "/api/slskd")  # All that the page answers without a library.
 PORT = 8765
 LOG_LINES = 2000
 # What the page may load. MusicBrainz's covers come from the Internet Archive, the artists' pictures from Wikimedia.
@@ -311,8 +315,8 @@ class Job:
 
 
 class Site:
-    def __init__(self, library: Path, sources: list[Path], old: Path | None, given: tuple[str, ...] = ()) -> None:
-        """`given`: which of these three the person named at the start. The others follow the settings file."""
+    def __init__(self, library: Path | None, sources: list[Path], old: Path | None, given: tuple[str, ...] = ()) -> None:
+        """Without a library only the setup works (SETUP), which gives it one. `given`: which of these three the person named at the start. The others follow the settings file."""
         self.matches_lock = threading.Lock()
         self.read_locks, self.last_read = defaultdict(threading.Lock), {}  # Of `kept`.
         self.search: subprocess.Popen | None = None  # The match search that runs,
@@ -322,15 +326,16 @@ class Site:
         config.resolve()  # beets reads its settings on first use, which is not safe in two requests at once.
         self.use(library, sources, old)
 
-    def use(self, library: Path, sources: list[Path], old: Path | None) -> None:
-        self.library, self.sources, self.old = library, sources, old
+    def use(self, library: Path | None, sources: list[Path], old: Path | None) -> None:
         self.duplicates: list[dict] | None = None  # What the last search for duplicate albums found,
         self.duplicate_options: list[str] = []  # and with which options.
         self.known_downloads: dict[str, dict] | None = None  # What slskd said last.
-        self.library_db = organizer_library_db(library)
-        self.verdicts_record = verdicts_path(self.library_db)
-        # The lists of missing tracks and the playlists' CSVs, to download from the page.
-        self.outputs = output_dir(self.library_db)
+        if library:
+            self.library_db = organizer_library_db(library)
+            self.verdicts_record = verdicts_path(self.library_db)
+            # The lists of missing tracks and the playlists' CSVs, to download from the page.
+            self.outputs = output_dir(self.library_db)
+        self.library, self.sources, self.old = library, sources, old  # Last: with a library, all requests are let through.
 
     @property
     def named(self) -> str:
@@ -365,6 +370,11 @@ class Site:
     def state(self, number: int = -1, known: int = 0) -> dict:
         """`number`, `known`: see `Job.state`."""
         self.follow_settings()
+        if not self.library:
+            return {"library": "", "sources": [], "albums": [], "waiting": [],
+                    "setup": {"programs": [{"name": name, "without": without} for name, without in setup.missing_programs()],
+                              "timer": bool(shutil.which("systemctl"))},
+                    "settings": self.settings(), "job": self.job_state(number, known)}
         have, (albums, suspects, unchecked) = self.read()
         settings = self.settings()
         # The timer imports into the library of the settings; the page may show another one.
@@ -579,6 +589,8 @@ class Site:
         """Repair the downloaded albums while the page's server runs."""
         while True:
             time.sleep(REPAIR_CHECK)
+            if not self.library:
+                continue
             try:
                 record = discography.read_record(self.library_db)
                 again = bool(discography.look_again(self.library_db))
@@ -866,9 +878,9 @@ class Site:
         folders = check_paths(library, self.sources if "source" in self.given else user_sources(), Path(old) if old else None)
         if folders == (self.library, self.sources, self.old):
             return
-        same = self.library == folders[0]
+        before = self.library
         self.use(*folders)
-        if not same and self.job.queue_file:
+        if before != self.library and (not before or self.job.queue_file):
             self.keep_queue()
 
     def files(self) -> list[str]:
@@ -955,6 +967,16 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             local &= self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
             return local and (self.command == "GET" or self.headers.get("X-Tunedex") == "1")
 
+        def refused(self) -> bool:
+            """Whether this request got its answer already: it is not from this page, or there is no library yet."""
+            if not self.allowed():
+                self.json({"error": "forbidden"}, 403)
+            elif not site.library and urllib.parse.urlsplit(self.path).path not in SETUP:
+                self.json({"error": "Set the library folder first."}, 409)
+            else:
+                return False
+            return True
+
         def answer(self, status: int, body: bytes, kind: str) -> None:
             self.send_response(status)
             self.send_header("Content-Type", kind)
@@ -973,8 +995,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
             self.answer(status, json.dumps(value).encode(), "application/json")
 
         def do_GET(self) -> None:
-            if not self.allowed():
-                return self.json({"error": "forbidden"}, 403)
+            if self.refused():
+                return None
             url = urllib.parse.urlsplit(self.path)
             query = dict(urllib.parse.parse_qsl(url.query))
             try:
@@ -1009,8 +1031,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 self.json({"error": f"{type(exc).__name__}: {exc}"}, 500)
 
         def do_POST(self) -> None:
-            if not self.allowed():
-                return self.json({"error": "forbidden"}, 403)
+            if self.refused():
+                return None
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 if not 0 <= length <= MAX_BODY:
@@ -1039,6 +1061,11 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json([edition._asdict() for edition in discography.editions(str(body["album"]))])
                 elif self.path == "/api/settings":
                     site.save_settings(dict(body))
+                elif self.path == "/api/slskd":
+                    # Empty: the usual address, as it would be saved, and the key that is saved.
+                    url = str(body["url"]).strip() or soulseek.DEFAULT_URL
+                    checked({"slskd_url": url}, read_settings())
+                    return self.json({"problem": setup.slskd_problem(url, str(body["key"]).strip())})
                 elif self.path == "/api/no-hires":
                     call("hi-res", site.named, f"--{'hide' if body['recorded'] is True else 'show'}={body['name']}")
                 elif self.path == "/api/hide-download":
@@ -1066,7 +1093,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
 
 
 def shown_at(port: int) -> str | None:
-    """The library of the page that runs at this port. None if there is another program."""
+    """The library of the page that runs at this port, "" if it has none yet. None if there is another program."""
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
         connection.request("GET", "/api/state")
@@ -1077,7 +1104,7 @@ def shown_at(port: int) -> str | None:
         connection.close()
 
 
-def run(library: Path, sources: list[Path], old: Path | None, port: int, open_browser: bool, given: tuple[str, ...] = ()) -> int:
+def run(library: Path | None, sources: list[Path], old: Path | None, port: int, open_browser: bool, given: tuple[str, ...] = ()) -> int:
     """Start the page. If it runs already, open that one, unless the person named folders: it may have others."""
     try:
         server = ThreadingHTTPServer(("127.0.0.1", port), BaseHTTPRequestHandler)
@@ -1085,21 +1112,22 @@ def run(library: Path, sources: list[Path], old: Path | None, port: int, open_br
         if exc.errno != errno.EADDRINUSE:
             raise Failed(f"cannot use port {port}: {exc}. Choose another one with `tunedex ui --port N`.") from exc
         shown = shown_at(port)
-        if shown == str(library) and not given:
+        if shown == str(library or "") and not given:
             print(f"The page runs already: http://127.0.0.1:{port}/")
             if open_browser:
                 webbrowser.open(f"http://127.0.0.1:{port}/")
             return 0
-        what = f"The page of {shown} runs" if shown else "Another program runs"
+        what = "Another program runs" if shown is None else f"The page of {shown} runs" if shown else "A page without a library runs"
         raise Failed(f"{what} on port {port}. Stop it, or choose another port with `tunedex ui --port N`.") from exc
     site = Site(library, sources, old, given)
     server.daemon_threads = True
     port = server.server_address[1]
     server.RequestHandlerClass = handler(site, port)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Library: {library}\nSource:  {', '.join(map(str, sources)) or '(none: set it under Settings)'}\n"
+    print(f"Library: {library or '(none: set it on the page)'}\nSource:  {', '.join(map(str, sources)) or '(none: set it under Settings)'}\n"
           f"Open {url} (only this computer can). Press Ctrl+C to stop.", flush=True)
-    site.keep_queue()
+    if library:
+        site.keep_queue()
     threading.Thread(target=site.watch_downloads, daemon=True).start()
     def stop(*_) -> None:
         raise KeyboardInterrupt
