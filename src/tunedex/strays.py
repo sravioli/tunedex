@@ -79,17 +79,18 @@ def read_folder(path: Path) -> Album:
 
 
 def library_albums(library_db: Path, library: Path) -> list[Album]:
+    """Only the columns that an Album needs: beets would make an object of every song, which takes seconds in a large library."""
     if not library_db.exists():
         return []
-    albums = [
-        Album(album.albumartist, album.album,
-              # A path outside the library: an import was cut off before it copied that song.
-              [Track(item.disc or 1, item.track, item.tracktotal, item.title, item.length) for item in album.items()
-               if item.filepath.is_relative_to(library)],
-              release=album.mb_albumid or "", id=album.id)
-        for album in Library(str(library_db), directory=str(library)).albums()
-    ]
-    return [album for album in albums if album.tracks]
+    with Library(str(library_db), directory=str(library)).transaction() as database:
+        albums = {row["id"]: Album(row["albumartist"] or "", row["album"] or "", [], release=row["mb_albumid"] or "", id=row["id"])
+                  for row in database.query("SELECT id, albumartist, album, mb_albumid FROM albums ORDER BY albumartist, album, id")}
+        for row in database.query("SELECT album_id, path, disc, track, tracktotal, title, length FROM items ORDER BY disc, track, id"):
+            path = Path(os.fsdecode(row["path"]))  # beets keeps the paths inside the library without its folder.
+            # A path outside the library: an import was cut off before it copied that song.
+            if (album := albums.get(row["album_id"])) and (not path.is_absolute() or path.is_relative_to(library)):
+                album.tracks.append(Track(row["disc"] or 1, row["track"] or 0, row["tracktotal"] or 0, row["title"] or "", row["length"] or 0.0))
+    return [album for album in albums.values() if album.tracks]
 
 
 def album_for(folder: Album, albums: list[Album]) -> Album | None:

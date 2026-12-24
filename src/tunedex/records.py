@@ -30,23 +30,36 @@ PROBLEMS = (
 
 _IMPORTED = {"added": [], "skipped": [], "videos": []}
 _DOWNLOADED = {"asked": [], "not_found": []}
+_CHANGED = {"changed": []}  # The folders, IDs or files whose mark is different now.
 # By form of a command: the keys of its `data`, with what they hold if there is nothing.
 DATA = {
     "import": _IMPORTED | {"dry_run": False},
     "auto": _IMPORTED,
     "check": {"checked": 0, "lyrics": {}, "warnings": []},
+    "check --fine": _CHANGED,
+    "check --not-fine": _CHANGED,
     "download": _DOWNLOADED,
     "download --list": {"songs": []},
+    "download --hide": _CHANGED,
+    "download --show": _CHANGED,
     "discography": {"albums": [], "artists": []},
     "discography --download": _DOWNLOADED,
     "album better": _DOWNLOADED,
+    "album matches": {"matches": []},
     "album remove": {"removed": []},
     "album rematch": {"album": None},
     "dedupe": {"albums": [], "removed": [], "dry_run": False},
+    "inbox": {"folders": []},
+    "inbox --hide": _CHANGED,
+    "inbox --show": _CHANGED,
+    "inbox --trash": {"removed": [], "dry_run": False},
+    "config": {"settings": {}},
     "replaced": {"files": []},
     "replaced --restore": {"restored": []},
     "replaced --delete": {"deleted": []},
     "hi-res": {"albums": []},
+    "hi-res --hide": _CHANGED,
+    "hi-res --show": _CHANGED,
     "playlist": {"file": None, "missing": []},
     "backup": {"file": None},
     "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},

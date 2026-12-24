@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from beets.library import Library
 from mediafile import MediaFile
 from mutagen import File as MutagenFile
 from mutagen.flac import Picture
@@ -350,3 +351,42 @@ def run_check(data_dir: Path, library: Path, tracks: list[Path] | None = None, *
               f"  BEETSDIR={data_dir} beet -c {config_path} update")
     return result
 
+
+def analyze_new(library: Path, library_db: Path) -> int:
+    """Look only for fake quality, and only in the songs whose sound was never looked at."""
+    verdicts = Verdicts(verdicts_path(library_db))
+    paths = [item.filepath for item in Library(str(library_db), directory=str(library)).items()
+             if str(item.filepath) not in verdicts.entries and item.filepath.is_file()]
+    print(f"Analyzing the sound of {len(paths)} track(s)...", flush=True)
+    try:
+        with thread_pool(max(1, (os.cpu_count() or 4) // 2)) as pool:
+            for number, (path, notes) in enumerate(zip(paths, pool.map(verdicts.notes, paths), strict=True), 1):
+                records.progress("song", relative(path, library), number, len(paths))
+                records.data(checked=number)
+                if notes:
+                    records.data(warnings=[{"kind": "suspect audio quality", "path": relative(path, library), "text": "; ".join(notes)}])
+                    print(f"  {relative(path, library)}: {'; '.join(notes)}", flush=True)
+                if number % 64 == 0:
+                    verdicts.save()
+    finally:  # A stop keeps what was analyzed.
+        verdicts.save()
+    print(f"Analyzed {len(paths)} track(s).")
+    return 0
+
+
+def mark_fine(library: Path, library_db: Path, files: list[Path], fine: bool) -> int:
+    """Keep the person's word that the sound of these tracks is fine, or take it back."""
+    verdicts, changed = Verdicts(verdicts_path(library_db)), []
+    for file in files:
+        path = file.expanduser() if file.expanduser().is_absolute() else library / file  # As the check writes them.
+        if str(path) not in verdicts.entries:
+            path = path.resolve()
+        if not (entry := verdicts.entries.get(str(path))):
+            raise ValueError(f"not a track whose sound was checked: {file}")
+        if entry["ok"] != fine:
+            verdicts.set_ok(path, fine)
+            changed.append(str(path))
+    verdicts.save()
+    records.data(changed=changed)
+    print("\n".join(f"{'Marked as fine' if fine else 'Suspect again'}: {path}" for path in changed) or "Nothing to change.")
+    return 0

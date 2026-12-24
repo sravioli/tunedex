@@ -24,11 +24,14 @@ let sending = [];          // The same for downloads.
 // The repair that tunedex starts by itself gives way to what the person asks for.
 const busy = () => job.running && job.title !== 'Repair' || starting;
 // Two requests for the same thing: their title and picture do not count.
-const core = ({title, art, ...body}) => body;
+const core = ({title, art, error, ...body}) => body;
 const like = (a, b) => !!a && !!b && same(core(a), core(b));
 // The downloads that wait, with those just asked for: the page shows them at once.
 const queued = () => [...job.waiting, ...sending.filter(s => !like(s, job.request) && !job.waiting.some(w => like(w, s)))];
-const requested = id => like(job.request, job.request) && job.request.albums?.includes(id) ? 'Searching…' : queued().some(w => w.albums?.includes(id)) ? 'Queued' : '';
+// What a download gets, by the IDs that tunedex answers with in `job.asked`. "Download all" names no song.
+const wants = r => r.albums || (r.songs?.length ? r.songs : [r.folder || (r.suspects ? 'suspects' : 'missing')]);
+const requested = id => ({searching: 'Searching…', queued: 'Queued'})[job.asked?.[id]] || (sending.some(r => !isImport(r) && wants(r).includes(id)) ? 'Queued' : '');
+const stuck = () => job.stuck || []; // Requests of an earlier start that cannot start now, with the reason.
 const waitNote = () => busy() ? '<p class="muted">Some buttons are grey: tunedex does one task at a time. Imports and downloads can still join the queue.</p>' : '';
 const columns = (...names) => `<thead><tr>${names.map(name => `<th scope="col"><span class="sr-only">${name}</span></th>`).join('')}</tr></thead>`;
 
@@ -75,11 +78,8 @@ const stops = notes => notes.join(' ').match(/stops at ([\d.]+) kHz/)?.[1];
 const why = s => stops(s.notes) ? `the sound stops at ${stops(s.notes)} kHz` : s.notes.join('; ');
 
 // ---- Downloads. The page sends a title and a picture along, so that the queue can show them.
-// Whether the download `all` also gets the songs of `body`: "Download all" asks for no song by name.
-const includes = (all, body) => like(all, body) || all?.tool === 'download' && body.tool === 'download' && !!body.songs?.length && body.songs.every(id =>
-  all.suspects ? state.suspects.some(s => s.id === id && !s.ok) : all.songs?.length ? all.songs.includes(id) : state.wanted.some(s => s.id === id));
 const ask = (body, label, variant = 'primary') => {
-  const now = like(job.request, body) ? 'Searching…' : [job.request, ...queued()].some(w => includes(w, body)) ? 'Queued' : '';
+  const found = wants(body).map(requested), now = found.every(Boolean) ? found[0] : '';
   return button(now || label, variant, `data-ask="${e(JSON.stringify(body))}"`, now);
 };
 const failed = d => ['held', 'partial', 'failed'].includes(d?.state);
@@ -114,8 +114,8 @@ function shownDownload(id, d) {
 }
 const broken = () => downloads.error ? [] : Object.entries(downloads).filter(([, d]) => failed(d));
 const retryOf = ([id, d]) => { const {title, art} = shownDownload(id, d); return {...(d.songs ? {tool: 'repair', albums: [id]} : {tool: 'download', songs: [id]}), title, art}; };
-// The folders to import: not those whose album is still on its way. Until slskd has answered, that is not known.
-const arrived = () => state.waiting.filter(w => !w.downloading && ![...importing().map(a => a.folder), ...importsWaiting().flatMap(r => r.folders)].some(folder => w.folders.includes(folder)) && !w.downloads.some(id => asked ? ['active', 'checking'].includes(downloads[id]?.state) : hasKey()));
+// The folders to import. tunedex says which ones are ready; those just asked for are not.
+const arrived = () => state.waiting.filter(w => w.ready && !sending.some(r => r.folders?.some(folder => w.folders.includes(folder))));
 const ready = () => arrived().filter(w => !w.skipped);
 // The import that runs: a bar for each album. The steps take turns, so the bar counts steps, not seconds.
 const isImport = request => request?.tool === 'import';
@@ -215,8 +215,8 @@ const pages = {
   },
 
   inbox(tab = '') {
-    const all = arrived(), coming = onTheWay(), bad = broken(), now = importRows();
-    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
+    const all = arrived(), coming = onTheWay(), bad = broken(), now = importRows(), halted = stuck().map(r => item(r.art || '', r.title || 'Task', e(r.error), button('Remove from queue', 'outline', `data-stop="${e(JSON.stringify(r))}"`), 'warn'));
+    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length + halted.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
     if (tab === 'automatic') return top + imports();
     if (tab === 'replaced') return top + waitNote() + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
@@ -226,7 +226,7 @@ const pages = {
     const more = rows => menu(dots, [`<button type="button" data-hidefolders="${rows}">Remove from the list</button>`, `<hr><button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side');
     const hidden = section('Hidden by you', 'Not offered for import. The files are still there.', state.hidden.map(h => item(`/cover?folder=${encodeURIComponent(h.folder)}`, h.name, e(h.folder.slice(0, -h.name.length - 1)), button('Show again', 'outline', `data-showfolder="${e(h.folder)}"`))));
     const refresh = variant => button('Look for new folders', variant, 'data-refresh');
-    if (!all.length && !coming.length && !bad.length && !now.length && !state.looking.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
+    if (!all.length && !coming.length && !bad.length && !now.length && !halted.length && !state.looking.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
       : empty('inbox', 'No source folder', 'Set the folders where your music arrives, and they show up here.', link('Open Settings', '#settings')));
     const words = (form.inbox || '').trim().toLowerCase(), fits = (...values) => values.some(v => (v || '').toLowerCase().includes(words));
     const rows = all.filter(w => fits(w.artist, w.album, w.name, by(w.album, w.artist), ...w.extra)), choose = rows.filter(w => w.skipped), sure = rows.filter(w => !w.skipped);
@@ -242,7 +242,7 @@ const pages = {
     const many = n => n === 2 ? 'both' : `all ${n}`;
     const artists = Object.entries(Object.groupBy(sure, w => w.artist || 'Unknown artist')).sort(([a], [b]) => a.localeCompare(b));
     const broke = bad.map(([id, d]) => [id, d, shownDownload(id, d)]).filter(([, , shown]) => fits(shown.title));
-    const shown = (words ? '' : section('Importing', AFTER[job.after] || 'You can close this page, the import goes on', now)) + section('Did not arrive', 'The other person went offline or kept you waiting for a day, or the virus check stopped the file', broke.map(([id, d, {title, words, art}]) => item(art, title, e(progress(d)),
+    const shown = (words ? '' : section('Did not start', 'They were in the queue when tunedex stopped. It tries them again at its next start', halted) + section('Importing', AFTER[job.after] || 'You can close this page, the import goes on', now)) + section('Did not arrive', 'The other person went offline or kept you waiting for a day, or the virus check stopped the file', broke.map(([id, d, {title, words, art}]) => item(art, title, e(progress(d)),
         menu(dots, [`<button type="button" data-copy="${e(words)}" data-said="Search words copied">Copy the search words</button>`, `<button type="button" data-hide="${e(id)}" data-tone="danger">Remove from the list</button>`], 'end-side') + ask(retryOf([id, d]), 'Try another copy', 'outline'), 'warn')),
         broke.length > 1 ? button(`Try ${many(broke.length)} again`, 'outline', 'data-retryall') : '')
       + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'primary'))))
@@ -437,7 +437,7 @@ function tools() {
   const versions = [['', 'As in Settings'], ['explicit', 'Explicit'], ['clean', 'Clean'], ['radio', 'Radio edit']];
   return `<div class="section">${tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check')}
     ${tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.')))}
-    ${tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound'], ['force', 'Also incomplete albums']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], '')))}
+    ${tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], '')))}
     ${tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
     + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', [['yes', 'Update it if it exists']], 'Choose file', '<input type="file" id="csv" accept=".csv" hidden>')
     + tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))
@@ -464,7 +464,7 @@ function draw() {
   }
   if (!state) return;
   const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== (location.hash || '#library');
-  const inbox = arrived().length + onTheWay().length + broken().length + importRows().length;
+  const inbox = arrived().length + onTheWay().length + broken().length + importRows().length + stuck().length;
   const nav = [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
   if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
@@ -664,11 +664,11 @@ async function loadDownloads() {
   looking = false; idle = 0;
   const first = !asked;
   asked = true;
-  if (same(now, downloads)) { if (first) draw(); return; }
   const arrivals = all => Object.values(all).map(d => [d.state, d.checking]), changed = !same(arrivals(now), arrivals(downloads));
+  if (!first && same(now, downloads)) return;
   downloads = now;
   draw();
-  if (changed && !job.running) load();
+  if (changed || first) load(); // Which folders are ready depends on it.
 }
 // Every 5 seconds. With no download on its way, slskd is asked every 30 seconds.
 async function look() {
@@ -714,6 +714,7 @@ async function stop(request) {
   if (!request && queued().length && !await sure('Stop everything?', `The task that runs stops, and ${plural(queued().length, 'task')} in the queue ${queued().length === 1 ? 'is' : 'are'} dropped.`, 'Stop all', 'danger')) return;
   if (!request || like(request, job.request)) job.stopping = true;
   job.waiting = request ? job.waiting.filter(w => !like(w, request)) : [];
+  if (request) job.stuck = stuck().filter(r => !like(r, request));
   drawJob(job); draw();
   act('/api/stop', request ? {request} : {});
 }

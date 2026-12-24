@@ -19,7 +19,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg
 GROUP = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
 # For now only an old command has this form, or the command is not there yet.
 OTHER_NAMES = {"download --list": "missing", "album remove": "remove", "album rematch": "rematch", "album better": "better"}
-LATER = {"status", "album matches", "inbox", "config"}
+LATER = {"status"}
 
 
 @pytest.fixture
@@ -64,10 +64,12 @@ def test_the_table_is_that_of_the_contract():
     for forms, keys in re.findall(r"^\| ((?:`[^`]+`(?:, )?)+) \| (.+) \|$", CONTRACT.read_text().split("## `data` of the result")[1], re.MULTILINE):
         for form in re.findall(r"`([^`]+)`", forms):
             listed[form] = {key for key in re.findall(r"`([^`]+)`", keys) if key.isidentifier()} - {"new", "skipped" if form == "status" else ""}
-    assert {form for form in listed if form not in records.DATA} <= LATER | {"inbox --trash"}
+    assert {form for form in listed if form not in records.DATA} <= LATER
     listed["replaced"], listed["replaced --restore"], listed["replaced --delete"] = {"files"}, {"restored"}, {"deleted"}
     listed["auto"], listed["album better"] = listed["import"], listed["download"]
     for form, keys in records.DATA.items():
+        if form.endswith((" --hide", " --show", " --fine", " --not-fine")):
+            listed[form] = {"changed"}  # The contract says it once for all of them.
         assert set(keys) - {"dry_run"} == listed[form], form
 
 
@@ -249,6 +251,26 @@ def test_backup_playlist_diff_and_hires(tmp_path, tunedex, monkeypatch):
     result, *_ = tunedex("hi-res")
     assert [(album["artist"], album["album"]) for album in result["data"]["albums"]] == [("Art", "Alb"), ("Art", "Mine")]
     assert all(album["link"].startswith("https://") for album in result["data"]["albums"])
+
+
+def test_marks_and_settings(tmp_path, tunedex, monkeypatch):
+    folders = fill(tmp_path, ("Alb", ["One"], 16))
+    db, song = config.organizer_library_db(tmp_path / "lib"), folders["Alb"] / "01-01 - One.flac"
+    result, problems, steps = tunedex("check", "--new-audio")
+    assert result["data"] == {"checked": 1, "lyrics": {}, "warnings": []} and [(one["step"], one["total"]) for one in steps] == [("song", 1)]
+    config.verdicts_path(db).write_text(json.dumps({str(song): {"stamp": "", "notes": ["bad"], "ok": False}}))
+    discography.set_hidden(db, {GROUP}, True)
+    for words, back, name in ((("check", "--fine", song), "--not-fine", str(song)), (("hi-res", "--hide", "Art - Alb"), "--show", "Art - Alb"),
+                              (("download", "--hide", "Art / Alb / One"), "--show", "Art / Alb / One")):
+        for option, changed in ((words[1], [name]), (words[1], []), (back, [name])):
+            result, problems, _ = tunedex(words[0], option, words[2])
+            assert result["command"] == words[0] and result["data"] == {"changed": changed} and result["outcome"] == "ok", (words, option)
+    result, *_ = tunedex("config", "library")
+    assert result["data"] == {"settings": {"library": str(tmp_path / "lib")}}
+    result, *_ = tunedex("config", "keep=clean")
+    assert result["data"] == {"settings": {"keep": "clean"}}
+    settings = tunedex("config")[0]["data"]["settings"]
+    assert set(settings) == set(config.SETTINGS) and settings["slskd_key"] is True and settings["source"] == []
 
 
 def test_an_error_nobody_expected_is_a_result_too(tmp_path, tunedex, monkeypatch, capfd):

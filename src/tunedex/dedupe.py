@@ -14,12 +14,11 @@ from beetsplug.quality_upgrade import quality
 from . import ask, fingerprint, records
 from .albums import remove_albums
 from .check import largest_overlaps
+from .config import Failed
 from .importer import lock_library
 from .playlist import title_key
 from .replaced import replaced_dir
 from .text import version_kind
-
-PREFERENCES = ("deluxe", "standard")
 
 
 def release_total(items) -> int:
@@ -28,7 +27,7 @@ def release_total(items) -> int:
 
 
 def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "deluxe",
-                     compare=None, looked_at=lambda key, done, total: None) -> list[tuple[object, object, list[str], list[str]]]:
+                     compare=None, looked_at=lambda key, done, total: None, only: set | None = None) -> list[tuple[object, object, list[str], list[str]]]:
     """(album to remove, album kept, reasons not to remove it, titles lost with it) for `albums`
     (key: (name, album artist, items)), for each album whose titles are all in a larger one.
 
@@ -36,7 +35,7 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
     the album of the larger release (the deluxe edition) and loses its bonus tracks. With
     keep (a text.VERSIONS kind), a version of a song the kept album lacks is a reason. With
     compare (fingerprint.similarity), so is a track that sounds like none of the kept copies
-    of its title: another song (a live take, a remix) under the same title.
+    of its title: another song (a live take, a remix) under the same title. only: look at these albums alone.
     """
     titles = {key: (artist.casefold(), {title_key(item.title) for item in items})
               for key, (_, artist, items) in albums.items()}
@@ -49,6 +48,8 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
         remove, kept = key, other
         if prefer == "standard" and release_total(albums[other][2]) > release_total(albums[key][2]):
             remove, kept = other, key
+        if only is not None and remove not in only:
+            continue
         removed_items, kept_items = albums[remove][2], albums[kept][2]
         reasons = []
         for album in (remove, kept):
@@ -105,9 +106,12 @@ def with_a_copy(rows: list, albums: dict) -> tuple[list, list]:
 
 
 def quality_text(items: list) -> str:
-    """"24/96" for lossless albums, "24/96, 16/44.1" for mixed ones, "MP3" for lossy ones."""
-    kinds = sorted({(item.bitdepth or 0, item.samplerate or 0, item.format) for item in items}, reverse=True)
-    return ", ".join(dict.fromkeys(f"{bits}/{rate / 1000:g}" if bits else kind for bits, rate, kind in kinds))
+    return quality_of((item.bitdepth or 0, item.samplerate or 0, item.format) for item in items)
+
+
+def quality_of(kinds) -> str:
+    """"24/96" for lossless albums, "24/96, 16/44.1" for mixed ones, "MP3" for lossy ones. `kinds`: (bits, rate, format)."""
+    return ", ".join(dict.fromkeys(f"{bits}/{rate / 1000:g}" if bits else kind for bits, rate, kind in sorted(set(kinds), reverse=True)))
 
 
 def row_data(library: Library, albums: dict, row: tuple) -> dict:
@@ -124,7 +128,8 @@ def row_data(library: Library, albums: dict, row: tuple) -> dict:
 
 
 def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force: bool, yes: bool,
-        keep: str | None = None, prefer: str = "deluxe", fingerprints: bool = True) -> int:
+        keep: str | None = None, prefer: str = "deluxe", fingerprints: bool = True, only: list[Path] | None = None) -> int:
+    """`only`: these of the albums that a search finds."""
     if not yes and not dry_run:
         ask.need("use --yes, or --dry-run to only list the albums")
     lock = lock_library(library, library_db, data_dir)  # noqa: F841 (held until this process exits)
@@ -132,9 +137,18 @@ def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force
     albums = {album.id: (f"{album.albumartist} - {album.album}", album.albumartist, list(album.items()))
               for album in beets_library.albums()}
     remove, refused = [], []
+    chosen = {folder.expanduser().resolve() for folder in only or []}
+    keys = {key: folders for key, (_, _, items) in albums.items() if (folders := {item.filepath.parent.resolve() for item in items} & chosen)}
     rows = redundant_albums(albums, keep, prefer, fingerprint.similarity if fingerprints else None,
-                            lambda key, done, total: records.progress("album", albums[key][2][0].filepath.parent, done, total))
+                            lambda key, done, total: records.progress("album", albums[key][2][0].filepath.parent, done, total),
+                            set(keys) if only else None)
+    if gone := chosen - {folder for row in rows for folder in keys.get(row[0], ())}:
+        raise Failed(f"no longer a duplicate, look for duplicate albums again: {', '.join(sorted(map(str, gone)))}")
+    if only and not force and (reason := next((f"{albums[row[0]][0]}: {'; '.join(row[2])}" for row in rows if row[2]), "")):
+        raise Failed(f"nothing removed, as there is a reason to keep {reason}. --force removes it anyway")
     dropped = with_a_copy([row for row in rows if force or not row[2]], albums)[1]
+    if only and dropped:
+        raise Failed("nothing removed: these albums hold the same songs, keep one of them")
     for row in rows:
         key, kept, reasons, lost = row
         line = f"  {albums[key][0]} ({len(albums[key][2])} tracks), keeping {albums[kept][0]}"

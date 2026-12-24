@@ -37,10 +37,17 @@ os.environ["BROWSER"] = str(PROGRAMS / "browser")
 def own_folders(tmp_path_factory):
     folder = tmp_path_factory.mktemp("home")
     (folder / "beets").mkdir()
+    from tunedex import backup, cli, config, hires, ui
+    settings = folder / "config/tunedex/config.toml"
     with pytest.MonkeyPatch.context() as own:  # Not the test's one: `monkeypatch.undo()` would bring the real home back.
         own.setenv("HOME", str(folder))
         own.setenv("XDG_DATA_HOME", str(folder / "data"))
         own.setenv("BEETSDIR", str(folder / "beets"))
+        own.setenv("XDG_CONFIG_HOME", str(folder / "config"))  # For the commands that a test starts,
+        for module in (config, cli, ui):  # and for the test itself.
+            own.setattr(module, "CONFIG_PATH", settings)
+        for module in (config, backup, hires):
+            own.setattr(module, "NO_HIRES_PATH", settings.with_name("no-hires.txt"))
         yield
 
 

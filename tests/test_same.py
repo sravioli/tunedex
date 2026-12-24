@@ -1,0 +1,206 @@
+"""Each action of the page does what a command does: the same files, the same database, the same records and the same end (SC-001, SC-002)."""
+
+import http.server
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import threading
+import urllib.error
+import urllib.request
+import zipfile
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+from beets.library import Item, Library
+from test_tunedex import noise
+
+from tunedex import backup, cli, config, discography, hires, ui
+
+pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+ID = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
+
+# The action of the page: (its request, the command that a person types). An action that needs a service fails in both ways alike.
+ACTIONS = {
+    "analyze": ({}, ["check", "{lib}", "--new-audio"]),
+    "matches": ({"folders": ["{in}/New"]}, ["album", "matches", "{in}/New"]),
+    "settings": ({"library": "{lib}", "source": "{in}\n{more}", "old": "", "keep": "clean", "slskd_url": "http://localhost:1", "genius_token": "key"},
+                 ["config", "library={lib}", "source={in}", "source={more}", "old=", "keep=clean", "slskd_url=http://localhost:1", "genius_token=-"]),
+    "settings, automatic import": ({"auto": True}, ["auto", "--on"]),
+    "settings, refused": ({"keep": "clean", "source": "/no/such"}, ["config", "keep=clean", "source=/no/such"]),
+    "no-hires": ({"name": "Art - Alb", "recorded": True}, ["hi-res", "--hide", "Art - Alb"]),
+    "no-hires, back": ({"name": "Art - Old", "recorded": False}, ["hi-res", "--show", "Art - Old"]),
+    "hide-download": ({"id": "Art / Alb / Lost"}, ["download", "--hide", "Art / Alb / Lost"]),
+    "hide-folders": ({"folders": ["{in}/New"], "hide": True}, ["inbox", "--hide", "{in}/New"]),
+    "hide-folders, back": ({"folders": ["{in}/Hidden"], "hide": False}, ["inbox", "--show", "{in}/Hidden"]),
+    "trash": ({"folders": ["{in}/New"]}, ["inbox", "--trash", "{in}/New", "--yes"]),
+    "ok": ({"path": "{lib}/Art/Alb/1.flac", "ok": True}, ["check", "--fine", "{lib}/Art/Alb/1.flac"]),
+    "ok, back": ({"path": "{lib}/Art/Deluxe/1.flac", "ok": False}, ["check", "--not-fine", "{lib}/Art/Deluxe/1.flac"]),
+    "run import": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True},
+                   ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto"]),
+    "run check": ({}, ["check"]),
+    "run missing": ({"no-fingerprint": True, "live": True, "m3u": True}, ["missing", "--no-fingerprint", "--live", "--output", "{files}/missing.m3u8"]),
+    "run dedupe": ({"no-fingerprint": True}, ["dedupe", "--dry-run", "--no-fingerprint"]),
+    "run dedupe, remove": ({"folders": ["{lib}/Art/Alb"]}, ["dedupe", "--only", "{lib}/Art/Alb", "--yes", "--no-fingerprint"]),
+    "run lyrics": ({}, ["lyrics"]),
+    "run diff": ({"other": "{more}"}, ["diff", "{lib}", "{more}"]),
+    "run playlist": ({"filename": "Mine.csv", "content": "{csv}"}, ["playlist", "{files}/Mine.csv"]),
+    "run remove": ({"folder": "{lib}/Art/Alb"}, ["remove", "{lib}/Art/Alb", "--yes"]),
+    "run rematch": ({"folder": "{lib}/Art/Alb", "release": ID}, ["rematch", "{lib}/Art/Alb", "--release", ID]),
+    "run replaced, restore": ({"action": "restore", "paths": ["Art/Old/1.flac"]}, ["replaced", "--restore", "Art/Old/1.flac", "--yes"]),
+    "run replaced, delete": ({"action": "delete", "paths": ["Art/Old/1.flac"]}, ["replaced", "--delete", "Art/Old/1.flac", "--yes"]),
+    "run backup": ({}, ["backup"]),
+    "run backup, restore": ({"restore": "tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
+    "run download": ({"songs": ["Art / Alb / Lost"]}, ["download", "--only", "Art / Alb / Lost"]),
+    "run download, all": ({"songs": []}, ["download"]),
+    "run download, suspects": ({"suspects": True}, ["download", "--suspects"]),
+    "run discography": ({"artist": ID, "albums": [ID]}, ["discography", ID, "--download", ID]),
+    "run better": ({"folder": "{lib}/Art/Alb"}, ["better", "{lib}/Art/Alb"]),
+    "run repair": ({"albums": [ID]}, ["repair", "--album", ID]),
+}
+# Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
+# remembering the artist that was opened. `run` and `queue` start the tools above.
+OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions"}
+
+
+def test_every_action_has_a_command():
+    script = Path(ui.__file__).read_text()
+    paths = set(re.findall(r'self\.path == "/api/([\w-]+)"', script.split("def do_POST")[1]))
+    tools = {f"run {tool}" for tool in ("import", *ui.TOOLS)}
+    assert (paths - OF_THE_PAGE) | tools == {name.split(",")[0] for name in ACTIONS}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A person with a library, a source, settings and records, in one folder that can be put back as it was."""
+    place = tmp_path / "world"
+    for name, folder in {"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data", "BEETSDIR": "beets"}.items():
+        (place / folder).mkdir(parents=True)
+        monkeypatch.setenv(name, str(place / folder))
+    for module in (config, cli, ui):
+        monkeypatch.setattr(module, "CONFIG_PATH", place / "config/tunedex/config.toml")
+    for module in (config, backup, hires):
+        monkeypatch.setattr(module, "NO_HIRES_PATH", place / "config/tunedex/no-hires.txt")
+    # No network, so beets tries six times: without its pauses of half a minute in all. For each program that runs here.
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python/sitecustomize.py").write_text("from urllib3.util.retry import Retry\nRetry.sleep = lambda *_: None\n")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "python"))
+    root, source, more = place / "lib", place / "in", place / "more"
+    db = config.organizer_library_db(root)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    for name, titles in (("Alb", ["One"]), ("Deluxe", ["One", "Two"])):
+        for number, title in enumerate(titles, 1):
+            noise(root / f"Art/{name}/{number}.flac", title=title, track=number, album=name)
+        Library(str(db), directory=str(root)).add_album([Item.from_path(os.fsencode(path)) for path in sorted((root / "Art" / name).glob("*.flac"))])
+    noise(source / "New/1.flac", title="Three", track=1, album="New")
+    noise(source / "Hidden/1.flac", title="Four", track=1, album="Hidden")
+    more.mkdir()
+    noise(db.with_suffix(".replaced") / "Art/Old/1.flac", title="Old", track=1, album="Old")
+    (db.with_suffix(".replaced") / "record.json").write_text("{}")
+    config.save_user_settings({"library": str(root), "source": str(source), "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
+    hires.record_no_hires(["Art - Old"], set())
+    discography.set_hidden(db, {str(source / "Hidden")}, True)
+    files = config.output_dir(db)
+    files.mkdir()
+    csv = '"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Lost","Art","Alb","1000"\n'
+    config.missing_list(db).write_text(csv)
+    (files / "Mine.csv").write_text(csv)
+    config.verdicts_path(db).write_text(json.dumps({
+        str(root / "Art/Alb/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": False, "limit": 0},
+        str(root / "Art/Deluxe/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": True, "limit": 0}}))
+    backup.run(root, db, files / "tunedex-backup-1.zip", None)
+    shutil.copytree(place, tmp_path / "before")
+    names = {"lib": root, "in": source, "more": more, "files": files, "csv": csv}
+
+    def again():
+        shutil.rmtree(place)
+        shutil.copytree(tmp_path / "before", place)
+        return db
+    return place, names, again
+
+
+def filled(value, names):
+    if isinstance(value, str):
+        return re.sub(r"\{(\w+)\}", lambda name: str(names[name[1]]), value)
+    return {key: filled(one, names) for key, one in value.items()} if isinstance(value, dict) else [filled(one, names) for one in value] if isinstance(value, list) else value
+
+
+TIMES = re.compile(r'\d{4}-\d\d-\d\d[-T ]\d{2}:?\d{2}:?\d{2}|\d\d:\d\d:\d\d|\d{10}\.\d+|(?<=": )\d{10}\b')
+OF_THE_MOMENT = {"added", "mtime", "lyrics_updated"}
+
+
+def look(place: Path) -> dict[str, object]:
+    """All that is there, without the time when it was made."""
+    found = {}
+    for path in sorted(place.rglob("*")):
+        name = TIMES.sub("TIME", str(path.relative_to(place)))
+        if path.is_dir() or path.name.endswith((".lock", ".queue.json", "-wal", "-shm", "-journal", "calls.txt")) or "__pycache__" in name:
+            continue
+        data = path.read_bytes()
+        if data.startswith(b"SQLite"):
+            with closing(sqlite3.connect(path)) as database:
+                database.row_factory = sqlite3.Row
+                tables = [row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+                found[name] = {table: [{key: row[key] for key in row.keys() if key not in OF_THE_MOMENT} for row in database.execute(f"SELECT * FROM {table}")]  # noqa: SIM118
+                               for table in tables if "albums" in tables} or tables  # Else what is kept of MusicBrainz.
+        elif path.suffix == ".json":
+            found[name] = json.loads(TIMES.sub('"TIME"', data.decode()))
+        elif path.suffix == ".zip":
+            found[name] = zipfile.ZipFile(path).namelist()
+        elif path.suffix == ".pickle":
+            found[name] = "beets' record"
+        elif path.suffix == ".flac":
+            found[name] = data
+        else:
+            found[name] = TIMES.sub("TIME", data.decode(errors="replace"))
+    return found
+
+
+def page(names, name: str, body: dict) -> tuple[bool, str]:
+    """Do it as the browser does. Returns whether it worked, and what the page says."""
+    site = ui.Site(names["lib"], [names["in"]], None)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+    server.RequestHandlerClass = ui.handler(site, server.server_port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    path, _, tool = name.split(",")[0].partition(" ")
+
+    def post(path, body):
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/{path}", json.dumps(body).encode(), {"X-Tunedex": "1"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as answer:
+                return True, answer.read().decode()
+        except urllib.error.HTTPError as exc:
+            return False, json.loads(exc.read())["error"]
+    try:
+        if name == "run dedupe, remove":  # The person ticks an album of the list.
+            post("run", {"tool": "dedupe", "no-fingerprint": True})
+            site.job.thread.join(60)
+        worked, said = post(path, body | ({"tool": tool} if tool else {}))
+        if worked and site.job.thread:
+            site.job.thread.join(60)
+            worked, said = not site.job.failed, "\n".join([*site.job.lines, site.job.reason])
+        return worked, said
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("name", ACTIONS)
+def test_the_page_and_the_command_do_the_same(world, name):
+    place, names, again = world
+    body, words = filled(list(ACTIONS[name]), names)
+    before = look(place)
+    worked, said = page(names, name, body)
+    by_page = look(place)
+    again()
+    done = subprocess.run([*ui.TUNEDEX, *words, "--json"], input="key\n", capture_output=True, text=True, timeout=60, check=False)
+    by_command = look(place)
+    assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
+    outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
+    assert worked == (outcome == "ok"), (outcome, said, done.stderr)
+    changes = name not in ("matches", "settings, refused", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
+    if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
+        assert by_page != before or name == "settings, automatic import", said

@@ -7,10 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/basecoat.css">
 <link rel="stylesheet" href="/page.css">
-<script>
-// Basecoat goes dark by a class: follow the computer's setting.
-{ const dark = matchMedia('(prefers-color-scheme: dark)'), set = () => document.documentElement.classList.toggle('dark', dark.matches); dark.addEventListener('change', set); set(); }
-</script>
+<script src="/theme.js"></script>
 </head>
 <body>
 <svg hidden>

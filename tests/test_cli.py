@@ -23,6 +23,8 @@ from tunedex import (
     discography,
     hires,
     importer,
+    inbox,
+    matches,
     missing,
     playlist,
     soulseek,
@@ -83,7 +85,9 @@ def ran(monkeypatch):
             (dedupe, "run", "dedupe"), (albums, "remove", "remove"), (albums, "rematch", "rematch"),
             (albums, "manage_replaced", "replaced"), (backup, "run", "backup"), (cli, "lyrics_pass", "lyrics"),
             (hires, "run", "hi-res"), (playlist, "run", "playlist"), (diff, "run", "diff"), (auto, "run", "auto"),
-            (auto, "switch", "switch"), (ui, "run", "ui")):
+            (auto, "switch", "switch"), (ui, "run", "ui"), (cli, "analyze_new", "analyze"), (cli, "mark_fine", "fine"),
+            (discography, "hide", "hide download"), (hires, "hide", "hide album"), (matches, "run", "matches"), (inbox, "show_list", "inbox"),
+            (inbox, "hide", "hide folder"), (inbox, "trash", "trash"), (config, "run", "config")):
         watch(module, name, shown)
     return found
 
@@ -115,15 +119,22 @@ FORMS = [
     ("check", "check", {"library": "{lib}", "decode": True}),
     ("check {other}", "check", {"library": "{other}"}),
     ("check --fast", "check", {"decode": False}),
-    ("missing", "missing", {"library": "{lib}", "output": "missing.csv", "live": False, "fingerprint": True, "keep": None}),
+    ("check --new-audio", "analyze", {"library": "{lib}"}),
+    ("check {lib} --fine a --fine b", "fine", {"files": ["a", "b"], "fine": True}),
+    ("check --not-fine a", "fine", {"files": ["a"], "fine": False}),
+    ("missing", "missing", {"library": "{lib}", "output": None, "live": False, "fingerprint": True, "keep": None}),
     ("missing {lib} --live --keep clean --no-fingerprint -o {tmp}/m.m3u", "missing",
      {"output": "{tmp}/m.m3u", "live": True, "fingerprint": False, "keep": "clean"}),
     ("missing --output {tmp}/m.csv", "missing", {"output": "{tmp}/m.csv"}),
     ("download {csv}", "download", {"again": False, "songs": ["Muse - Fillip (Showbiz)", "Muse - Falling (Showbiz)"]}),
     ("download {csv} {lib}", "download", {"again": False}),
     ("download {csv} --only=Muse_/_Showbiz_/_Fillip", "download", {"again": True, "songs": ["Muse - Fillip (Showbiz)"]}),
+    ("download {lib} --only=Muse_/_Showbiz_/_Mine", "download", {"songs": ["Muse - Mine (Showbiz)"]}),
+    ("download --only=Muse_/_Showbiz_/_Mine", "download", {"songs": ["Muse - Mine (Showbiz)"]}),
     ("download --suspects", "download", {"songs": []}),
     ("download --suspects {lib}", "download", {"songs": []}),
+    ("download --hide {ID} --hide a", "hide download", {"library": "{lib}", "names": ["{ID}", "a"], "wanted": True}),
+    ("download {lib} --show a", "hide download", {"library": "{lib}", "wanted": False}),
     ("discography Muse", "discography", {"artist": "Muse", "chosen": [], "library": "{lib}"}),
     ("discography Muse {tmp}/new", "discography", {"library": "{tmp}/new"}),
     ("discography Muse --download {ID} --download albums", "discography", {"chosen": ["{ID}", "albums"]}),
@@ -154,6 +165,20 @@ FORMS = [
     ("lyrics {lib} --force --lyrics-jobs 3", "lyrics", {"jobs": 3, "force": True}),
     ("hi-res", "hi-res", {"library": "{lib}", "open_links": False, "include_recorded": False}),
     ("hi-res {lib} --open --all", "hi-res", {"open_links": True, "include_recorded": True}),
+    ("hi-res --hide Muse_/_x --hide b", "hide album", {"names": ["Muse / x", "b"], "hidden": True}),
+    ("hi-res {lib} --show b", "hide album", {"hidden": False}),
+    ("dedupe --only {album} --only {other} --yes", "dedupe", {"only": ["{album}", "{other}"]}),
+    ("album matches {in}", "matches", {"library": "{lib}", "folders": ["{in}"], "artist": "", "album": "", "release": ""}),
+    ("album matches {in} {album} --library {other} --artist=-a --album b --release {ID}", "matches",
+     {"library": "{other}", "folders": ["{in}", "{album}"], "artist": "-a", "album": "b", "release": "{ID}"}),
+    ("inbox", "inbox", {"library": "{lib}", "sources": ["{in}"]}),
+    ("inbox --library {other} --source {tmp}/x --source {tmp}/y", "inbox", {"library": "{other}", "sources": ["{tmp}/x", "{tmp}/y"]}),
+    ("inbox --hide a --hide b", "hide folder", {"folders": ["a", "b"], "wanted": True}),
+    ("inbox --show a", "hide folder", {"wanted": False}),
+    ("inbox --trash a --trash b -y", "trash", {"folders": ["a", "b"], "yes": True, "dry_run": False}),
+    ("inbox --trash a --dry-run", "trash", {"yes": False, "dry_run": True}),
+    ("config", "config", {"words": []}),
+    ("config keep=clean source=a source=b", "config", {"words": ["keep=clean", "source=a", "source=b"]}),
     ("playlist {csv}", "playlist", {"csv_path": "{csv}", "library": "{lib}", "output": None, "name": None, "assume_yes": False}),
     ("playlist {csv} {lib} -o {tmp}/p.m3u8 -n Mine -y", "playlist", {"output": "{tmp}/p.m3u8", "name": "Mine", "assume_yes": True}),
     ("playlist {csv} --output {tmp}/p.m3u8 --name Mine --yes", "playlist", {"name": "Mine", "assume_yes": True}),
@@ -187,6 +212,9 @@ def words(form: str, places: dict[str, str]) -> list[str]:
 def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, function, expected):
     log = config.organizer_library_db(Path(places["lib"])).with_suffix(".import.log")
     log.write_text(f"skip {places['in']}/Muse/Drones\n")
+    ours = config.missing_list(config.organizer_library_db(Path(places["lib"])))
+    ours.parent.mkdir()
+    ours.write_text('"Track Name","Artist Name(s)","Album Name"\n"Mine","Muse","Showbiz"\n')
     assert run(monkeypatch, *words(form, places)) == 0, capsys.readouterr().err
 
     def filled(value):
@@ -207,10 +235,20 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
     "", "nothing", "import", "import {tmp}/gone", "import {lib}", "import {in} --release {ID}", "import {in}/Muse/Drones --release {ID} --dry-run",
     "import {in}/Muse/Drones --release {ID} --as-is", "import {in} --only {other}", "import {in} --lyrics-jobs 0", "retry --auto", "check --fas",
     "check {tmp}/gone", "missing --keep loud", "dedupe --prefer small", "replaced --restore a --delete b",
-    "backup --output a --restore b", "auto --on --off", "download {tmp}/gone.csv", "rematch {album}", "check a b", "lyrics --lyrics-jobs no"])
+    "backup --output a --restore b", "auto --on --off", "download {tmp}/gone.csv", "rematch {album}", "check a b", "lyrics --lyrics-jobs no",
+    "check --fast --new-audio", "check --fine a --not-fine b", "download --hide a --show b", "download",
+    "hi-res --hide a --open", "album", "album matches", "album matches {tmp}/gone", "inbox --hide a --trash b",
+    "inbox --yes"])
 def test_wrong_use(places, ran, monkeypatch, capsys, form):
     assert run(monkeypatch, *words(form, places)) == 2
     assert not ran and capsys.readouterr().err
+
+
+@pytest.mark.parametrize("form", [
+    "check --fine a", "download --hide nothing", "download --show nothing", "hi-res --hide nobody", "hi-res --show nobody", "inbox --hide {tmp}/gone",
+    "config nothing", "config keep=loud", "config slskd_key=visible", "config keep=clean library"])
+def test_wrong_names(places, monkeypatch, capsys, form):
+    assert run(monkeypatch, *words(form, places)) == 2 and capsys.readouterr().err
 
 
 def test_a_real_process_without_a_terminal(places):
@@ -224,7 +262,7 @@ def test_a_real_process_without_a_terminal(places):
 
 @pytest.mark.parametrize(("form", "instead"), [
     ("import {in}", "--auto"), ("import {in} --dry-run", "--auto"), ("retry", "--list"), ("remove {album}", "--yes"),
-    ("dedupe", "--yes"), ("replaced --delete a", "--yes"), ("playlist", "CSV")])
+    ("dedupe", "--yes"), ("inbox --trash {in}/Muse/Drones", "--yes"), ("replaced --delete a", "--yes"), ("playlist", "CSV")])
 @pytest.mark.parametrize("json", [False, True])
 def test_a_question_that_nobody_can_answer_is_refused_first(places, monkeypatch, capfd, form, instead, json):
     monkeypatch.setattr(ask, "possible", POSSIBLE)
@@ -274,7 +312,7 @@ def test_a_playlist_that_would_change(places, monkeypatch, capsys):
 
 
 def test_every_command_but_ui_has_json(capsys, monkeypatch):
-    for name in {form.split()[0] for form, *_ in FORMS}:
-        monkeypatch.setenv("COLUMNS", "200")
-        run(monkeypatch, name, "-h")
+    monkeypatch.setenv("COLUMNS", "200")
+    for name in {" ".join(form.split()[:2 if form.startswith("album ") else 1]) for form, *_ in FORMS}:
+        run(monkeypatch, *name.split(), "-h")
         assert ("--json" in capsys.readouterr().out) == (name != "ui"), name
