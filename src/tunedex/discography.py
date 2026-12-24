@@ -16,6 +16,7 @@ import urllib.parse
 import uuid
 from contextlib import closing, contextmanager
 from functools import cached_property, lru_cache
+from importlib.metadata import version
 from pathlib import Path, PureWindowsPath
 from typing import NamedTuple
 
@@ -26,7 +27,7 @@ from requests.exceptions import RequestException
 from beetsplug.quality_upgrade import quality
 
 from . import soulseek, strays
-from .config import organizer_data_dir, user_setting, verdicts_path
+from .config import Failed, organizer_data_dir, user_setting, verdicts_path
 from .playlist import Wanted, search_words, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
@@ -66,7 +67,9 @@ class Edition(NamedTuple):
 
 @lru_cache(maxsize=1)
 def _api() -> MusicBrainzAPI:
-    return MusicBrainzAPI()
+    api = MusicBrainzAPI()
+    api.session.headers["User-Agent"] = f"tunedex/{version('tunedex')}"  # beets puts its own name there.
+    return api
 
 
 @contextmanager
@@ -91,7 +94,7 @@ def _remembered(question: str, ask, fresh: bool = False):
     except RequestException as exc:
         if saved and not fresh:
             return json.loads(saved[0])
-        raise ValueError("MusicBrainz did not answer (it may be busy). Try again in a minute.") from exc
+        raise Failed("MusicBrainz did not answer (it may be busy). Try again in a minute.") from exc
     with _saved() as database:
         database.execute("REPLACE INTO answers VALUES (?, ?, ?)", (question, json.dumps(answer, ensure_ascii=False), time.time()))
     return answer
@@ -308,7 +311,8 @@ def set_hidden(library_db: Path, names: set[str], hide: bool) -> None:
 
 
 def looking_path(library_db: Path) -> Path:
-    """The albums and songs that nobody shared: {ID: {"title", "artist", "album" (songs only), "live", "last": time}}."""
+    """The albums and songs that nobody shared: {ID: {"title", "artist", "album" and "song" (songs only: what to
+    search for), "live", "last": time}}."""
     return library_db.with_suffix(".looking.json")
 
 
@@ -583,11 +587,11 @@ class Downloads:
         due, hidden = {}, read_hidden(self.library_db)
         for group, attempts in self.record.items():
             attempt = attempts[-1]
-            pause = REPAIR_INTERVAL if attempt["repairs"] < MAX_REPAIRS else DAY
-            if group in hidden or attempt.get("settled") or time.time() - attempt["repaired"] < pause:
+            if group in hidden or attempt.get("settled"):
                 continue
             if lost := self.lost(group, attempt, transfers):
-                due[group] = lost
+                if time.time() - attempt["repaired"] >= (REPAIR_INTERVAL if attempt["repairs"] < MAX_REPAIRS else DAY):
+                    due[group] = lost
             elif self.arrived is not None and (files := files_of(attempt, transfers)) and all(
                     "Succeeded" in file["state"] and age(file) > CHECK_TIME for file in files.values()):
                 attempt["settled"] = True
@@ -679,7 +683,7 @@ class Downloads:
                        "folders": [folder], "songs": {copy.filename: list(track) for track, copy in choice.files.items()}
                        # Stays so, as a lost file, if there is no copy now.
                        | {f"missing: {track.title}": list(track) for track in choice.lacks()},
-                       "repairs": attempts[-1]["repairs"] if attempts else 0, "repaired": 0}
+                       "repairs": attempts[-1]["repairs"] if attempts else 0, "repaired": attempts[-1]["repaired"] if attempts else 0}
             self.record[group] = [*attempts, attempt]
             try:
                 self.queue(choice, folder, attempt)
@@ -765,7 +769,7 @@ def download(groups: list[dict], library: Path, library_db: Path, sources: list[
             downloads.look_later(group["id"], group["title"], group["kind"] == "Live")
     print(f"\nAsked for {len(groups) - len(missed)} of {len(groups)} album(s)."
           + (f" Not found: {', '.join(missed)}. `tunedex auto` and the page look again every day." if missed else ""))
-    return 0
+    return int(bool(missed))
 
 
 def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -> int:
@@ -778,8 +782,7 @@ def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -
         downloads = Downloads(library, library_db, sources)
         worst = min(downloads.in_library(album.mb_releasegroupid).values())
         print(album, flush=True)
-        downloads.album(album.mb_releasegroupid, album.album, "live" in str(album.albumtypes).lower(), worst)
-    return 0
+        return int(not downloads.album(album.mb_releasegroupid, album.album, "live" in str(album.albumtypes).lower(), worst))
 
 
 def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path]) -> int:
@@ -814,6 +817,9 @@ def search_again(downloads: Downloads) -> None:
     csv = output_dir(library_db) / "missing.csv"
     songs = (soulseek.songs_of(csv, items) if csv.exists() else []) + soulseek.suspects_of(items, Verdicts(verdicts_path(library_db)).entries)
     songs = {soulseek.song_id(song): song for song in songs}
+    # Those of another list, as of `tunedex download CSV`. A suspect song is in `suspects_of` for as long as it is one.
+    others = [Wanted(**one["song"]) for name, one in due.items() if name not in songs and "song" in one and not one["song"]["suspect"]]
+    songs |= {soulseek.song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
     for name, one in due.items():
         album = bool(UUID.fullmatch(name))
         if album and downloads.in_library(name) or not album and name not in songs:

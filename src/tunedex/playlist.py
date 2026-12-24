@@ -201,14 +201,28 @@ def spotify_link(uri: str) -> str | None:
 def write_missing_links(path: Path, missing: list[Wanted]) -> bool:
     """Write the Spotify links of the missing tracks, to paste into a Spotify playlist.
 
-    With nothing missing, an older list is removed. Returns whether the file now exists.
+    With nothing missing, an older list of tunedex is removed. Returns whether it wrote one.
     """
     links = [link for link in map(spotify_link, (song.uri for song in missing)) if link]
     if not links:
-        path.unlink(missing_ok=True)
+        if is_missing_list(path):
+            path.unlink()
         return False
     write_atomically(path, "\n".join(links) + "\n")
     return True
+
+
+def is_missing_list(path: Path) -> bool:
+    """Whether `path` is a list that tunedex wrote: only that one may be removed."""
+    try:
+        first, *rest = path.read_text(encoding="utf-8").splitlines() or [""]
+    except (OSError, UnicodeDecodeError):
+        return False
+    web = ("https://open.spotify.com/track/", "https://musicbrainz.org/recording/")
+    if first == ",".join(names[0] for names in COLUMNS.values()):
+        return True
+    songs = rest if first == "#EXTM3U" else [first, *rest]
+    return any(line.startswith(web) for line in songs) and all(line.startswith((*web, "#EXTINF:")) for line in songs)
 
 
 def missing_text(path: Path, missing: list[Wanted]) -> str:
@@ -231,10 +245,11 @@ def missing_text(path: Path, missing: list[Wanted]) -> str:
 
 
 def write_missing(path: Path, missing: list[Wanted]) -> bool:
-    """Write the missing tracks (see missing_text). With nothing missing, an older file
-    is removed. Returns whether the file now exists."""
+    """Write the missing tracks (see missing_text). With nothing missing, an older list
+    of tunedex is removed. Returns whether it wrote one."""
     if not missing:
-        path.unlink(missing_ok=True)
+        if is_missing_list(path):
+            path.unlink()
         return False
     write_atomically(path, missing_text(path, missing))
     return True
