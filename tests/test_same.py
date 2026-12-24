@@ -18,7 +18,7 @@ import pytest
 from beets.library import Item, Library
 from test_tunedex import noise
 
-from tunedex import backup, cli, config, discography, hires, ui
+from tunedex import backup, cli, config, discography, discover, hires, ui
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 ID = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
@@ -39,6 +39,10 @@ ACTIONS = {
     "trash": ({"folders": ["{in}/New"]}, ["inbox", "--trash", "{in}/New", "--yes"]),
     "ok": ({"path": "{lib}/Art/Alb/1.flac", "ok": True}, ["check", "--fine", "{lib}/Art/Alb/1.flac"]),
     "ok, back": ({"path": "{lib}/Art/Deluxe/1.flac", "ok": False}, ["check", "--not-fine", "{lib}/Art/Deluxe/1.flac"]),
+    "new": ({}, ["new"]),
+    "suggest": ({}, ["discover"]),
+    "hide-music": ({"kind": "release", "id": ID, "hide": True}, ["new", "--hide", ID]),
+    "hide-music, back": ({"kind": "artist", "id": ID, "hide": False}, ["discover", "--show", ID]),
     "run import": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True},
                    ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto"]),
     "run check": ({}, ["check"]),
@@ -63,7 +67,7 @@ ACTIONS = {
 }
 # Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
 # remembering the artist that was opened. `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`.
-OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "slskd"}
+OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "slskd"}
 
 
 def test_every_action_has_a_command():
@@ -103,6 +107,9 @@ def world(tmp_path, monkeypatch):
     config.save_user_settings({"library": str(root), "source": str(source), "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
     hires.record_no_hires(["Art - Old"], set())
     discography.set_hidden(db, {str(source / "Hidden")}, True)
+    with discover.changing(db) as known:
+        known["releases"][ID] = {"title": "Soon", "kind": "Albums", "date": "2999-01-01", "artist": "Art", "artist_ids": [ID], "told": False}
+        known["hidden"][ID] = {"kind": "artist", "name": "Art"}
     files = config.output_dir(db)
     files.mkdir()
     csv = '"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Lost","Art","Alb","1000"\n'
@@ -201,6 +208,6 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "settings, refused", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "settings, refused", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

@@ -23,6 +23,12 @@ def message(imported: int, waiting: int, failed: bool) -> str:
     return ". ".join(parts)
 
 
+def news(releases: list[dict]) -> str:
+    """What to say about new releases; "" if there is none."""
+    names = [f"{release['title']} by {release['artist']}" for release in releases]
+    return f"New: {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}" if names else ""
+
+
 def send(text: str) -> None:
     if text:
         try:

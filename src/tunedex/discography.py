@@ -74,7 +74,7 @@ def _api() -> MusicBrainzAPI:
 
 
 @contextmanager
-def _saved():
+def _database():
     """The answers of MusicBrainz and the artists looked at, kept between runs. Safe to delete."""
     path = organizer_data_dir() / "musicbrainz.db"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,44 +84,64 @@ def _saved():
         yield database
 
 
+def saved(question: str) -> tuple[object, bool] | None:
+    """The saved answer, and whether it is too old."""
+    with _database() as database:
+        found = database.execute("SELECT answer, time FROM answers WHERE question = ?", (question,)).fetchone()
+    return found and (json.loads(found[0]), time.time() - found[1] >= KEEP_ANSWERS)
+
+
+def save(question: str, answer) -> None:
+    with _database() as database:
+        database.execute("REPLACE INTO answers VALUES (?, ?, ?)", (question, json.dumps(answer, ensure_ascii=False), time.time()))
+
+
 def _remembered(question: str, ask, fresh: bool = False):
     """The saved answer, or a new one if that is old, or `fresh` is wanted. An old one is better than none."""
-    with _saved() as database:
-        saved = database.execute("SELECT answer, time FROM answers WHERE question = ?", (question,)).fetchone()
-    if saved and not fresh and time.time() - saved[1] < KEEP_ANSWERS:
-        return json.loads(saved[0])
+    known = saved(question)
+    if known and not fresh and not known[1]:
+        return known[0]
     try:
         answer = ask()
     except RequestException as exc:
-        if saved and not fresh:
-            return json.loads(saved[0])
+        if known and not fresh:
+            return known[0]
         raise Failed("MusicBrainz did not answer (it may be busy). Try again in a minute.") from exc
-    with _saved() as database:
-        database.execute("REPLACE INTO answers VALUES (?, ?, ?)", (question, json.dumps(answer, ensure_ascii=False), time.time()))
+    save(question, answer)
     return answer
 
 
+def ask_now(path: str, **params) -> dict:
+    """An answer of MusicBrainz that is not saved."""
+    with _lock:
+        # A copy: the client adds to the parameters.
+        return _api().get_json(f"{_api().api_root}/{path}", params=dict(params))
+
+
 def _get(path: str, fresh: bool = False, **params) -> dict:
-    def ask() -> dict:
-        with _lock:
-            # A copy: the client adds to the parameters.
-            return _api().get_json(f"{_api().api_root}/{path}", params=dict(params))
-    return _remembered(f"{path}?{urllib.parse.urlencode(sorted(params.items()))}", ask, fresh)
+    return _remembered(f"{path}?{urllib.parse.urlencode(sorted(params.items()))}", lambda: ask_now(path, **params), fresh)
+
+
+def outdate(artist: str) -> None:
+    """The artist has a new album: ask for the list of albums again. The old one stays, for when MusicBrainz does not answer."""
+    with _database() as database:
+        database.execute("UPDATE answers SET time = MIN(time, ?) WHERE question LIKE 'release-group?%' AND question LIKE ?",
+                         (time.time() - KEEP_ANSWERS, f"%artist={check_id(artist)}%"))
 
 
 def remember_artist(artist: dict) -> None:
-    with _saved() as database:
+    with _database() as database:
         database.execute("REPLACE INTO artists VALUES (?, ?, ?)", (check_id(artist["id"]), json.dumps(artist, ensure_ascii=False), time.time()))
 
 
 def recent_artists() -> list[dict]:
-    with _saved() as database:
+    with _database() as database:
         return [json.loads(artist) for artist, in database.execute("SELECT artist FROM artists ORDER BY time DESC LIMIT 30")]
 
 
 def albums_time(artist: str) -> float:
     """When the list of albums of an artist came from MusicBrainz."""
-    with _saved() as database:
+    with _database() as database:
         return database.execute("SELECT MIN(time) FROM answers WHERE question LIKE 'release-group?%' AND question LIKE ?",
                                 (f"%artist={check_id(artist)}%",)).fetchone()[0] or 0
 
@@ -197,32 +217,47 @@ def editions(group: str) -> tuple[Edition, ...]:
     return tuple(sorted(same, key=lambda edition: (-len(edition.tracks) if longest else 0, -edition.releases, len(edition.tracks))))
 
 
-def marks(groups: list[dict], artist: str, library: Path, library_db: Path, sources: list[Path]) -> dict[str, str]:
-    """What the user has of these albums: "have", "incomplete" (in the library) or "waiting" (in a source)."""
+class Owned(NamedTuple):
+    """The albums of the library, the release group of each by its ID there, and the folders of the sources."""
+    albums: list[strays.Album]
+    groups: dict[int, str]
+    folders: list[strays.Album]
+
+
+def owned(library: Path, library_db: Path, sources: list[Path]) -> Owned:
+    albums = Library(str(library_db), directory=str(library)).albums() if library_db.exists() else []
+    return Owned(strays.library_albums(library_db, library), {album.id: album.mb_releasegroupid for album in albums},
+                 [strays.known_folder(path) for path in albums_of(sources)])
+
+
+def marks(groups: list[dict], artist: str, have: Owned) -> dict[str, str]:
+    """What the user has of these albums of one artist: "have", "incomplete" (in the library) or "waiting" (in a source)."""
     found: dict[str, str] = {}
     wanted = norm_match(artist)
     # shortcut: by name, a folder goes to the first album of that name (albums before singles); compare the songs if that misleads.
     by_name: dict[str, str] = {}
     for group in groups:
         by_name.setdefault(strays.Album(artist, group["title"], []).key[1], group["id"])
-    albums = Library(str(library_db), directory=str(library)).albums() if library_db.exists() else []
-    ids = {album.id: album.mb_releasegroupid for album in albums}
-    for album in strays.library_albums(library_db, library):
-        group = ids.get(album.id) or (by_name.get(album.key[1]) if album.key[0] == wanted else None)
+    for album in have.albums:
+        group = have.groups.get(album.id) or (by_name.get(album.key[1]) if album.key[0] == wanted else None)
         if group and found.get(group) != "have":
             found[group] = "incomplete" if album.holes() else "have"
-    for folder in map(strays.read_folder, albums_of(sources)):
+    for folder in have.folders:
         if folder.key[0] == wanted and (group := by_name.get(folder.key[1])):
             found.setdefault(group, "waiting")
     return found
 
 
+def links(artist: str) -> list[dict]:
+    """The links that MusicBrainz has for the artist."""
+    return _get(f"artist/{check_id(artist)}", inc="url-rels").get("url_relations") or []
+
+
 def picture(artist: str) -> str:
     """The address of the artist's picture on Wikimedia Commons, by MusicBrainz' links; "" without one."""
-    links = {link["type"]: link["url"]["resource"]
-             for link in _get(f"artist/{check_id(artist)}", inc="url-rels").get("url_relations") or []}
-    name = links.get("image", "").partition("commons.wikimedia.org/wiki/File:")[2]
-    if not name and (entity := re.search(r"/(Q\d+)$", links.get("wikidata", ""))):
+    found = {link["type"]: link["url"]["resource"] for link in links(artist)}
+    name = found.get("image", "").partition("commons.wikimedia.org/wiki/File:")[2]
+    if not name and (entity := re.search(r"/(Q\d+)$", found.get("wikidata", ""))):
         try:
             answer = _remembered(f"wikidata {entity[1]}", lambda: _api().session.get("https://www.wikidata.org/w/api.php", params={
                 "action": "wbgetclaims", "entity": entity[1], "property": "P18", "format": "json"}).json())
@@ -453,7 +488,7 @@ _asking: set[str] = set()
 
 def _answered(group: str, look: bool = True) -> bool:
     """Whether the editions of an album are saved. If not, `look` gets them in the background."""
-    with _saved() as database:
+    with _database() as database:
         if database.execute("SELECT 1 FROM answers WHERE question LIKE 'release?%' AND instr(question, ?) AND time > ?",
                             (group, time.time() - KEEP_ANSWERS)).fetchone():
             return True
@@ -960,7 +995,7 @@ def run(artist: str, chosen: list[str], library: Path, library_db: Path, sources
     groups = albums_by(artist)
     if not chosen:
         remember_artist({key: one[key] for key in ("id", "name", "details")})  # The page offers it again.
-    have = marks(groups, name, library, library_db, sources)
+    have = marks(groups, name, owned(library, library_db, sources))
     if chosen:
         if unknown := set(chosen) - {"albums", *(group["id"] for group in groups)}:
             raise ValueError(f"not an album of {name}: {', '.join(sorted(unknown))}")

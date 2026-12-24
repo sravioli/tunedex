@@ -29,6 +29,7 @@ from . import (
     dedupe,
     diff,
     discography,
+    discover,
     hires,
     importer,
     inbox,
@@ -125,7 +126,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "backup", "config"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "backup", "config"),
 }
 
 
@@ -704,12 +705,53 @@ def auto_command(
             print(f"Automatic import is on: {', '.join(map(str, sources))} to {root}.")
             return 0
         need_sources(sources)
+    discover.daily(root, organizer_library_db(root), sources)
     if user_setting("slskd_key"):
         try:
             discography.repair(root, organizer_library_db(root), sources)
         except ValueError as exc:  # slskd may be off: the import goes on.
             print(f"Cannot repair downloads: {exc}", file=sys.stderr)
     return auto.run(sources, root, importer.Options(auto=True), organizer_data_dir())
+
+
+Listed = Annotated[bool, typer.Option("--hidden", help="List only the hidden ones")]
+
+
+@command("new", "List what the artists of the library have brought out", form=marked("new", "hide", "show", "hidden"))
+def new_command(
+    library: LibraryOption = None,
+    hide: Annotated[list[str], typer.Option("--hide", metavar="ID", help="Take this release off the list (repeatable)")] = [],  # noqa: B006
+    show: Annotated[list[str], typer.Option("--show", metavar="ID", help="Take --hide back (repeatable)")] = [],  # noqa: B006
+    hidden: Listed = False,
+    tell: Annotated[bool, typer.Option("--notify", help="Also show what is new in a desktop notification")] = False,
+) -> int:
+    """Ask MusicBrainz for the albums and EPs of the last 90 days, and announced ones, that the library lacks. `tunedex auto` and the page
+    do so once a day."""
+    one_of(hide=hide, show=show, hidden=hidden, notify=tell)
+    with wrong_use():
+        root, sources, _ = check_paths(library_folder(library, new=True), user_sources(), None)
+        library_db = organizer_library_db(root)
+        if hide or show:
+            return discover.mark(library_db, "release", hide or show, bool(hide), discover.release_names(library_db))
+    return discover.show_hidden(library_db, "release") if hidden else discover.new(root, library_db, sources, tell)
+
+
+@command("discover", "Suggest artists that fit those of the library", form=marked("discover", "hide", "show", "hidden"))
+def discover_command(
+    library: LibraryOption = None,
+    hide: Annotated[list[str], typer.Option("--hide", metavar="ID", help="Never suggest this artist (repeatable)")] = [],  # noqa: B006
+    show: Annotated[list[str], typer.Option("--show", metavar="ID", help="Take --hide back (repeatable)")] = [],  # noqa: B006
+    hidden: Listed = False,
+) -> int:
+    """Ask ListenBrainz which artists people hear together with yours. It gets the MusicBrainz IDs of your artists, and nothing else about you."""
+    one_of(hide=hide, show=show, hidden=hidden)
+    root = library_folder(library, new=True)
+    library_db = organizer_library_db(root)
+    if hide or show:
+        with wrong_use():
+            return discover.mark(library_db, "artist", hide or show, bool(hide), discover.artist_names(root, library_db))
+    with wrong_use():
+        return discover.show_hidden(library_db, "artist") if hidden else discover.discover(root, library_db)
 
 
 @command("ui", "Follow and run the building of a library in the browser")

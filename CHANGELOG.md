@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `tunedex new`: the albums and EPs that your artists brought out in the last 90 days, or have announced, and that you lack.
+  `tunedex auto` and the page look once a day, and a notification tells what is new. `tunedex status` counts them.
+- `tunedex discover`: artists that people hear together with yours, from ListenBrainz, each with the reason. Nothing is sent before
+  you ask for it.
+- Page: Discover begins with both lists. "Listen" plays previews from Deezer, "Not for me" and "Hide" take one off for good.
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the
   automatic import. It shows while no library is set.
 - `tunedex` and `tunedex ui` open the page without a library too. Before, they ended with code 2. In a terminal, `tunedex`

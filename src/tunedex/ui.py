@@ -28,7 +28,7 @@ from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, discography, inbox, records, setup, soulseek, strays
+from . import auto, discography, discover, inbox, records, setup, soulseek, strays
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -73,7 +73,7 @@ LOG_LINES = 2000
 # What the page may load. MusicBrainz's covers come from the Internet Archive, the artists' pictures from Wikimedia.
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self'; "
           "img-src 'self' data: https://coverartarchive.org https://archive.org https://*.archive.org https://*.wikimedia.org; "
-          "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+          "media-src https://*.dzcdn.net; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 MAX_BODY = 32 * 1024 * 1024  # A playlist CSV is the largest.
 
 # What the forms of the page may pass on: per command, its flags and its options with fixed values.
@@ -552,11 +552,27 @@ class Site:
         name = artist["name"]
         groups = discography.albums_by(artist["id"], fresh)
         discography.remember_artist(artist)
-        have = discography.marks(groups, name, self.library, self.library_db, self.sources)
+        have = discography.marks(groups, name, discography.owned(self.library, self.library_db, self.sources))
         library = self.open_library()
         qualities = {album.mb_releasegroupid: quality_text(list(album.items())) for album in library.albums()} if library else {}
         return {"groups": [group | {"mark": have.get(group["id"], ""), "quality": qualities.get(group["id"], "")} for group in groups],
                 "time": discography.albums_time(artist["id"])}
+
+    def discover(self) -> dict:
+        """What is known about new releases and artists that fit. Asks nobody."""
+        known = discover.read(self.library_db)
+        return {"looked": known.get("last"), "releases": discover.releases(self.library, self.library_db, self.sources),
+                "asked": bool(discover.similar(discover.artists(self.library, self.library_db))),
+                "artists": discover.suggestions(self.library, self.library_db),
+                "hidden": [one for kind in ("release", "artist") for one in discover.hidden(self.library_db, kind)]}
+
+    def look_for_new(self) -> None:
+        """Once a day, and not while a task runs."""
+        try:
+            if not self.job.running and discover.due(self.library_db):
+                call("new", self.named, "--notify")
+        except Exception as exc:  # MusicBrainz may be off for a while.
+            print(f"new releases: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     def keep_queue(self) -> None:
         """Continue the imports and downloads that ran or waited when the last server stopped, and save the queue from now on.
@@ -586,11 +602,12 @@ class Site:
             self.job.save_queue()
 
     def watch_downloads(self) -> None:
-        """Repair the downloaded albums while the page's server runs."""
+        """Look for new releases, and repair the downloaded albums, while the page's server runs."""
         while True:
             time.sleep(REPAIR_CHECK)
             if not self.library:
                 continue
+            self.look_for_new()
             try:
                 record = discography.read_record(self.library_db)
                 again = bool(discography.look_again(self.library_db))
@@ -1011,6 +1028,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(auto.log(query["id"]))
                 if url.path == "/api/recent":
                     return self.json(discography.recent_artists())
+                if url.path == "/api/discover":
+                    return self.json(site.discover())
                 if url.path == "/api/downloads":
                     try:
                         return self.json(site.downloads())
@@ -1055,6 +1074,15 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(discography.find_artists(str(body["name"])))
                 elif self.path == "/api/discography":
                     return self.json(site.discography(body["artist"], body.get("fresh") is True))
+                elif self.path == "/api/new":
+                    call("new", site.named)
+                elif self.path == "/api/suggest":
+                    call("discover", site.named)
+                elif self.path == "/api/hide-music":
+                    command = {"release": "new", "artist": "discover"}[body["kind"]]
+                    call(command, site.named, f"--{'hide' if body['hide'] is True else 'show'}={body['id']}")
+                elif self.path == "/api/listen":
+                    return self.json({"songs": discover.listen(str(body["artist"]))})
                 elif self.path == "/api/picture":
                     return self.json(discography.picture(str(body["artist"])))
                 elif self.path == "/api/editions":

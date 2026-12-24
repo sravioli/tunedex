@@ -12,7 +12,7 @@ const size = n => n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.ceil(n / 1e6)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const key = (artist, album) => `${artist}\n${album}`.toLowerCase();
 
-let state = null, job = {waiting: [], lines: []}, downloads = {}, asked = false, recent = [], disco = null, match = null, group = null;
+let state = null, job = {waiting: [], lines: []}, downloads = {}, asked = false, recent = [], disco = null, music = null, asking = '', player = null, match = null, group = null;
 const form = {};           // What the person typed, by input id: a redraw puts it back.
 const edited = new Set();  // The settings that the person changed and has not saved.
 const lost = new Set();    // Pictures that do not exist.
@@ -279,11 +279,12 @@ const pages = {
   },
 
   discover(rest = '') {
-    const [who, ...kindPath] = rest.split('/'), tab = kindPath.join('/'), known = who && disco?.artist?.id !== who && !disco?.loading && recent.find(a => a.id === who);
+    const [who, ...kindPath] = rest.split('/'), tab = kindPath.join('/'), known = who && disco?.artist?.id !== who && !disco?.loading && artistOf(who);
     if (known) loadDiscography(known); // A bookmark, or the way back in the browser.
-    const d = disco || {}, get = hasKey();
-    let html = head('Discover', 'Find what an artist has made and get the albums you lack', `<form id="artist">${finder('artist-name', 'Search for an artist')}</form>`)
+    const d = disco || {}, get = hasKey(), searches = !d.artist && (d.loading || d.error || d.artists);
+    let html = (who ? `<a class="back" href="#discover">${icon('back')}Discover</a>` : '') + head('Discover', 'Find what an artist has made and get the albums you lack', `<form id="artist">${finder('artist-name', 'Search for an artist')}</form>`)
       + (recent.length ? `<div class="actions"><span class="muted">Recent</span>${recent.slice(0, 8).map(a => button(e(a.name), 'outline', `data-artist="${e(a.id)}" title="${e(a.details.join(', '))}"`)).join('')}</div>` : '') + noKey();
+    if (who ? d.artist?.id !== who && !d.loading : !searches) return html + forYou();
     if (d.loading) return html + LOADING;
     if (d.error) return html + `<p class="bad">${e(d.error)}</p>`;
     if (d.artists && !d.groups) {
@@ -291,7 +292,6 @@ const pages = {
       return html + (d.artists.length ? section(alike > 1 ? `Which “${e(form['artist-name'])}”?` : 'Which one?', alike > 1 ? `${alike} artists have this name` : 'No artist has exactly this name', d.artists.map(a => item('', a.name, e([about(a), own(a) ? `You have ${plural(own(a), 'album')}` : ''].filter(Boolean).join(' · ')), button('Show albums', own(a) ? 'primary' : 'outline', `data-artist="${e(a.id)}"`))))
         : empty('search', 'MusicBrainz knows no such artist', 'Check the spelling, or try another name of the artist.'));
     }
-    if (!d.groups) return html;
     const kinds = [...new Set(d.groups.map(g => g.kind))], kind = kinds.includes(tab) ? tab : kinds[0];
     const some = d.groups.filter(g => g.kind === kind).toReversed(), chosen = chosenGroups(), lacking = lackingGroups(kind), every = lacking.length && lacking.every(g => d.chosen.has(g.id));
     const word = new Set(chosen.map(g => g.kind)).size > 1 ? 'release' : NOUNS[chosen[0]?.kind || kind];
@@ -303,7 +303,7 @@ const pages = {
     };
     const shown = form.which === 'lacking' ? some.filter(g => g.mark !== 'have') : some;
     return html + `<div class="head artist"><span class="art face">${icon('discover')}${d.picture && !lost.has(d.picture) ? `<img alt="" src="${e(d.picture)}">` : ''}</span><div><h2>${e(d.artist.name)}</h2><p class="muted">${e([about(d.artist), d.time ? `list of ${day(d.time)}` : ''].filter(Boolean).join(' · '))} · <button type="button" class="inline" data-fresh>Check MusicBrainz again</button></p></div>
-      ${get && lacking.length ? button(every ? 'Select none' : lacking.length === 1 ? 'Select the one you lack' : `Select all ${lacking.length} you lack`, 'outline', 'data-selectall') : ''}${get && kind ? button(chosen.length ? `Download ${plural(chosen.length, word)}` : `Choose ${word}s to download`, 'primary', 'data-getmany', !chosen.length) : ''}</div>`
+      ${listenTo(d.artist)}${get && lacking.length ? button(every ? 'Select none' : lacking.length === 1 ? 'Select the one you lack' : `Select all ${lacking.length} you lack`, 'outline', 'data-selectall') : ''}${get && kind ? button(chosen.length ? `Download ${plural(chosen.length, word)}` : `Choose ${word}s to download`, 'primary', 'data-getmany', !chosen.length) : ''}</div>`
       + (kind ? `<div class="bar">${tabs('Kinds of releases', kinds.map(name => [name, `#discover/${d.artist.id}/${name}`, name, d.groups.filter(g => g.kind === name).length]), kind)}<select class="select" id="which" aria-label="Which ones"><option value="all">All</option><option value="lacking">Not in library</option></select></div>
       ${shown.length ? `<div class="covers">${shown.map(card).join('')}</div>` : '<p class="muted">You have all of these.</p>'}` : '<p class="muted">MusicBrainz lists no releases of this artist.</p>');
   },
@@ -314,6 +314,36 @@ const pages = {
     return top + (tab === 'tools' ? tools() : tab === 'files' ? files() : general());
   },
 };
+
+// Someone that a list of Discover names.
+const artistOf = id => {
+  const r = music?.releases.find(r => r.artist_id === id), a = music?.artists.find(a => a.id === id);
+  return [...(disco?.artists || []), ...recent].find(a => a.id === id) || a && {id, name: a.name, details: a.about ? [a.about] : []}
+    || r && {id, name: state.albums.find(a => a.artistId === id)?.artist || r.artist, details: []};
+};
+const listenTo = artist => button(player?.artist.id === artist.id ? 'Stop' : 'Listen', 'outline', `data-listen="${e(artist.id)}"`);
+const dated = value => value.length > 7 ? day(new Date(`${value}T12:00`) / 1000) : new Date(`${value}-15T12:00`).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
+const hiding = (kind, id, name) => e(JSON.stringify({kind, id, name}));
+// Discover before a search: what is new from the artists of the library, and who fits them.
+function forYou() {
+  if (!music) return LOADING;
+  const part = (title, about, action, rows) => `<section class="section"><div class="title"><h2>${title}</h2><span class="muted">${about}</span>${action}</div>${rows}</section>`;
+  const news = music.releases.map(r => {
+    const now = requested(r.id) || (downloads[r.id] && downloads[r.id].state !== 'done' ? progress(downloads[r.id]) : ''), name = by(r.title, r.artist);
+    const facts = [r.artist, r.kind === 'EPs' ? 'EP' : 'Album', dated(r.date), r.announced ? 'Not out yet' : now || (r.mark ? 'Incomplete in library' : '')];
+    return item(front(r.id), r.title, e(facts.filter(Boolean).join(' · ')), (hasKey() && !r.announced && !now ? button('Download', 'primary', `data-getnew="${e(r.id)}"`) : '')
+      + button('Show albums', 'outline', `data-artist="${e(r.artist_id)}"`) + button('Hide', 'ghost', `data-hidemusic="${hiding('release', r.id, name)}"`), 'muted', name);
+  }).join('');
+  const fitting = music.artists.map(a => item('', a.name, e([`You have ${list(a.because)}`, a.about].filter(Boolean).join(' · ')),
+    listenTo(a) + button('Show albums', 'outline', `data-artist="${e(a.id)}"`) + button('Not for me', 'ghost', `data-hidemusic="${hiding('artist', a.id, a.name)}"`))).join('');
+  const ask = (path, label, busy, variant) => button(asking === path ? busy : label, variant, `data-askmusic="${path}"`);
+  return part('New from your artists', music.looked ? `Checked: ${moment(music.looked)}` : 'Not checked yet', ask('new', 'Look now', 'Looking…', 'outline'),
+    news || '<p class="muted">They brought out nothing in the last 90 days that you lack. tunedex looks once a day.</p>')
+    + part('Artists you may like', music.asked ? 'What people hear together with your artists, from ListenBrainz' : '', music.asked ? ask('suggest', 'Ask again', 'Asking…', 'outline') : '',
+      !music.asked ? `<p class="muted">tunedex can ask ListenBrainz, a free service, what people hear together with your artists. It sends the MusicBrainz IDs of up to 50 of your artists, and nothing else about you or your music.</p><div class="actions">${ask('suggest', 'Find artists', 'Asking…', 'primary')}</div>`
+        : fitting || '<p class="muted">ListenBrainz knows no other artist that fits.</p>')
+    + section('Hidden by you', 'These stay off the lists', music.hidden.map(h => item(null, h.name, h.kind === 'artist' ? 'Artist' : 'Release', button('Show again', 'ghost', `data-showmusic="${hiding(h.kind, h.id, h.name)}"`))));
+}
 
 const NOUNS = {Albums: 'album', EPs: 'EP', Singles: 'single', Live: 'live album', Compilations: 'compilation', Other: 'release'};
 const about = artist => artist.details.map(v => /^X?[A-Z]{2}$/.test(v) ? country(v) : v).join(', ');
@@ -503,6 +533,7 @@ function draw() {
     place = location.hash || '#library';
     document.title = `${$('view').querySelector('h1')?.textContent || 'tunedex'} · tunedex`;
     if (!first) { scrollTo(0, top); $('view').focus({preventScroll: true}); }
+    if (page === 'discover' && !state.setup) loadMusic();
   }
 }
 // A redraw makes new elements: give the focus back to the one that stands for the old one.
@@ -772,6 +803,62 @@ async function startImport(folders, more = {}) {
   if (refused.length) { setImport(chosen); draw(); } else if (chosen['dry-run'] && direct) openLog();
 }
 async function loadRecent() { try { recent = await call('/api/recent'); draw(); } catch {} } // Only a shortcut.
+let musics = 0;
+async function loadMusic() {
+  const mine = ++musics;
+  try { const now = await call('/api/discover'); if (mine === musics) { music = now; draw(); } } catch (error) { if (mine === musics) fail(`Cannot read what is new: ${error.message}`); }
+}
+// "Look now" and "Find artists": the lists show what is known, also if a service does not answer.
+async function askMusic(path) {
+  if (asking) return;
+  asking = path; draw();
+  $('live').textContent = path === 'new' ? 'Asking MusicBrainz…' : 'Asking ListenBrainz…';
+  let problem = '';
+  try { await call(`/api/${path}`, {}); } catch (error) { problem = error.message; }
+  asking = '';
+  await loadMusic();
+  draw();
+  if (problem) fail(problem); else if (music) $('live').textContent = path === 'new' ? plural(music.releases.length, 'new release') : `${plural(music.artists.length, 'artist')} found`;
+}
+async function hideMusic(one, off = true) {
+  const key = one.kind === 'release' ? 'releases' : 'artists';
+  if (off) music[key] = music[key].filter(x => x.id !== one.id); else music.hidden = music.hidden.filter(x => x.id !== one.id);
+  draw();
+  let problem = '';
+  try { await call('/api/hide-music', {kind: one.kind, id: one.id, hide: off}); } catch (error) { problem = error.message; }
+  await loadMusic();
+  if (problem) fail(problem); else if (off) say(`${one.name} is hidden`, () => hideMusic(one, false));
+}
+// Previews of an artist, in the player that stays while the page is redrawn.
+async function listen(artist) {
+  const same = player?.artist.id === artist.id;
+  closePlayer();
+  if (same) return draw();
+  const mine = player = {artist, songs: [], at: 0};
+  draw();
+  let problem = '';
+  try { mine.songs = (await call('/api/listen', {artist: artist.id})).songs; } catch (error) { problem = error.message; }
+  if (player !== mine) return;
+  if (mine.songs.length) return playSong();
+  closePlayer(); draw();
+  if (problem) fail(problem); else say(`There is no preview of ${artist.name}`);
+}
+function playSong() {
+  const song = player.songs[player.at], name = by(song.title, player.artist.name);
+  $('player').hidden = false;
+  $('player-song').textContent = name;
+  $('player-next').hidden = player.at + 1 >= player.songs.length;
+  $('live').textContent = `Playing a preview: ${name}`;
+  $('audio').src = song.url;
+  $('audio').play().catch(() => {}); // The browser may want a press on its own button.
+}
+function nextSong() { if (player && ++player.at < player.songs.length) playSong(); else { closePlayer(); draw(); } }
+function closePlayer() {
+  if (!player) return;
+  player = null;
+  $('player').hidden = true;
+  $('audio').pause(); $('audio').removeAttribute('src');
+}
 async function loadDiscography(artist, fresh = false) {
   const mine = disco = {loading: true, artist, chosen: new Set()};
   $('live').textContent = 'Searching MusicBrainz…';
@@ -792,6 +879,7 @@ async function loadDiscography(artist, fresh = false) {
 }
 // After a task: which albums the library has now.
 async function refreshMarks() {
+  if (route()[0] === 'discover') loadMusic();
   const mine = disco;
   if (!mine?.groups) return;
   try { mine.groups = (await call('/api/discography', {artist: mine.artist, fresh: false})).groups; draw(); } catch (error) { fail(error.message); }
@@ -862,6 +950,7 @@ document.addEventListener('click', async event => {
   if (event.target.tagName === 'DIALOG') { if (downOutside && outside(event.target, event)) event.target.close(); return; }
   const b = event.target.closest('button');
   for (const menu of document.querySelectorAll('.menu[open]')) if (b || event.target.closest('.menu a') || !menu.contains(event.target)) menu.open = false;
+  if (event.target.closest('a[href="#discover"]') && !disco?.groups) { disco = null; draw(); } // Away from a search.
   if (!b) return;
   const d = b.dataset;
   if (!b.closest('dialog')) opener = sign(b);
@@ -918,7 +1007,14 @@ document.addEventListener('click', async event => {
     if (await sure('Delete all replaced files for good?', `${plural(files.length, 'old file')} of ${plural(state.replaced.length, 'album')}, ${size(state.replaced.reduce((n, r) => n + r.size, 0))}. You cannot undo this. The songs in your library stay.`, `Delete ${plural(files.length, 'file')}`, 'danger')) run({tool: 'replaced', action: 'delete', paths: files.map(f => f.path)});
   }
   else if (d.unzip) { if (await sure('Restore this backup?', `It puts the data of ${d.unzip} back. The present data is saved first. Your music files do not change.`, 'Restore')) run({tool: 'backup', restore: d.unzip}); }
-  else if (d.artist) loadDiscography([...(disco?.artists || []), ...recent].find(a => a.id === d.artist));
+  else if (d.artist) loadDiscography(artistOf(d.artist));
+  else if (d.listen) listen(disco?.artist?.id === d.listen ? disco.artist : artistOf(d.listen));
+  else if ('nextsong' in d) nextSong();
+  else if ('closeplayer' in d) { closePlayer(); draw(); }
+  else if (d.askmusic) askMusic(d.askmusic);
+  else if (d.hidemusic) hideMusic(JSON.parse(d.hidemusic));
+  else if (d.showmusic) hideMusic(JSON.parse(d.showmusic), false);
+  else if (d.getnew) { const r = music.releases.find(r => r.id === d.getnew); askFor([{tool: 'discography', artist: r.artist_id, albums: [r.id], title: by(r.title, r.artist), art: front(r.id)}]); }
   else if ('fresh' in d) loadDiscography(disco.artist, true);
   else if (d.group) openSongs(d.group);
   else if (d.choose) { $('songs').close(); if (!disco.chosen.delete(d.choose)) disco.chosen.add(d.choose); draw(); }
@@ -976,6 +1072,8 @@ document.addEventListener('input', event => {
 document.addEventListener('error', event => { if (event.target.tagName === 'IMG' && event.target.closest('.art')) { lost.add(event.target.getAttribute('src')); event.target.remove(); } }, true);
 addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]').forEach(box => box.close()); draw(); loadDownloads(); });
 addEventListener('focus', () => { if (state && !busy()) load(); });
+$('audio').addEventListener('ended', nextSong);
+$('audio').addEventListener('error', () => { if (player) { const name = player.artist.name; closePlayer(); draw(); fail(`The preview of ${name} cannot be played. Try again.`); } });
 $('log').addEventListener('close', () => { oldLog = null; drawJob(job); });
 setInterval(look, 5000);
 setInterval(() => { if (state?.automatic && !document.hidden && !busy()) load(); }, 60000); // The timer imports without this page.

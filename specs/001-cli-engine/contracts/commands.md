@@ -53,6 +53,8 @@ An old form in the first column that differs from the second one prints the new 
 | `backup` | `--output FILE` or `--restore FILE` |
 | `lyrics` | `--force`, `--jobs` |
 | `hi-res` | `--open`, `--all` |
+| `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
+| `discover` | `--hide ID`, `--show ID` or `--hidden` |
 | `playlist` | `--output`, `--name`, `--yes` |
 
 Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run`

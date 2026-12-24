@@ -29,3 +29,5 @@ in a browser). All are built. Add new ones here.
 | Names of buttons | A screen reader also hears the album, song or tool | "Import" ten times in a row says nothing. The page looks the same |
 | Album and "Needs attention": "Find missing songs" | In the page, without a mockup | Without the titles there is no download button, and the notice sent the person to another page |
 | Setup screen, while no library is set | In the page, without a mockup | The first start needed a terminal. It uses the parts of Settings |
+| Discover before a search: "New from your artists", "Artists you may like", "Hidden by you" | In the page, without a mockup | Asked for later. It was empty until a search. It uses the parts of the Inbox |
+| Player for previews, above the box of the task | In the page, without a mockup | Asked for later. It is the browser's own player, so the keyboard and a screen reader can use it |

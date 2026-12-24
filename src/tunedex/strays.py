@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -77,6 +79,22 @@ def read_folder(path: Path) -> Album:
     def common(values: list[str]) -> str:
         return max(values, key=values.count, default="")
     return Album(common(artists), common(names), tracks, path, common(releases))
+
+
+def known_folder(path: Path) -> Album:
+    """`read_folder`, read again only if a file has changed."""
+    stamps = []
+    for file in audio_files(path):
+        with suppress(OSError):
+            stat = file.stat()
+            stamps.append((str(file), stat.st_mtime_ns, stat.st_size))
+    album = _known_folder(path, tuple(sorted(stamps)))
+    return replace(album, tracks=list(album.tracks))  # The caller changes it.
+
+
+@lru_cache(maxsize=1000)
+def _known_folder(path: Path, stamps: tuple) -> Album:
+    return read_folder(path)
 
 
 def library_albums(library_db: Path, library: Path) -> list[Album]:

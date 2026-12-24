@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import auto, discography, inbox, records, soulseek, strays
+from . import auto, discography, discover, inbox, records, soulseek, strays
 from .config import missing_list, verdicts_path
 from .spectrum import Verdicts
 
@@ -17,7 +17,10 @@ def read(library: Path, library_db: Path, sources: list[Path]) -> dict:
         "waiting": folders.count("new"), "skipped": folders.count("skipped"),
         "missing": len(soulseek.songs_of(listed, songs)) if listed.exists() else None,
         "suspect": len(soulseek.suspects_of(songs, Verdicts(verdicts_path(library_db)).entries)),
-        "failed_downloads": len(discography.failed(library, library_db, sources, songs)), "auto": auto.is_on()}
+        "failed_downloads": len(discography.failed(library, library_db, sources, songs)),
+        "new_releases": sum(not release["announced"] for release in discover.releases(library, library_db, sources))
+        if "tried" in discover.read(library_db) else None,
+        "auto": auto.is_on()}
 
 
 def run(library: Path, library_db: Path, sources: list[Path]) -> int:
@@ -35,6 +38,7 @@ def run(library: Path, library_db: Path, sources: list[Path]) -> int:
             ("Missing songs: Nobody has looked yet", "download --list") if missing is None else (f"Missing songs: {missing}", "download"),
             (f"Songs of suspect quality: {found['suspect']}", "download --suspects"),
             (f"Failed downloads: {found['failed_downloads']}", "download --repair"),
+            (f"New releases: {'Nobody has looked yet' if found['new_releases'] is None else found['new_releases']}", "new"),
             (f"Automatic import: {'on' if on else 'off'}", f"auto --{'off' if on else 'on'}")):
         print(f"  {text:40} tunedex {command}")
     return 0
