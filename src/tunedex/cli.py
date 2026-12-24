@@ -32,6 +32,7 @@ from . import (
     playlist,
     records,
     soulseek,
+    status,
     ui,
 )
 from .check import analyze_new, mark_fine, run_check
@@ -171,7 +172,7 @@ def prepare(check: bool = True) -> None:
 def library_folder(value: Path | None, new: bool = False) -> Path:
     """The library that was named, or the configured one. `new`: it may not exist yet."""
     if not (value := value or configured_library()):
-        raise WrongUse(f"name the library, or set `library` in {CONFIG_PATH}.")
+        raise WrongUse("no library is set: `tunedex config library=FOLDER` sets it, --library names one.")
     library = value.expanduser().resolve()
     if not new and not library.is_dir():
         raise WrongUse(f"Library directory does not exist: {library}")
@@ -212,6 +213,15 @@ Partial = Annotated[bool, typer.Option("--partial", help="The folders hold only 
 Move = Annotated[bool, typer.Option("--move", help="Move files out of the source instead of copying (stops torrent seeding)")]
 NoLyrics = Annotated[bool, typer.Option("--no-lyrics", help="Do not look for lyrics at all (faster imports)")]
 NoCheck = Annotated[bool, typer.Option("--no-check", help="Do not check the new tracks after the import (it decodes each one)")]
+
+
+@command("status", "Show what needs attention, and the command for it")
+def status_command(library: LibraryOption = None) -> int:
+    """The folders that wait, albums without a sure match, missing songs, suspect songs, failed downloads and the automatic import.
+    From what tunedex knows already: it asks neither MusicBrainz nor slskd."""
+    with wrong_use():
+        root, sources, _ = check_paths(library_folder(library, new=True), user_sources(), None)
+    return status.run(root, organizer_library_db(root), sources)
 
 
 @command("import", "Import SOURCE into the library")

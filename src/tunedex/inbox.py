@@ -38,16 +38,16 @@ def queue_path(library_db: Path) -> Path:
     return library_db.with_suffix(".queue.json")
 
 
-def waiting(library_db: Path, sources: list[Path], have: list[strays.Album], automatic: bool = False) -> list[dict]:
+def waiting(library_db: Path, sources: list[Path], have: list[strays.Album], automatic: bool = False, look: bool = True) -> list[dict]:
     """The folders not imported yet, songs in separate folders under their album. `have`: the albums of the library.
-    `automatic`: with the time of their automatic import."""
+    `automatic`: with the time of their automatic import. `look`: see `discography.releases_of`."""
     hidden = set(hidden_folders(library_db))
     folders = [folder for folder in source_folders(sources, library_db) if folder not in hidden]
     downloading = [folder for folder in folders if still_downloading(folder)]
     _, pending = pending_albums([f for f in folders if f not in downloading], library_db)
     without_match = set(skipped(library_db))
     read = [read_folder(folder) for folder in pending]
-    known = discography.releases_of(read, library_db, wait=False)
+    known = discography.releases_of(read, library_db, wait=False, look=look)
     for folder in read:
         folder.release = known.get(folder.path, folder.release)
     plan = strays.plan(read, have)
@@ -111,10 +111,10 @@ def _read_folder(path: Path, stamps: tuple) -> strays.Album:
     return strays.read_folder(path)
 
 
-def states(library: Path, library_db: Path, sources: list[Path]) -> list[dict]:
+def states(library: Path, library_db: Path, sources: list[Path], look: bool = True) -> list[dict]:
     """Every folder with its state: new, skipped, downloading or hidden."""
     found = [{"path": str(folder), "state": "hidden"} for folder in hidden_folders(library_db) if folder.is_dir()]
-    for row in waiting(library_db, sources, strays.library_albums(library_db, library)):
+    for row in waiting(library_db, sources, strays.library_albums(library_db, library), look=look):
         state = "downloading" if row["downloading"] else "skipped" if row["skipped"] else "new"
         found += [{"path": path, "state": state} for path in row.get("folders") or [row["path"]]]
     return sorted(found, key=lambda folder: folder["path"])

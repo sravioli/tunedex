@@ -142,13 +142,13 @@ commit, with the tests of T045: all callers change with the names.
 ### Tests for User Story 1
 
 - [ ] T045 [US1] Test the final structure in `tests/test_cli.py` against `contracts/commands.md`: each command and option, the rules between options, `--library` everywhere but in `auto` and `config`, and never positional, each short flag with one meaning, groups in the help, at most 8 everyday commands and 40 lines (SC-003). `setup` joins this test in T067
-- [ ] T046 [P] [US1] Test `status` in `tests/test_status.py`: the six parts, a command named for each, no network and no slskd, no list of missing songs yet, hidden downloads and songs that have come since left out, nothing set up, a drive that is not connected, under 2 seconds with 1,000 made-up albums (SC-005)
+- [X] T046 [P] [US1] Test `status` in `tests/test_status.py`: the six parts, a command named for each, no network and no slskd, no list of missing songs yet, hidden downloads and songs that have come since left out, nothing set up, a drive that is not connected, under 2 seconds with 1,000 made-up albums (SC-005)
 - [ ] T047 [P] [US1] Test plain `tunedex` in `tests/test_page.py`: it opens the page, or the running one, also without a terminal; without a library it ends with code 2, and another program or another library's page on the port is named
 
 ### Implementation for User Story 1
 
 - [X] T048 [US1] Add `--dry-run` to `remove`, `rematch`, `replaced`, `backup --restore`, `lyrics` and `playlist` in `src/tunedex/albums.py`, `src/tunedex/backup.py`, `src/tunedex/lyrics/__init__.py` and `src/tunedex/playlist.py`. Test in `tests/test_safety.py` that files, database and records stay the same, and in `tests/test_records.py` that the result has `dry_run` true
-- [ ] T049 [US1] Create `src/tunedex/status.py` from the saved records alone, with failed downloads as FR-005 defines them and `missing` as null without a list. Connect it in `src/tunedex/cli.py`, name the final commands, and add its `data` to `tests/test_records.py`
+- [X] T049 [US1] Create `src/tunedex/status.py` from the saved records alone, with failed downloads as FR-005 defines them and `missing` as null without a list. Connect it in `src/tunedex/cli.py`, name the final commands, and add its `data` to `tests/test_records.py`
 - [ ] T050 [US1] Open the page with plain `tunedex`, or the one that runs, in `src/tunedex/cli.py` and `src/tunedex/ui.py`
 - [ ] T051 [US1] Give the commands their final names, groups, `--library` and short flags in `src/tunedex/cli.py`, with `-V` and the exit codes explained in the help
 - [ ] T052 [US1] Make `download` find, show, ask and download in `src/tunedex/missing.py` and `src/tunedex/soulseek.py`, with `--list`, `--from FILE`, `--suspects`, `--repair`, and `--only` for songs of the last search, without a new one, or for the albums of `--repair`. It asks only for the missing songs that it found itself (FR-006). `--repair` stays silent when there is nothing to do. Test in `tests/test_downloads.py`: the songs shown and a yes, a no, `--yes`, `--list` with and without `--output`, `--from`, `--only` without a search, and no terminal, which ends before the search

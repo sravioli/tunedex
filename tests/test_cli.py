@@ -28,6 +28,7 @@ from tunedex import (
     missing,
     playlist,
     soulseek,
+    status,
     ui,
 )
 
@@ -87,7 +88,8 @@ def ran(monkeypatch):
             (hires, "run", "hi-res"), (playlist, "run", "playlist"), (diff, "run", "diff"), (auto, "run", "auto"),
             (auto, "switch", "switch"), (ui, "run", "ui"), (cli, "analyze_new", "analyze"), (cli, "mark_fine", "fine"),
             (discography, "hide", "hide download"), (hires, "hide", "hide album"), (matches, "run", "matches"), (inbox, "show_list", "inbox"),
-            (inbox, "hide", "hide folder"), (inbox, "trash", "trash"), (config, "run", "config")):
+            (inbox, "hide", "hide folder"), (inbox, "trash", "trash"), (config, "run", "config"),
+            (status, "run", "status")):
         watch(module, name, shown)
     return found
 
@@ -116,6 +118,8 @@ FORMS = [
       "lyrics_jobs": 2}),
     ("retry --list", None, "{in}/Muse/Drones"),
     ("retry {lib} --list", None, "1 skipped album(s)"),
+    ("status", "status", {"library": "{lib}", "sources": ["{in}"]}),
+    ("status --library {other}", "status", {"library": "{other}"}),
     ("check", "check", {"library": "{lib}", "decode": True}),
     ("check {other}", "check", {"library": "{other}"}),
     ("check --fast", "check", {"decode": False}),

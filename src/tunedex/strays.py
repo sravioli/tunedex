@@ -6,6 +6,7 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import NamedTuple
 
 from beets.importer.state import ImportState
@@ -91,6 +92,23 @@ def library_albums(library_db: Path, library: Path) -> list[Album]:
             if (album := albums.get(row["album_id"])) and (not path.is_absolute() or path.is_relative_to(library)):
                 album.tracks.append(Track(row["disc"] or 1, row["track"] or 0, row["tracktotal"] or 0, row["title"] or "", row["length"] or 0.0))
     return [album for album in albums.values() if album.tracks]
+
+
+def library_songs(library_db: Path, library: Path) -> list[SimpleNamespace]:
+    """The songs with what the lists of missing, suspect and downloaded songs need, read like `library_albums`.
+    `group`: the MusicBrainz release group of the album."""
+    if not library_db.exists():
+        return []
+    with Library(str(library_db), directory=str(library)).transaction() as database:
+        groups = {row["id"]: row["mb_releasegroupid"] or "" for row in database.query("SELECT id, mb_releasegroupid FROM albums")}
+        vinyl = {row["entity_id"] for row in database.query("SELECT entity_id FROM item_attributes WHERE key = 'vinyl' AND value != ''")}
+        return [SimpleNamespace(
+            title=row["title"] or "", artist=row["artist"] or "", albumartist=row["albumartist"] or "", album=row["album"] or "",
+            comp=bool(row["comp"]), length=row["length"] or 0.0, added=row["added"] or 0.0, format=row["format"] or "",
+            bitdepth=row["bitdepth"] or 0, samplerate=row["samplerate"] or 0, bitrate=row["bitrate"] or 0,
+            filepath=library / os.fsdecode(row["path"]), vinyl=row["id"] in vinyl, group=groups.get(row["album_id"], ""))
+            for row in database.query("SELECT id, album_id, path, title, artist, albumartist, album, comp, length, added, format, bitdepth, "
+                                      "samplerate, bitrate FROM items")]
 
 
 def album_for(folder: Album, albums: list[Album]) -> Album | None:
