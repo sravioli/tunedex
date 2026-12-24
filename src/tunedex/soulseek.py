@@ -137,12 +137,14 @@ class Slskd:
             raise SlskdError(failures[0].get("message") or "the download was refused", 400)
 
 
-def connect() -> Slskd:
-    if not (key := user_setting("slskd_key")):
+def connect(url: str = "", key: str = "") -> Slskd:
+    """slskd, as in the settings or as given."""
+    if not (key := key or user_setting("slskd_key")):
         raise SlskdError("set `slskd_key` first: an API key of slskd (see the README)")
+    records.secrets.add(key)
     if not (key.isascii() and key.isprintable()):  # The error of the request would show it.
         raise SlskdError("`slskd_key` has a character that no key of slskd has: set it again")
-    return Slskd(user_setting("slskd_url") or DEFAULT_URL, key.strip())
+    return Slskd(url or user_setting("slskd_url") or DEFAULT_URL, key.strip())
 
 
 def copies(responses: list[dict]) -> list[Copy]:

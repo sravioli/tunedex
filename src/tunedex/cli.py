@@ -10,7 +10,7 @@ import shlex
 import signal
 import sqlite3
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated, Literal
@@ -37,12 +37,14 @@ from . import (
     moved,
     playlist,
     records,
+    setup,
     soulseek,
     status,
     ui,
 )
 from .check import analyze_new, mark_fine, run_check
 from .config import (
+    CHOICES,
     CONFIG_PATH,
     PREFERENCES,
     Failed,
@@ -99,8 +101,10 @@ def main() -> int:
         print(f"tunedex: this command has a new form: {shlex.join(['tunedex', *new])}", file=sys.stderr)
         return 2
     try:
-        # Alone, also from a menu: the page.
-        return commands(sys.argv[1:] or ["ui", f"--port={ui.PORT}"], prog_name="tunedex", standalone_mode=False) or 0
+        return commands(sys.argv[1:] or alone(), prog_name="tunedex", standalone_mode=False) or 0
+    except KeyboardInterrupt:  # At the question of `alone`. The commands have their own answer to it.
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
     except WrongUse as exc:
         print(f"tunedex: {exc.format_message()}", file=sys.stderr)
         return exc.exit_code
@@ -109,9 +113,17 @@ def main() -> int:
         return exc.exit_code
 
 
+def alone() -> list[str]:
+    """What `tunedex` runs without a command, also from a menu: the page. It needs a library, so first the setup."""
+    with suppress(OSError, ValueError, EOFError):  # Settings that cannot be read: the page says so.
+        if ask.possible() and not configured_library() and ask.yes("No library is set yet. Set up tunedex now?", default=True):
+            return ["setup"]
+    return ["ui", f"--port={ui.PORT}"]
+
+
 # The commands in the order of the help.
 GROUPS = {
-    "Everyday": ("status", "import", "check", "download", "auto", "ui"),
+    "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
     "Library": ("inbox", "discography", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "backup", "config"),
 }
@@ -156,7 +168,7 @@ def command(name: str, summary: str, form=None):
                 signal.signal(signal.SIGINT, signal.default_int_handler)
             with records.recording(form(options) if callable(form) else form or name, json):
                 try:
-                    prepare(check=name != "config")  # That one corrects a wrong value.
+                    prepare(check=name not in ("config", "setup"))  # Those correct a wrong value.
                     return records.result(function(**options) or 0)
                 except KeyboardInterrupt:  # Here, or Typer would take it.
                     print("\nInterrupted.", file=sys.stderr)
@@ -179,7 +191,7 @@ def command(name: str, summary: str, form=None):
                     records.result(1, f"{type(exc).__name__}: {exc}")
                     raise
         signature = inspect.signature(function, eval_str=True)
-        run.__signature__ = signature if name == "ui" else signature.replace(parameters=[
+        run.__signature__ = signature if name in ("ui", "setup") else signature.replace(parameters=[
             *signature.parameters.values(), inspect.Parameter("json", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=Json)])
         group, _, last = name.rpartition(" ")
         panel = next((panel for panel, names in GROUPS.items() if name in names), None)
@@ -198,7 +210,7 @@ def prepare(check: bool = True) -> None:
     try:
         if check:
             configured_library(), user_setting("genius_token")
-        for name, choices in (("keep", VERSIONS), ("prefer", PREFERENCES)):
+        for name, choices in CHOICES.items():
             if check and (value := user_setting(name)) and value not in choices:
                 raise ValueError(f"`{name}` must be one of {', '.join(choices)}, not {value!r}")
     except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
@@ -210,7 +222,7 @@ def prepare(check: bool = True) -> None:
 def library_folder(value: Path | None, new: bool = False) -> Path:
     """The library that was named, or the configured one. `new`: it may not exist yet."""
     if not (value := value or configured_library()):
-        raise WrongUse("no library is set: `tunedex config library=FOLDER` sets it, --library names one.")
+        raise WrongUse("no library is set: run `tunedex setup`, or name one with --library.")
     library = value.expanduser().resolve()
     if not new and not library.is_dir():
         raise WrongUse(f"Library directory does not exist: {library}")
@@ -250,6 +262,14 @@ Partial = Annotated[bool, typer.Option("--partial", help="The folders hold only 
 Move = Annotated[bool, typer.Option("--move", help="Move files out of the source instead of copying (stops torrent seeding)")]
 NoLyrics = Annotated[bool, typer.Option("--no-lyrics", help="Do not look for lyrics at all (faster imports)")]
 NoCheck = Annotated[bool, typer.Option("--no-check", help="Do not check the new tracks after the import (it decodes each one)")]
+
+
+@command("setup", "Set up tunedex: its folders, services and automatic import")
+def setup_command() -> int:
+    """Asks for the library, the source folders, slskd and Genius, says which helper programs are missing, and can turn on the automatic
+    import. It shows what is set now, and saves only at the end. A program uses `config` instead."""
+    with wrong_use():
+        return setup.run()
 
 
 @command("status", "Show what needs attention, and the command for it")
@@ -678,7 +698,7 @@ def auto_command(
             print("Automatic import is off.")
             return 0
         if not (library := configured_library()) or not user_sources():
-            raise WrongUse(f"set `library` and `source` in {CONFIG_PATH}")
+            raise WrongUse("no library or no source folder is set: run `tunedex setup`.")
         root, sources, _ = check_paths(library, user_sources(), None)
         if on:
             auto.switch(True)

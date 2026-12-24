@@ -324,6 +324,7 @@ def user_sources() -> list[Path]:
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
 SETTINGS = ("library", "source", "old", "keep", "prefer", "slskd_url", *SECRETS)
 PREFERENCES = ("deluxe", "standard")
+CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES}
 
 
 def write_whole(path: Path, text: str, mode: int | None = None) -> None:
@@ -395,41 +396,57 @@ def _folder(value: str) -> str:
     return value if not value or value.startswith("~") else str(Path(value).absolute())
 
 
+def listed(source) -> list:
+    """`source` of the settings file: one folder, or a list."""
+    return source if isinstance(source, list) else [source] if source else []
+
+
+def readable(name: str, value) -> bool:
+    """Whether a value of the settings file has the right type."""
+    return value is None or isinstance(value, str) or name == "source" and isinstance(value, list) and all(isinstance(one, str) for one in value)
+
+
 def change_settings(given: dict[str, str | list[str]]) -> None:
     """Check these settings together, then save all of them, or none. An empty value removes one."""
+    with (organizer_data_dir() / "settings.lock").open("w") as lock:  # Between the look at the file and the change of it.
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        save_user_settings(checked(given, read_settings()))
+
+
+def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | list[str]]:
+    """These settings as they are saved, if they are right and fit those of `now`."""
     if unknown := [name for name in given if name not in SETTINGS]:
         raise ValueError(f"unknown setting: {', '.join(unknown)}. There are {', '.join(SETTINGS)}")
-    for name, choices in (("keep", VERSIONS), ("prefer", PREFERENCES)):
+    for name, choices in CHOICES.items():
         if given.get(name) and given[name] not in choices:
             raise ValueError(f"{name} must be one of {', '.join(choices)}")
     if url := given.get("slskd_url"):
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("slskd_url must be an address such as http://127.0.0.1:5030")
-    with (organizer_data_dir() / "settings.lock").open("w") as lock:  # Between the look at the file and the change of it.
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        now = read_settings()
-        values = dict(given)
-        for name in ("library", "old"):
-            if name in values:
-                values[name] = _folder(values[name])
-        if "source" in values:
-            sources = [_folder(value) for value in values["source"] if value]
-            values["source"] = sources[0] if len(sources) == 1 else sources
-        if {"library", "source", "old"} & set(values):
-            _check_folders(now, now | values, set(values))
-        save_user_settings(values)
+    values = dict(given)
+    for name in ("library", "old"):
+        if name in values:
+            values[name] = _folder(values[name])
+    if "source" in values:
+        sources = [_folder(value) for value in values["source"] if value]
+        values["source"] = sources[0] if len(sources) == 1 else sources
+    if {"library", "source", "old"} & set(values):
+        _check_folders(now, now | values, set(values))
+    return values
 
 
 def _check_folders(now: dict, new: dict, given: set[str]) -> None:
     def folders(value) -> list[Path]:
-        return [Path(one) for one in ([value] if isinstance(value, str) else value or []) if one]
+        return [Path(one) for one in listed(value) if one and isinstance(one, str)]
     if not (library := new.get("library")):
         raise ValueError("the library folder is needed")
     if not isinstance(library, str):
         raise ValueError(f"`library` in {CONFIG_PATH} must be a string")
     old = new.get("old") if "old" in given and new.get("old") != now.get("old") else None  # Its drive may be away now.
     root, sources, _ = check_paths(Path(library), folders(new.get("source")), Path(old) if old else None)
+    if root.exists() and not root.is_dir():
+        raise ValueError(f"library: not a folder: {root}")
     before = {folder.expanduser().resolve() for folder in folders(now.get("source"))}
     for source in sources:  # A folder already in use may be on an unplugged drive.
         if source not in before and not source.is_dir():

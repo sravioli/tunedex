@@ -3,26 +3,25 @@
 Import music folders into a clean library with [beets](https://beets.io):
 MusicBrainz tags, full-size covers, ReplayGain and word-synced lyrics.
 
-## Install
+## Start
 
 ```sh
 ./install.sh
+tunedex setup                       # asks for your folders, slskd and Genius, and can turn on the automatic import
+tunedex import ~/Downloads/music    # or `tunedex` for the page
 ```
 
 The script installs the `tunedex` and `beet` commands with uv, from this
-checkout in editable mode, so a `git pull` updates them. Install ffmpeg and
-flac yourself.
+checkout in editable mode, so a `git pull` updates them.
+
+`tunedex setup` shows what is set already: Enter keeps it, `-` removes it. It saves only at the end, so
+Ctrl+C changes nothing. It also names the helper programs that are missing, which you install yourself:
+without ffmpeg nothing can be imported; flac, fpcalc (Chromaprint) and ImageMagick are optional.
 
 ## Configuration
 
-`~/.config/tunedex/config.toml`:
-
-```toml
-library = "~/Music/flac"
-```
-
-The commands work on this folder. `tunedex config` shows all settings and
-changes them, with the same checks as Settings on the page:
+The settings are in `~/.config/tunedex/config.toml`. The commands work on its `library`. `tunedex config` shows
+all settings and changes them, with the same checks as Settings on the page:
 
 ```sh
 tunedex config library=~/Music/flac source=~/slsk/verified source=/mnt/usb/music   # all of them, or none
@@ -67,13 +66,14 @@ lyrics, but never takes less sure ones.
 tunedex COMMAND [OPTIONS] [ARGUMENTS]
 ```
 
-`tunedex` alone opens the page, or the one that runs already. `tunedex -h` lists the commands, `tunedex COMMAND -h` the options of
-one. The commands work on the `library` of the settings; `--library DIR` names another one (not for `auto` and `config`).
+`tunedex` alone opens the page, or the one that runs already. Without a library it offers the setup. `tunedex -h` lists the commands, `tunedex COMMAND -h` the options of
+one. The commands work on the `library` of the settings; `--library DIR` names another one (not for `auto`, `config` and `setup`).
 
 **Everyday**
 
 | Command | Effect |
 |---|---|
+| `tunedex setup` | Set up tunedex: the folders, slskd, Genius and the automatic import. Needs a terminal; a script uses `tunedex config`. |
 | `tunedex status` | What needs attention, and the command for it: folders to import, albums without a sure match, missing and suspect songs, failed downloads, the automatic import. Asks no service. |
 | `tunedex import SOURCE` | Import SOURCE into the library. `tunedex import --skipped` asks about each album that earlier imports skipped, and with `--list` only lists them. |
 | `tunedex check` | Decode every track and check tags, ReplayGain, cover, lyrics, missing tracks, albums that share tracks (a deluxe edition next to the standard one), tracks an album holds twice, live tracks, audio that is probably fake (see below) and the database. Changes nothing. `--fast` skips the decoding: seconds instead of minutes. `--new-audio` only looks for fake quality in the tracks that were not analyzed yet. `--fine FILE` says that a suspect track is genuine, `--not-fine FILE` takes that back. |
@@ -383,6 +383,7 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/cli.py` | Command line: parses the commands and calls the modules below. |
 | `src/tunedex/moved.py` | The commands of version 0.4.0 that have another form now. |
 | `src/tunedex/config.py` | Paths, the `config` command and `config.toml`, and the beets config that tunedex writes. |
+| `src/tunedex/setup.py` | The `setup` command, and the check for helper programs. |
 | `src/tunedex/records.py`, `ask.py` | What `--json` writes; the questions to the person. |
 | `src/tunedex/status.py` | The `status` command. |
 | `src/tunedex/scan.py` | Finds the album folders in a source. |

@@ -120,7 +120,7 @@ def test_a_drive_that_is_not_connected(status, filled, tmp_path):
 def test_nothing_set_up(status):
     config.CONFIG_PATH.unlink()
     code, data, text = status()
-    assert code == 2 and data is None and "tunedex config library=" in text
+    assert code == 2 and data is None and "tunedex setup" in text
 
 
 def test_1000_albums(status, tmp_path):
