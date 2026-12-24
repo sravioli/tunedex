@@ -278,11 +278,19 @@ def test_ready_folders_and_what_is_asked_for(person, monkeypatch):
     assert ready() == {"A": False, "B": True} and site.state()["job"]["asked"] == {album: "searching", other: "queued"}
     assert site.queue([{"tool": "repair", "albums": [album]}, {"tool": "discography", "artist": album, "albums": [other, album]}]) == []
     assert len(started) == 3  # Each album only once, whoever asks.
+    for group in (album, other):  # What did not arrive is looked for again, or waits for that.
+        monkeypatch.setattr(ui.discography, "downloads_of", lambda folders, db, group=group: {Path(b): group})
+        site.known_downloads = {group: {"state": "partial"}}
+        assert ready()["B"] is False
     (person / "in/A/2.flac.part").touch()
-    assert ready() == {"A": False, "B": True}
     gate.set()
     site.job.thread.join(5)
-    assert site.job_state()["asked"] == {}
+    gate.clear()
+    site.job.start(ui.REPAIR, lambda job: gate.wait(10) and None)  # The one that tunedex does by itself.
+    assert ready()["B"] is False
+    gate.set()
+    site.job.thread.join(5)
+    assert site.job_state()["asked"] == {} and ready() == {"A": False, "B": True}  # Nobody has it: the person may import what came.
 
 
 def test_download_all_counts_for_each_song(person, monkeypatch):
