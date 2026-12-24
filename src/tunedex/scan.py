@@ -122,6 +122,16 @@ def albums_of(sources: list[Path]) -> list[Path]:
     return [album for source in sources if source.is_dir() for album in album_directories(source)]
 
 
+def need_sources(sources: list[Path]) -> None:
+    """Say which sources are not there. Without any of them, there is nothing to look at."""
+    gone = [source for source in sources if not source.is_dir()]
+    if gone:
+        text = f"not there, is the drive connected? {', '.join(map(str, gone))}"
+        if len(gone) == len(sources):
+            raise FileNotFoundError(text)
+        print(f"Passed over, {text}", file=sys.stderr)
+
+
 def check_paths(library: Path, sources: list[Path], old: Path | None) -> tuple[Path, list[Path], Path | None]:
     """The configured folders, resolved. The library may not exist yet: the first import creates it."""
     library, old = library.expanduser().resolve(), old and old.expanduser().resolve()

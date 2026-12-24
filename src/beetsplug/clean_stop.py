@@ -1,23 +1,52 @@
-"""Let Ctrl+C stop an import while the loudness is measured, and let a stop by the system be like Ctrl+C.
+"""Let Ctrl+C and an error end an import while the loudness is measured, and let a stop by the system be like Ctrl+C.
 
 The replaygain plugin sets its own handler for Ctrl+C, which swallows it: beets then
 imports all other albums and never exits, and tunedex waits for it with the import lock.
+Its thread also keeps beets alive after an error, such as a full disk.
 SIGTERM (systemd, a shutdown) and SIGHUP would kill beets in the middle of a file.
 """
 
 from __future__ import annotations
 
+import os
 import signal
+from contextlib import suppress
 
-from beets import plugins
+from beets import plugins, util
 from beets.plugins import BeetsPlugin
 
+from beetsplug import replaygain
+
+copy_file = util.copy
+
+
+def copy_whole(path, dest, replace: bool = False) -> None:
+    """beets would leave half of a song in the library when the disk is full."""
+    new = not os.path.lexists(util.syspath(dest))
+    try:
+        copy_file(path, dest, replace)
+    except BaseException:
+        if new:
+            with suppress(OSError):
+                os.unlink(util.syspath(dest))
+        raise
+
+
 SYSTEM_STOPS = (signal.SIGTERM, signal.SIGHUP)
+
+
+class Watcher(replaygain.ExceptionWatcher):
+    """Ends with beets."""
+
+    def __init__(self, *args) -> None:
+        super().__init__(*args)
+        self.daemon = True
 
 
 class CleanStopPlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
+        util.copy = copy_whole
         self.register_listener("pluginload", self.watch)
 
     def watch(self) -> None:
@@ -27,8 +56,6 @@ class CleanStopPlugin(BeetsPlugin):
             if number != signal.SIGINT:  # systemd and tunedex both send it: once is enough.
                 for name in SYSTEM_STOPS:
                     signal.signal(name, signal.SIG_IGN)
-            if gain is not None and gain.pool is not None:
-                gain.exc_watcher._stopevent.set()  # Its thread would keep the process alive.
             raise KeyboardInterrupt
 
         for name in SYSTEM_STOPS:
@@ -36,6 +63,7 @@ class CleanStopPlugin(BeetsPlugin):
                 signal.signal(name, stop)
         if gain is None:
             return
+        replaygain.ExceptionWatcher = Watcher
         open_pool = gain.open_pool
 
         def opened(threads: int) -> None:

@@ -60,6 +60,9 @@ Problems found on 2026-12-24, with the fix for each. Those in tunedex itself are
 - **One queue for the page and the terminal**: a terminal command only waits for the running task today.
 - **Faster work on very large libraries**: songs that arrive separately read the whole library again for
   each folder, and the check of thousands of problems is slow. Measure on a real library first.
+- **`import --move` to another drive that gets full**: beets leaves a hidden half file (`.NAME.beets`) in the library. The
+  song itself stays in the source. A copy, the default, cleans up after itself.
+- **A new album while MusicBrainz is off**: the automatic import tries it again only after a day, as one without a match.
 - **slskd-api** (a package) instead of our own slskd client: check first that it has the batch downloads we use.
 - **A type checker**: try `ty` or mypy once and see what it finds.
 - **Before publishing the repository**: a license, no real album covers in `mockups/covers`, no paths of

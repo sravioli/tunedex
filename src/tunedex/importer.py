@@ -20,11 +20,13 @@ from beets.library.exceptions import ReadError
 from reflink import ReflinkImpossibleError, reflink
 
 from . import discography, records, strays
-from .check import run_check
+from .check import need_drive, run_check
 from .config import (
     BEET,
+    WAITING,
     Failed,
     added_since,
+    locks,
     make_config,
     organizer_library_db,
     run_beets,
@@ -54,12 +56,12 @@ class Options:
     started: float | None = None  # Set once it imports, for notify.py: after the wait for other runs.
 
 
-def skipped_albums(log_text: str) -> list[Path]:
+def skipped_albums(log_text: str, line_status: str = "skip") -> list[Path]:
     """Album folders that beets skipped ("skip" lines of the import log) and that still exist."""
     albums: dict[Path, None] = {}
     for line in log_text.splitlines():
         status, _, paths = line.partition(" ")
-        if status == "skip" and paths:
+        if status == line_status and paths:
             # A multi-disc album is logged as its disc folders: retry their album folder.
             album = Path(os.path.commonpath(re.split(r"; (?=/)", paths)))
             if album.is_dir():
@@ -149,6 +151,17 @@ def note_end(folders: list[Path], failed: bool = False) -> None:
         records.progress("failed" if failed else "unchanged", folder)
 
 
+def note_log(log_text: str) -> list[Path]:
+    """Note what beets skipped. Returns the folders that MusicBrainz gave no answer for: there may well be a match."""
+    asked = skipped_albums(log_text, "noanswer")  # From beetsplug/album_progress.py.
+    skipped = skipped_albums(log_text)
+    unanswered = [folder for folder in skipped if any(one == folder or one in folder.parents for one in asked)]
+    for folder in unanswered:
+        records.problem("service", folder, "MusicBrainz did not answer")
+    note_skipped([folder for folder in skipped if folder not in unanswered])
+    return unanswered
+
+
 def note_skipped(folders: list[Path], reason: str = "no sure match") -> None:
     records.data(skipped=[{"folder": str(folder), "reason": reason} for folder in folders])
 
@@ -185,8 +198,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         import_log = temp_root / "import.log"
         result = run_beets(beet_import_command(config_path, album_dirs, import_log, release))
         note_end(album_dirs, bool(result))
-        if import_log.exists():
-            note_skipped(skipped_albums(import_log.read_text(encoding="utf-8", errors="surrogateescape")))
+        unanswered = note_log(import_log.read_text(encoding="utf-8", errors="surrogateescape")) if import_log.exists() else []
         if (planned := temp_root / "library.planned.json").exists():  # From beetsplug/album_progress.py.
             records.data(added=(found := json.loads(planned.read_text())), album=next(iter(found), None))
         if result:
@@ -195,7 +207,10 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
             return result
         print("\nProposed destination paths:", flush=True)
         # Exits non-zero with "No matching items found" when every album was skipped.
-        return run_beets([*BEET, "-c", str(config_path), "move", "--pretend"])
+        code = run_beets([*BEET, "-c", str(config_path), "move", "--pretend"])
+        if unanswered:
+            print(f"\nMusicBrainz did not answer, try again later ({len(unanswered)}):", *(f"  {path}" for path in unanswered), sep="\n")
+        return code or int(bool(unanswered))
 
 
 def wait_for_lock(data_dir: Path):
@@ -208,8 +223,9 @@ def wait_for_lock(data_dir: Path):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print("Waiting for another tunedex import or lyrics run to finish...", flush=True)
+        print(WAITING, flush=True)
         fcntl.flock(lock, fcntl.LOCK_EX)
+    locks.add(lock)
     return lock
 
 
@@ -217,12 +233,7 @@ def lock_library(library: Path, library_db: Path, data_dir: Path):
     """wait_for_lock, for what changes the library or its database. Not while its drive is not there: beets
     would forget the albums, and an import would fill the empty folder that the drive leaves behind."""
     lock = wait_for_lock(data_dir)
-    if library_db.exists():
-        files = [path for item in Library(str(library_db), directory=str(library)).items()
-                 if (path := item.filepath).is_relative_to(library)]
-        if files and not any(path.exists() for path in files):
-            raise Failed(f"none of the {len(files)} songs of the library are in {library}. Is its drive connected? "
-                         f"Nothing was changed. If the music is gone for good, move {library_db} away to start again.")
+    need_drive(library, library_db)
     return lock
 
 
@@ -470,13 +481,13 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
     else:
         print("Beets will ask you to confirm each MusicBrainz match.\n")
 
-    def skipped_now() -> list[Path]:
-        """What beets skipped in this run."""
+    def log_now() -> str:
+        """What beets logged in this run."""
         if not import_log.exists():
-            return []
+            return ""
         with import_log.open(encoding="utf-8", errors="surrogateescape") as log:
             log.seek(log_start)
-            return skipped_albums(log.read())
+            return log.read()
 
     def beets_import(folders: list[Path], release: str = "", **settings) -> int:
         """One beets run: its threaded pipeline reads, fingerprints and looks up the next
@@ -504,7 +515,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             print(f"Beets exited with code {returncode}.", file=sys.stderr)
             reason = f"beets reported an error (exit code {returncode})"
             # With --force beets keeps no history, so it does not say which ones are in.
-            left = [] if options.force else set(not_imported(folders, statefile)) - set(skipped_now())
+            left = [] if options.force else set(not_imported(folders, statefile)) - set(skipped_albums(log_now()))
             for folder in sorted(left):
                 records.problem("not imported", folder, reason)
             if not left:
@@ -558,7 +569,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         for step in (step for step, worked in finished.items() if not worked):
             records.problem("step failed", None, f"beets reported an error: {step}")
         if options.force and not failures and import_log.exists():
-            skipped = skipped_now()
+            skipped = skipped_albums(log_now())
             strays.remember(statefile, [album for album in pending if album not in skipped
                                         and not any(album in path.parents for path in skipped)])
         failures |= not all(finished.values())
@@ -568,7 +579,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         waiting = set(not_imported(albums, statefile))
         strays.write_contents(contents_path(library_db), {
             folder: files for folder, files in contents.items() if Path(folder) not in waiting})
-        note_skipped([folder for folder in skipped_now() if folder not in homeless])
+        unanswered += note_log("\n".join(line for line in log_now().splitlines() if line not in {f"skip {path}" for path in homeless}))
         note_skipped(homeless, "album not in the library")
         records.data(added=albums_added(library_db, destination, import_started))
 
@@ -579,15 +590,14 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         print(f"\nFinished. Albums attempted: {len(albums)}{'; beets reported an error' if failures else ''}.")
     print(f"Organized library: {destination}")
     if import_log.exists():
-        with import_log.open(encoding="utf-8", errors="replace") as log:
-            log.seek(log_start)
-            stray_paths = {str(stray.path) for stray in (*plan.strays, *singles)}
-            # Songs that joined their album are no duplicates, though beets logs them so.
-            print("\n".join(import_log_summary("\n".join(
-                line for line in log.read().splitlines()
-                if not (line.startswith("duplicate-keep ") and line.partition(" ")[2] in stray_paths)), *sources)))
+        stray_paths = {str(stray.path) for stray in (*plan.strays, *singles)}
+        # Songs that joined their album are no duplicates, though beets logs them so.
+        print("\n".join(import_log_summary("\n".join(
+            line for line in log_now().splitlines()
+            if not (line.startswith("duplicate-keep ") and line.partition(" ")[2] in stray_paths)
+            and not set(skipped_albums(line)) & set(unanswered)), *sources)))
     if unanswered:
-        print(f"\nNot imported, MusicBrainz did not say what their album lacks: run the import again later ({len(unanswered)}):")
+        print(f"\nNot imported, MusicBrainz did not answer: run the import again later ({len(unanswered)}):")
         print("\n".join(f"  {path}" for path in unanswered))
     if homeless:
         print(f"\nNot imported, the album of these songs is not in the library yet ({len(homeless)}):")

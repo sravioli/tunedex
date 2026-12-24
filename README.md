@@ -129,6 +129,20 @@ With `--json`, every command but `ui` writes one JSON object per line to the sta
 `problem` and, as the last line, `result`. The text for people goes to the error output. After code 2 there is no
 result. The page uses the same lines. [All fields](specs/001-cli-engine/contracts/records.md).
 
+A command that changes the library waits while another one, or a task of the page, does so, and says it. If the
+reader of its text goes away (`tunedex import ... | head`), it still finishes its work. If MusicBrainz does not answer during
+an import, the code is 1 and the album is not counted as one without a match.
+
+A script that imports a folder and tells what is left to do:
+
+```sh
+result=$(tunedex import ~/Downloads/new --auto --json 2>>import.log | tail -n 1)
+echo "$result" | jq -r '.data.skipped[] | "\(.reason): \(.folder)"'
+[ "$(echo "$result" | jq -r .outcome)" = ok ] || echo "See import.log"  # Also without a result: it was killed, or wrong use.
+```
+
+The songs with problems, one per line:
+
 ```sh
 tunedex check --fast --json 2>/dev/null | jq -r 'select(.type == "problem") | "\(.problem): \(.path)"'
 ```

@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
+from mediafile import MediaFile
 from test_tunedex import flac, noise, real_import
 
 from tunedex import albums, auto, backup, config, dedupe, importer, notify, replaced
@@ -132,16 +133,19 @@ def test_a_dry_run_finds_what_would_fail(shelf, tmp_path):
 
 
 @pytest.mark.parametrize("command", [["album", "remove", "{folder}", "--library={root}", "--yes"], ["dedupe", "--library={root}", "--yes"],
-                                     ["import", "{source}", "--library={root}", "--auto", "--no-lyrics"], ["lyrics", "--library={root}"]])
+                                     ["import", "{source}", "--library={root}", "--auto", "--no-lyrics"], ["lyrics", "--library={root}"],
+                                     ["album", "rematch", "{folder}", "--library={root}", "--release=1c9f1380-2516-4fc9-a3e6-f9f61941d090"],
+                                     ["replaced", "--library={root}", "--restore=Old"], ["check", "--library={root}"]])
 def test_nothing_changes_while_the_drive_is_not_there(shelf, tmp_path, command):
     root, db, folder = shelf
     root.rename(tmp_path / "unplugged")
     root.mkdir()
     flac(tmp_path / "in/Other/01.flac", 44100, title="Other", track=1)
+    flac(old := replaced.replaced_dir(db) / "Old/1.flac", 44100, title="Old", track=1)
     run = tunedex(*(part.format(folder=folder, root=root, source=tmp_path / "in") for part in command))
     output = run.communicate(timeout=60)[0]
     assert run.returncode == 1 and "drive" in output, output
-    assert count(db, root) == 2 and not list(root.iterdir())
+    assert count(db, root) == 2 and not list(root.iterdir()) and old.exists()
 
 
 @needs_ffmpeg
@@ -401,3 +405,134 @@ def test_songs_that_were_not_copied_are_not_touched(tmp_path, monkeypatch):
     importer.finish_new_tracks(importer.Options(), root, db, tmp_path / "c", tmp_path, 0, interrupted=False, failed=True)
     assert ran == [[new], [new]]
     assert [album["album"] for album in importer.albums_added(db, root, 0)] == ["Half"]
+
+
+def test_a_source_that_is_not_there(shelf, tmp_path):
+    root, db, _ = shelf
+    config.save_user_settings({"library": str(root), "source": str(tmp_path / "gone")})
+    before = everything(root, config.organizer_data_dir())
+    for command in (["auto"], ["import", tmp_path / "gone", "--auto"], ["inbox"]):
+        run = tunedex(*command)
+        output = run.communicate(timeout=60)[0]
+        assert run.returncode in (1, 2) and str(tmp_path / "gone") in output and "Traceback" not in output, output
+    assert everything(root, config.organizer_data_dir()) == before
+
+
+def many(tmp_path, count=12) -> list[str]:
+    """A source of albums that take a while, and the command that imports them."""
+    noise(tmp_path / "one.flac", seconds=60, title="One", track=1)
+    for number in range(10, 10 + count):
+        (folder := tmp_path / f"in/Art/A{number}").mkdir(parents=True)
+        media = MediaFile(shutil.copy(tmp_path / "one.flac", folder / "1.flac"))
+        media.album = f"Alb{number}"
+        media.save()
+    return ["import", tmp_path / "in", "--library", tmp_path / "lib", "--as-is", "--no-lyrics", "--no-check"]
+
+
+def imported(tmp_path) -> list[str]:
+    """The albums of the library. Each has one whole file there, and there is no other file."""
+    root = tmp_path / "lib"
+    items = list(Library(str(config.organizer_library_db(root)), directory=str(root)).items())
+    assert sorted(item.filepath for item in items) == sorted(root.rglob("*.flac"))
+    assert all(MediaFile(item.filepath).length > 59 for item in items)
+    return sorted(item.album for item in items)
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("both", [False, True])
+def test_a_killed_import_goes_on(tmp_path, both):
+    """`both`: beets too, as when the power fails. Otherwise beets still works, and the next import must wait for it."""
+    command = many(tmp_path)
+    before = everything(tmp_path / "in")
+    run = subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, command), "--json"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
+    lines = []
+    while (line := run.stdout.readline()) and '"step": "done"' not in line:
+        lines.append(line)
+    assert line
+    [beets] = map(int, Path(f"/proc/{run.pid}/task/{run.pid}/children").read_text().split())
+    os.kill(beets, signal.SIGSTOP)  # So that it is still there, whatever this computer does meanwhile.
+    (os.killpg if both else os.kill)(run.pid, signal.SIGKILL)
+    second = tunedex(*command)
+    output = second.stdout.readline()
+    if not both:
+        while "Waiting for another" not in output and (more := second.stdout.readline()):
+            output += more
+        os.kill(beets, signal.SIGCONT)
+    output += second.communicate(timeout=90)[0]
+    assert second.returncode == 0 and ("Waiting for another" in output) == (not both), output
+    assert run.wait(10) == -signal.SIGKILL and '"result"' not in "".join([*lines, run.stdout.read()])  # Nothing says that it worked.
+    run.stdout.close()
+    assert imported(tmp_path) == [f"Alb{number}" for number in range(10, 22)] and everything(tmp_path / "in") == before
+
+
+def small_disk(size: int):
+    """No file may grow past `size`: a write then fails, as on a full disk."""
+    import resource
+    return {"preexec_fn": lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))}
+
+
+@needs_ffmpeg
+def test_an_import_to_a_full_disk(tmp_path):
+    command = many(tmp_path, 2)
+    before = everything(tmp_path / "in")
+    run = tunedex(*command, "--json", **small_disk(500_000))
+    output = run.communicate(timeout=60)[0]
+    assert run.returncode == 1 and "Traceback" not in output and '"outcome": "ok"' not in output, output
+    assert '"problem": "not imported"' in output and not list((tmp_path / "lib").rglob("*.flac")), output
+    assert everything(tmp_path / "in") == before
+    run = tunedex(*command)
+    output = run.communicate(timeout=60)[0]
+    assert run.returncode == 0 and imported(tmp_path) == ["Alb10", "Alb11"], output
+
+
+@pytest.mark.parametrize("command", [
+    ["config", "keep=clean"], ["backup"], ["playlist", "{tmp}/Mine.csv"], ["hi-res", "--hide", "Muse - Drones"], ["inbox", "--hide", "{tmp}/in/Other"],
+    ["check", "--fine", "{folder}/01-01 - Psycho.flac"], ["album", "remove", "{folder}", "--yes"], ["replaced", "--restore", "Old", "--yes"],
+    ["backup", "--restore", "{tmp}/old.zip"], ["import", "{tmp}/in", "--as-is"]])
+def test_a_full_disk_changes_nothing(shelf, tmp_path, command):
+    root, db, folder = shelf
+    flac(tmp_path / "in/Other/01.flac", 44100, title="Other", track=1)
+    flac(replaced.replaced_dir(db) / "Old/1.flac", 44100, title="Old", track=1)
+    (tmp_path / "Mine.csv").write_text('"Track Name","Artist Name(s)","Album Name"\n"Psycho","Muse","Drones"\n')
+    config.save_user_settings({"library": str(root), "source": str(tmp_path / "in")})
+    config.verdicts_path(db).write_text(json.dumps({str(folder / "01-01 - Psycho.flac"): {"stamp": "s", "notes": ["x"], "ok": False, "limit": 0}}))
+    backup.run(root, db, tmp_path / "old.zip", None)
+    places = (root, tmp_path / "in", config.CONFIG_PATH.parent, config.organizer_data_dir())
+    before = everything(*places)
+    run = tunedex(*(word.format(tmp=tmp_path, folder=folder) for word in command), **small_disk(0))
+    output = run.communicate(timeout=60)[0]
+    assert run.returncode == 1 and "Traceback" not in output, output
+    after = everything(*places)
+    assert {name: data for name, data in after.items() if data} == {name: data for name, data in before.items() if data}, output
+    assert not {name for name in after.keys() - before.keys() if Path(name).is_file()}, output
+
+
+def test_what_changed_since_it_was_listed(shelf, tmp_path):
+    root, db, folder = shelf
+    config.save_user_settings({"library": str(root), "source": str(tmp_path)})
+    folder.rename(moved := folder.with_name("Renamed"))
+    before = everything(root, config.organizer_data_dir())
+    for command in (["album", "remove", folder, "--yes"], ["album", "rematch", folder, "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090"],
+                    ["dedupe", "--yes", "--no-fingerprint", "--only", folder], ["inbox", "--trash", tmp_path / "in/Gone", "--yes"],
+                    ["replaced", "--restore", "Gone"], ["replaced", "--delete", "Gone", "--yes"], ["import", tmp_path / "in/Gone", "--auto"]):
+        run = tunedex(*command)
+        output = run.communicate(timeout=60)[0]
+        assert run.returncode in (1, 2) and "Traceback" not in output, output
+        assert everything(root, config.organizer_data_dir()) == before and moved.is_dir(), output
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("closed", ["stdout", "stderr"])
+def test_a_reader_that_goes_away(tmp_path, closed):
+    """`tunedex import ... | head -1`, and a page that ended: the work goes on, and the code is that of the work."""
+    command = many(tmp_path, 4)
+    for again in (command, ["check", "--library", tmp_path / "lib", "--fast"]):
+        run = subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, again), *["--json"] * (closed == "stderr")],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        getattr(run, closed).close()
+        with getattr(run, {"stdout": "stderr", "stderr": "stdout"}[closed]) as other:
+            said = other.read()
+        assert run.wait(60) == int(again[0] == "check") and "Traceback" not in said and "Broken" not in said and "Exception" not in said, said
+        assert closed == "stdout" or json.loads(said.splitlines()[-1])["type"] == "result"
+    assert imported(tmp_path) == ["Alb10", "Alb11", "Alb12", "Alb13"]

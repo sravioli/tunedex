@@ -169,7 +169,7 @@ commit, with the tests of T045: all callers change with the names.
 
 - [X] T057 [US5] Change the table of T004 in `tests/test_cli.py`: each form either works as before or prints its replacement with code 2 and changes nothing, also with a library in its old place, `retry --list`, `import SOURCE DESTINATION`, `playlist -n` and cut-off names (SC-009)
 - [X] T058 [US5] Print the full new command for each old form of `contracts/commands.md` in `src/tunedex/cli.py`, with the values that the person typed, quoted for the shell
-- [ ] T059 [US5] Do "Stage 3" and "Safety" of `quickstart.md`. Land Phases 4 and 5 on `main`, run `./install.sh`, restart the page, and check that the installed timer still runs
+- [X] T059 [US5] Do "Stage 3" and "Safety" of `quickstart.md`. Land Phases 4 and 5 on `main`, run `./install.sh`, restart the page, and check that the installed timer still runs
 
 **Checkpoint**: old habits lead to the new commands
 
@@ -184,10 +184,10 @@ records and the right exit code.
 
 The parts are made in Phase 2. Here the final commands are held to them, and what fails is corrected.
 
-- [ ] T060 [US3] Test every final command in `tests/test_cli.py` without a terminal, with and without `--json`: it ends by itself, asks nothing, gives valid records with one result at the end, and has the right exit code (SC-006)
-- [ ] T061 [P] [US3] Test in `tests/test_safety.py` a killed process, a full disk, a source or library drive that is not connected, an album that changed since it was listed, and a reader of the text that goes away (`tunedex check | head`): nothing is lost, nothing counts as success, no error trace and no half-written file
-- [ ] T062 [P] [US3] Test in `tests/test_config.py` that no command, error, record, log or backup shows `slskd_key` or `genius_token`, also when a service answers with an error
-- [ ] T063 [P] [US3] Test in `tests/test_hook.py` that a command says it waits while another one or the page changes the library, and then goes on, and that the hook and the timer unit of 0.4.0 work unchanged (SC-007)
+- [X] T060 [US3] Test every final command in `tests/test_cli.py` without a terminal, with and without `--json`: it ends by itself, asks nothing, gives valid records with one result at the end, and has the right exit code (SC-006)
+- [X] T061 [P] [US3] Test in `tests/test_safety.py` a killed process, a full disk, a source or library drive that is not connected, an album that changed since it was listed, and a reader of the text that goes away (`tunedex check | head`): nothing is lost, nothing counts as success, no error trace and no half-written file
+- [X] T062 [P] [US3] Test in `tests/test_config.py` that no command, error, record, log or backup shows `slskd_key` or `genius_token`, also when a service answers with an error
+- [X] T063 [P] [US3] Test in `tests/test_hook.py` that a command says it waits while another one or the page changes the library, and then goes on, and that the hook and the timer unit of 0.4.0 work unchanged (SC-007)
 - [ ] T064 [US3] Correct what T060 to T063 find in `src/tunedex/`, add an example for scripts to `README.md`, do "Safety" of `quickstart.md`, land on `main`, run `./install.sh` and restart the page
 
 **Checkpoint**: tunedex can be used by a program without surprises

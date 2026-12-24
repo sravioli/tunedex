@@ -1,4 +1,4 @@
-"""Say which step of the import each album is at (tunedex/records.py)."""
+"""Say which step of the import each album is at (tunedex/records.py), and which album MusicBrainz gave no answer for."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from pathlib import Path
 
 from beets import config, plugins
 from beets.plugins import BeetsPlugin
+from beetsplug._utils.musicbrainz import MusicBrainzAPI
+from requests import RequestException
 
 from tunedex import records
 
@@ -23,6 +25,10 @@ class AlbumProgressPlugin(BeetsPlugin):
     def __init__(self) -> None:
         super().__init__()
         records.join()
+        records.outlast_the_reader()
+        self.asking = ""  # The album that is looked up: one at a time, but beets asks from other threads.
+        self.watch_musicbrainz()
+        self.register_listener("import_task_start", lambda session, task: setattr(self, "asking", os.fsdecode(task.toppath or b"")))
         self.register_listener("import_task_start", lambda session, task: tell(task, "lookup"))
         self.register_listener("import_task_choice", lambda session, task: tell(task, "skip" if task.skip else "matched"))
         self.register_listener("import_task_files", lambda session, task: tell(
@@ -31,6 +37,22 @@ class AlbumProgressPlugin(BeetsPlugin):
         self.register_listener("pluginload", self.watch_stages)
         # Loaded last: the files are written right after this stage.
         self.import_stages = [lambda session, task: tell(task, "files")]
+
+    def watch_musicbrainz(self) -> None:
+        """beets goes on without an answer, as if there was no match. Say it in the import log, for tunedex/importer.py."""
+        request = MusicBrainzAPI.request
+
+        def watched(api, *args, **options):
+            try:
+                return request(api, *args, **options)
+            except RequestException as exc:
+                status = getattr(exc.response, "status_code", 0)
+                log = config["import"]["log"].get()
+                if self.asking and log and (status == 429 or not 400 <= status < 500):  # Those are answers, such as "not found".
+                    with open(log, "a", encoding="utf-8", errors="surrogateescape") as lines:
+                        lines.write(f"noanswer {self.asking}\n")
+                raise
+        MusicBrainzAPI.request = watched
 
     def watch_stages(self) -> None:
         def announced(step, stage):

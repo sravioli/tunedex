@@ -66,7 +66,7 @@ def restore(library: Path, library_db: Path, backup: Path, dry_run: bool = False
                     path.write_bytes(archive.read(name))
                 else:
                     path.unlink(missing_ok=True)
-    except zipfile.BadZipFile as exc:
+    except (zipfile.BadZipFile, FileNotFoundError, IsADirectoryError) as exc:
         raise ValueError(f"not a tunedex backup: {backup}") from exc
 
 

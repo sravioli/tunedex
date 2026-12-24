@@ -8,6 +8,7 @@ import inspect
 import os
 import shlex
 import signal
+import sqlite3
 import sys
 from contextlib import contextmanager
 from importlib.metadata import version
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import typer
+from beets.dbcore.db import DBAccessError
 from beets.library import Library
 from typer.core import TyperGroup
 
@@ -57,7 +59,7 @@ from .config import (
 from .importer import not_imported, skipped_albums
 from .lyrics import lyrics_pass
 from .notify import import_and_notify
-from .scan import albums_of, audio_files, check_paths
+from .scan import albums_of, audio_files, check_paths, need_sources
 from .spectrum import Verdicts
 from .text import VERSIONS
 
@@ -87,9 +89,7 @@ def stop(*_) -> None:
 
 
 def main() -> int:
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="backslashreplace")  # A file name may not be UTF-8.
+    records.outlast_the_reader()
     for name in SYSTEM_STOPS:
         if signal.getsignal(name) != signal.SIG_IGN:  # nohup
             signal.signal(name, stop)
@@ -171,6 +171,10 @@ def command(name: str, summary: str, form=None):
                     raise WrongUse(str(exc)) from exc
                 except WrongUse:  # Nothing was done: no record.
                     raise
+                except (OSError, sqlite3.Error, DBAccessError) as exc:  # A full disk, a folder that may not be written to.
+                    text = f"{exc.strerror}: {exc.filename}" if isinstance(exc, OSError) and exc.filename else str(exc)
+                    print(f"tunedex: {text}", file=sys.stderr)
+                    return records.result(1, text)
                 except Exception as exc:
                     records.result(1, f"{type(exc).__name__}: {exc}")
                     raise
@@ -680,6 +684,7 @@ def auto_command(
             auto.switch(True)
             print(f"Automatic import is on: {', '.join(map(str, sources))} to {root}.")
             return 0
+        need_sources(sources)
     if user_setting("slskd_key"):
         try:
             discography.repair(root, organizer_library_db(root), sources)

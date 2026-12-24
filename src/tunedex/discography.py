@@ -28,7 +28,7 @@ from requests.exceptions import RequestException
 from beetsplug.quality_upgrade import quality
 
 from . import records, soulseek, strays
-from .config import Failed, missing_list, organizer_data_dir, user_setting, verdicts_path, write_whole
+from .config import WAITING, Failed, missing_list, organizer_data_dir, user_setting, verdicts_path, write_whole
 from .playlist import Wanted, search_words, song_id, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
@@ -396,7 +396,13 @@ def locked(library_db: Path, wait: bool = True):
     path = record_path(library_db).with_suffix(".lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if not wait:
+                raise
+            print(WAITING, flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
 
@@ -932,7 +938,7 @@ def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
             downloads.save()
             search_again(downloads)
     except BlockingIOError:
-        pass  # Another process is asking for albums.
+        print("Another tunedex task downloads now, so this one asked for nothing. Run it again later.")
     return 0
 
 
