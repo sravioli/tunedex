@@ -14,7 +14,7 @@ Beside the beets database, for one library. Written whole, under the lock `<libr
 Rules:
 
 - `artist` is the whole credit, such as "A & B". `artist_ids` are those of its artists that are in the library, at least one.
-- `kind` is `Albums` or `EPs`, as in `discography.KINDS`. `date` is `YYYY-MM-DD` or `YYYY-MM`, never only a year.
+- `kind` is `Albums`, `EPs` or `Singles`, as in `discography.KINDS`. `date` is `YYYY-MM-DD` or `YYYY-MM`, never only a year.
 - A release leaves the file when its date is more than 90 days ago, or when none of its `artist_ids` has an album in the library any more. If a look got an answer for all
   of its `artist_ids` and the release is not in it, it leaves too: MusicBrainz corrected it.
 - `told` is true once the release was out at the end of a look. An announced one is told when it is out.

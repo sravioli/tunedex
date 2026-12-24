@@ -25,6 +25,8 @@ from requests.exceptions import RequestException, Timeout
 
 from . import discography, notify, records
 from .config import Failed, write_whole
+from .playlist import title_key
+from .text import norm_match
 
 VARIOUS = "89ad4ac3-39f7-470e-963a-56509c546377"  # MusicBrainz' "Various Artists".
 NEW_DAYS = 90  # A release is new for so long.
@@ -118,14 +120,14 @@ def announced(day: str) -> bool:
 
 def _brought_out(ids: list[str]) -> list[dict]:
     """The new release groups of these artists. Dates compare as text: "2026-12" is before "2026-12-05"."""
-    query = f"arid:({' OR '.join(ids)}) AND status:official AND primarytype:(album OR ep) AND firstreleasedate:[{first_day()} TO *]"
+    query = f"arid:({' OR '.join(ids)}) AND status:official AND primarytype:(album OR ep OR single) AND firstreleasedate:[{first_day()} TO *]"
     found: list[dict] = []
     while True:
         answer = discography.ask_now("release-group", query=query, limit=100, offset=len(found))
         found += answer["release_groups"]
         if not answer["release_groups"] or len(found) >= answer["count"]:
             # Only a year: nobody knows whether it is new.
-            return [group for group in found if discography.kind_of(group) in ("Albums", "EPs")
+            return [group for group in found if discography.kind_of(group) in ("Albums", "EPs", "Singles")
                     and len(day := group.get("first_release_date") or "") >= 7 and day >= first_day()]
 
 
@@ -189,8 +191,18 @@ def releases(library: Path, library_db: Path, sources: list[Path]) -> list[dict]
     if not by_artist:
         return []
     have = discography.owned(library, library_db, sources)
+    names = {one: artist.name for one, artist in artists(library, library_db).items()}
+    songs: dict[str, set[str]] = {}
+    for album in have.albums:
+        songs.setdefault(album.key[0], set()).update(title_key(track.title) for track in album.tracks)
+
+    def on_an_album(release: dict) -> bool:
+        """A single with songs that the library has. A single with two sides is named "One / Other"."""
+        mine = set().union(*(songs.get(norm_match(name), ()) for name in (release["artist"], *(names.get(one, "") for one in known["releases"][release["id"]]["artist_ids"]))))
+        return release["kind"] == "Singles" and all(title_key(side) in mine for side in release["title"].split(" / "))
     found = []
     for artist, some in by_artist.items():
+        some = sorted((release for release in some if not on_an_album(release)), key=lambda release: discography.KINDS.index(release["kind"]))  # For `marks`.
         marks = discography.marks(some, artist, have)
         found += [release | {"mark": marks.get(release["id"], "")} for release in some if marks.get(release["id"]) not in ("have", "waiting")]
     found.sort(key=lambda release: (release["artist"].casefold(), release["title"]))
@@ -222,7 +234,7 @@ def new(library: Path, library_db: Path, sources: list[Path], tell: bool = False
     records.data(releases=found)
     for release in found:
         note = "  (announced)" if release["announced"] else "  (incomplete in the library)" if release["mark"] else ""
-        print(f"  {release['id']}  {release['date']:10}  {release['artist']} - {release['title']}{' (EP)' if release['kind'] == 'EPs' else ''}{note}")
+        print(f"  {release['id']}  {release['date']:10}  {release['artist']} - {release['title']}{ {'EPs': ' (EP)', 'Singles': ' (single)'}.get(release['kind'], '')}{note}")
     if not found:
         print(f"Your artists brought out nothing in the last {NEW_DAYS} days that you lack.")
     else:

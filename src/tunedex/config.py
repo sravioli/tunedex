@@ -13,13 +13,14 @@ import time
 import tomllib
 import urllib.parse
 import weakref
+from contextlib import suppress
 from pathlib import Path
 
 import platformdirs
 import tomlkit
 
 from . import records
-from .scan import check_paths
+from .scan import check_paths, paths_overlap
 from .text import VERSIONS
 
 # beets runs in this interpreter's environment, so it always matches the installed version.
@@ -322,9 +323,10 @@ def user_sources() -> list[Path]:
 
 
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "slskd_url", *SECRETS)
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "slskd_url", *SECRETS)
 PREFERENCES = ("deluxe", "standard")
-CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES}
+QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
+CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES}
 
 
 def write_whole(path: Path, text: str, mode: int | None = None) -> None:
@@ -410,7 +412,29 @@ def change_settings(given: dict[str, str | list[str]]) -> None:
     """Check these settings together, then save all of them, or none. An empty value removes one."""
     with (organizer_data_dir() / "settings.lock").open("w") as lock:  # Between the look at the file and the change of it.
         fcntl.flock(lock, fcntl.LOCK_EX)
-        save_user_settings(checked(given, read_settings()))
+        now = read_settings()
+        save_user_settings(values := checked(given, now))
+        if values.get("phone") and values["phone"] != now.get("phone"):  # The page always sends it, also while its disk is away.
+            phone_mount(Path(values["phone"]), new=True)
+
+
+def phone_mount(folder: Path, new: bool = False) -> Path:
+    """The mount that the phone folder was on when it was set. Without its disk, the folder may be there, and empty."""
+    folder, path = folder.expanduser().resolve(), organizer_data_dir() / "phone-mount.json"
+    with suppress(OSError, ValueError, KeyError, TypeError):
+        known = json.loads(path.read_text(encoding="utf-8"))
+        if not new and known["folder"] == str(folder):
+            return Path(known["at"])
+    at = next(parent for parent in (folder, *folder.parents) if parent.is_mount())
+    write_whole(path, json.dumps({"folder": str(folder), "at": str(at)}))
+    return at
+
+
+def check_phone(phone: Path, library: Path, sources: list[Path], old: Path | None) -> None:
+    """The copy for the phone must not be mixed with the music."""
+    for name, folder in (("library", library), *(("source", source) for source in sources), ("old", old)):
+        if folder and paths_overlap(phone.expanduser().resolve(), folder.expanduser().resolve()):
+            raise ValueError(f"phone: the folder must be separate from `{name}`: {folder}")
 
 
 def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | list[str]]:
@@ -425,7 +449,7 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("slskd_url must be an address such as http://127.0.0.1:5030")
     values = dict(given)
-    for name in ("library", "old"):
+    for name in ("library", "old", "phone"):
         if name in values:
             values[name] = _folder(values[name])
     if "source" in values:
@@ -433,6 +457,12 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
         values["source"] = sources[0] if len(sources) == 1 else sources
     if {"library", "source", "old"} & set(values):
         _check_folders(now, now | values, set(values))
+    if values.get("phone") and values["phone"] != now.get("phone") and not Path(values["phone"]).expanduser().is_dir():
+        raise ValueError(f"phone: no such directory: {values['phone']}")
+    new = now | values
+    if {"library", "source", "old", "phone"} & set(values) and isinstance(new.get("phone"), str) and new["phone"] and new.get("library"):
+        old = new.get("old")
+        check_phone(Path(new["phone"]), Path(new["library"]), [Path(one) for one in listed(new.get("source"))], Path(old) if old else None)
     return values
 
 

@@ -2511,3 +2511,66 @@ def test_what_nobody_shares_is_looked_for_every_day(tmp_path, monkeypatch, capsy
     (site.outputs / "missing.csv").unlink()
     a_day_later()
     assert repair() == [] and discography.read_looking(db) == {}
+
+
+# ---- Smart playlists
+
+def test_smart_playlists(tmp_path, capsys):
+    from beets.library import Library
+
+    from tunedex import playlist
+    root, db = tmp_path / "lib", tmp_path / "beets-x.db"
+    library = Library(str(db), directory=str(root))
+    now = time.time()
+    for album, artist, added, bits, genres in (("Old", "Zu", now - 90 * 86400, 24, ["Rock", "Drum/Bass"]), ("New", "Muse", now - 86400, 16, ["Rock"]), ("Newer", "Air", now - 60, 24, ["rock", ""])):
+        items = [library_item(root, f"{artist}/{album}/{track}.flac", album=album, albumartist=artist, track=track, disc=1, length=60, bitdepth=bits, added=added, genres=genres) for track in (2, 1)]
+        library.add_album(items)
+        for item in items:
+            item.added = added
+            item.store()
+    (root / "24-bit.m3u8").write_text("#EXTM3U\nmine\n")
+
+    def songs(name):
+        return [line for line in (root / f"{name}.m3u8").read_text().splitlines() if not line.startswith("#")]
+    playlist.refresh(root, db)
+    assert [path.name for path in root.glob("*.m3u8")] == ["24-bit.m3u8"]  # Not before the person asks for them.
+    assert playlist.smart(root, db, dry_run=True) == 0 and len(list(root.glob("*.m3u8"))) == 1
+    playlist.smart(root, db)
+    assert songs(playlist.LATEST) == ["Air/Newer/1.flac", "Air/Newer/2.flac", "Muse/New/1.flac", "Muse/New/2.flac"]
+    assert songs("Genre - rock") == ["Air/Newer/1.flac", "Air/Newer/2.flac", "Muse/New/1.flac", "Muse/New/2.flac", "Zu/Old/1.flac", "Zu/Old/2.flac"]  # `Rock` is the same file on a phone.
+    assert songs("Genre - Drum-Bass") == ["Zu/Old/1.flac", "Zu/Old/2.flac"] and songs("24-bit") == ["mine"] and "playlist of yours" in capsys.readouterr().out
+    (root / "24-bit.m3u8").unlink()
+    for item in library.items("album:Old"):
+        item.remove()
+    for item in library.items():
+        item.added = now - 60 * 86400
+        item.store()
+    playlist.refresh(root, db)
+    assert {path.stem for path in root.glob("*.m3u8")} == {"24-bit", "Genre - rock", playlist.LATEST} and songs(playlist.LATEST) == []
+    assert playlist.is_smart(root / "24-bit.m3u8") and capsys.readouterr().out == ""
+    shutil.copy(root / "Genre - rock.m3u8", root / "Road trip.m3u8")  # The person keeps one, under another name.
+    playlist.refresh(root, db)
+    assert (root / "Road trip.m3u8").exists() and not playlist.is_smart(root / "Road trip.m3u8")
+    csv_path = tmp_path / "24-bit.csv"
+    csv_path.write_text('"Track Name","Artist Name(s)","Album Name"\n"1.flac","Muse","New"\n')
+    with pytest.raises(ValueError, match="smart playlist"):
+        playlist.run(csv_path, root, db, None, None, assume_yes=True)
+    for path in filter(playlist.is_smart, list(root.glob("*.m3u8"))):
+        path.unlink()
+    playlist.refresh(root, db)
+    assert [path.name for path in root.glob("*.m3u8")] == ["Road trip.m3u8"]  # Deleting them ends it.
+
+
+def test_an_import_brings_smart_playlists_up_to_date(tmp_path, monkeypatch):
+    from beets.library import Library
+
+    from tunedex import importer, playlist
+    root, db = tmp_path / "lib", tmp_path / "beets-x.db"
+    library = Library(str(db), directory=str(root))
+    playlist_of = root / f"{playlist.LATEST}.m3u8"
+    library.add_album([library_item(root, "A/1.flac", album="A", length=60)])
+    playlist.smart(root, db)
+    library.add_album([library_item(root, "B/2.flac", album="B", length=60)])
+    options = importer.Options(no_lyrics=True, no_check=True)
+    assert importer.finish_new_tracks(options, root, db, root, root, 0.0, interrupted=False, failed=False) == 0
+    assert "B/2.flac" in playlist_of.read_text()

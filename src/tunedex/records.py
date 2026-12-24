@@ -26,7 +26,7 @@ PROBLEMS = (
     "no track gain", "no album gain", "no cover", "decode errors", "unreadable", "missing tags", "PMEDIA tags left",
     "a video, not a song", "not in the beets database", "in the beets database but the file is gone",
     "never copied to the library, import the album again",
-    "not imported", "not removed", "not downloaded", "service", "step failed",
+    "not imported", "not removed", "not downloaded", "not on the phone", "service", "step failed",
 )
 
 _IMPORTED = {"added": [], "skipped": [], "videos": []}
@@ -71,6 +71,8 @@ DATA = {
     "discover --show": _CHANGED,
     "discover --hidden": {"hidden": []},
     "playlist": {"file": None, "missing": [], "dry_run": False},
+    "playlist --smart": {"files": [], "dry_run": False},
+    "phone": {"made": [], "removed": [], "size": 0, "sent": 0, "deleted": 0, "dry_run": False},
     "backup": {"file": None, "dry_run": False},
     "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},
     "lyrics": {"word": 0, "line": 0, "plain": 0, "none": 0, "kept": 0, "dry_run": False},

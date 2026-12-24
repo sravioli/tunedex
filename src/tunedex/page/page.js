@@ -144,6 +144,7 @@ const PROBLEMS = {
   'never copied to the library, import the album again': ['Not in the library folder', 'An import was cut off before it copied the song. Import the album again.'],
   'not imported': ['Not imported', 'The files are still where they were. Import them again once the reason is gone.'], 'not removed': ['Not removed', 'The album is still in your library.'],
   'not downloaded': ['Not found on Soulseek', 'tunedex looks again every day.'], service: ['No answer from a service', 'Try again in a few minutes.'],
+  'not on the phone': ['Not in the copy for the phone', 'The other songs are. The log says why.'],
   'step failed': ['A step did not work', 'The rest was done. The log says more.']};
 const problemGroups = () => {
   const groups = {};
@@ -205,16 +206,16 @@ const pages = {
     const place = (disc, number) => `${several ? `${disc}-` : ''}${number || ''}`;
     // The missing songs in their places. Their titles only if there is one for each gap.
     const gaps = a.holes.map((hole, i) => ({at: hole.includes('-') ? hole.split('-').map(Number) : [1, Number(hole)], title: row?.songs.length === a.holes.length ? row.songs[i].title : 'Missing song'}));
-    const lines = [...a.songs.map(s => ({at: [s.disc, s.number], html: `<td>${place(s.disc, s.number)}</td><td>${e(s.title)}${s.artist ? ` <span class="muted">${e(s.artist)}</span>` : ''}</td><td>${s.notes.length ? `<span class="badge warn" data-variant="outline" title="${e(s.notes.join('; '))}">Suspect</span>` : ''}</td><td>${e(s.quality)}</td><td>${clock(s.seconds)}</td>`})),
-      ...gaps.map(({at, title}) => ({at, html: `<td>${place(...at)}</td><td class="muted">${e(title)}</td><td></td><td class="warn">Missing</td><td></td>`}))].sort((p, q) => p.at[0] - q.at[0] || p.at[1] - q.at[1]);
+    const lines = [...a.songs.map((s, i) => ({at: [s.disc, s.number], html: `<td>${place(s.disc, s.number)}</td><td>${e(s.title)}${s.artist ? ` <span class="muted">${e(s.artist)}</span>` : ''}</td><td>${s.notes.length ? `<span class="badge warn" data-variant="outline" title="${e(s.notes.join('; '))}">Suspect</span>` : ''}</td><td>${e(s.quality)}</td><td>${clock(s.seconds)}</td><td>${hearFrom(a, songsIn(a)[i], i)}</td>`})),
+      ...gaps.map(({at, title}) => ({at, html: `<td>${place(...at)}</td><td class="muted">${e(title)}</td><td></td><td class="warn">Missing</td><td></td><td></td>`}))].sort((p, q) => p.at[0] - q.at[0] || p.at[1] - q.at[1]);
     return `<a class="back" href="${e(from)}">${icon('back')}Library</a><header class="top">${art(cover(a))}<div><h1>${e(a.album)}</h1><p class="artist">${e(a.artist)}</p>
       <p class="muted">${[a.year || '', plural(a.tracks, 'song'), `${Math.round(a.songs.reduce((n, s) => n + s.seconds, 0) / 60)} min`].filter(Boolean).join(' · ')}</p>
       <div class="badges">${[...a.quality.split(', '), a.vinyl ? 'Vinyl rip' : '', x.media, upper(a.genres[0] || '')].filter(Boolean).map(v => `<span class="badge" data-variant="secondary">${e(v)}</span>`).join('')}</div>
-      <div class="actions">${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${menu('More', [`<a href="#rematch/${a.id}">Wrong match?</a>`, `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
+      <div class="actions">${a.songs.length ? button(player?.key === `album ${a.id}` ? 'Stop' : 'Play', 'primary', `data-playalbum="${a.id}"`) : ''}${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${menu('More', [`<a href="#rematch/${a.id}">Wrong match?</a>`, `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
       + fakes.map(s => note(`“${e(s.title)}” is probably not real ${e(s.quality)}`, downloads[s.id] ? e(progress(downloads[s.id])) : stops(s.notes) ? `The sound stops at ${stops(s.notes)} kHz, so it was likely made from a lower-quality file.` : `${e(upper(why(s)))}.`,
-        button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (hasKey() ? copyOf(s) : searchFor(s.search)))).join('')
+        button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (hasKey() ? copyOf(s) : searchFor(s.search)))).join('')
       + (row ? note(lacks(row) === 1 ? '1 song is missing' : `${lacks(row)} songs are missing`, e(titles(row)), searchFor(row.search) + (!row.songs.length ? findMissing() : hasKey() ? songsOf(row) : '')) + (row.songs.length ? '' : waitNote()) : '')
-      + `<div class="columns"><table class="songs">${columns('Number', 'Title', 'Note', 'Quality', 'Length')}<tbody>${lines.map(line => `<tr>${line.html}</tr>`).join('')}</tbody></table>
+      + `<div class="columns"><table class="songs heard">${columns('Number', 'Title', 'Note', 'Quality', 'Length', 'Play')}<tbody>${lines.map(line => `<tr>${line.html}</tr>`).join('')}</tbody></table>
       ${facts.length ? `<aside class="panel"><h2>About this edition</h2><dl>${facts.map(([name, v]) => `<div><dt>${name}</dt><dd>${e(v)}</dd></div>`).join('')}</dl></aside>` : ''}</div>`;
   },
 
@@ -315,13 +316,24 @@ const pages = {
   },
 };
 
+// What the player can play, and the buttons for it.
+const songAt = (title, artist, quality, at) => ({title, artist, quality, url: `/audio?${at}`});
+const plays = song => !player?.compare && player?.songs[player.at]?.url === song.url;
+const songsIn = a => a.songs.map(s => songAt(s.title, s.artist || a.artist, s.quality, `id=${s.id}`));
+const suspectSong = s => songAt(s.title, s.artist, s.quality, `id=${s.item}`);
+const hear = song => button(plays(song) ? 'Stop' : 'Play', 'outline', `data-hear="${e(JSON.stringify(song))}"`);
+const hearFrom = (a, song, at) => named(e(song.title), `<button type="button" class="btn" data-variant="ghost" data-size="icon" data-playalbum="${a.id}" data-at="${at}">${icon(plays(song) ? 'stop' : 'play')}<span class="sr-only">${plays(song) ? 'Stop' : 'Play'}</span></button>`);
+const oldSong = (f, r) => songAt(f.title, r.artist, f.quality, `replaced=${encodeURIComponent(f.path)}`);
+const hearOld = (f, r) => hear(oldSong(f, r)) + (f.now_id ? button(player?.key === `compare ${f.path}` ? 'Stop comparing' : 'Compare', 'outline',
+  `data-both="${e(JSON.stringify({key: `compare ${f.path}`, songs: [oldSong(f, r), songAt(f.title, r.artist, f.now, `id=${f.now_id}`)]}))}"`) : '');
+
 // Someone that a list of Discover names.
 const artistOf = id => {
   const r = music?.releases.find(r => r.artist_id === id), a = music?.artists.find(a => a.id === id);
   return [...(disco?.artists || []), ...recent].find(a => a.id === id) || a && {id, name: a.name, details: a.about ? [a.about] : []}
     || r && {id, name: state.albums.find(a => a.artistId === id)?.artist || r.artist, details: []};
 };
-const listenTo = artist => button(player?.artist.id === artist.id ? 'Stop' : 'Listen', 'outline', `data-listen="${e(artist.id)}"`);
+const listenTo = artist => button(player?.key === `artist ${artist.id}` ? 'Stop' : 'Listen', 'outline', `data-listen="${e(artist.id)}"`);
 const dated = value => value.length > 7 ? day(new Date(`${value}T12:00`) / 1000) : new Date(`${value}-15T12:00`).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
 const hiding = (kind, id, name) => e(JSON.stringify({kind, id, name}));
 // Discover before a search: what is new from the artists of the library, and who fits them.
@@ -330,7 +342,7 @@ function forYou() {
   const part = (title, about, action, rows) => `<section class="section"><div class="title"><h2>${title}</h2><span class="muted">${about}</span>${action}</div>${rows}</section>`;
   const news = music.releases.map(r => {
     const now = requested(r.id) || (downloads[r.id] && downloads[r.id].state !== 'done' ? progress(downloads[r.id]) : ''), name = by(r.title, r.artist);
-    const facts = [r.artist, r.kind === 'EPs' ? 'EP' : 'Album', dated(r.date), r.announced ? 'Not out yet' : now || (r.mark ? 'Incomplete in library' : '')];
+    const facts = [r.artist, upper(NOUNS[r.kind]), dated(r.date), r.announced ? 'Not out yet' : now || (r.mark ? 'Incomplete in library' : '')];
     return item(front(r.id), r.title, e(facts.filter(Boolean).join(' · ')), (hasKey() && !r.announced && !now ? button('Download', 'primary', `data-getnew="${e(r.id)}"`) : '')
       + button('Show albums', 'outline', `data-artist="${e(r.artist_id)}"`) + button('Hide', 'ghost', `data-hidemusic="${hiding('release', r.id, name)}"`), 'muted', name);
   }).join('');
@@ -379,11 +391,11 @@ function attention() {
   const mixed = a => { const kinds = a.quality.split(', '), worse = kinds.filter(q => (parseInt(q) || 0) < 24), rest = kinds.filter(q => !worse.includes(q)); return rest.length ? `Some songs are ${list(worse)}, the others ${list(rest)}` : a.quality; };
   const wanted = rows.flatMap(row => row.songs);
   const hidden = section('Hidden by you', 'tunedex no longer reports these', [
-    ...state.suspects.filter(s => s.ok).map(s => item(`/cover?id=${s.album_id}`, by(s.title, s.artist), 'You said that the sound is fine', button('See spectrum', 'ghost', `data-spectrum="${e(s.path)}"`) + button('Show again', 'outline', `data-notok="${e(s.path)}"`), 'muted', songName(s))),
+    ...state.suspects.filter(s => s.ok).map(s => item(`/cover?id=${s.album_id}`, by(s.title, s.artist), 'You said that the sound is fine', hear(suspectSong(s)) + button('See spectrum', 'ghost', `data-spectrum="${e(s.path)}"`) + button('Show again', 'outline', `data-notok="${e(s.path)}"`), 'muted', songName(s))),
     ...state.albums.filter(a => under(a) && state.noHires.includes(nameOf(a))).map(a => item(cover(a), by(a.album, a.artist), 'You said that it does not exist in 24-bit, here or with “tunedex hi-res” in the terminal', button('Show again', 'outline', `data-hires="${e(nameOf(a))}"`)))]);
   if (!fakes.length && !rows.length && !poor.length) return empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', busy())) + waitNote() + hidden;
   return noKey() + section('Suspect songs', 'The sound does not match the quality of the file', fakes.map(s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
-      button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (get ? copyOf(s) : searchFor(s.search)), 'muted', songName(s))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
+      hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (get ? copyOf(s) : searchFor(s.search)), 'muted', songName(s))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
     + section('Missing songs', 'On the release, but not in your library', rows.map(row => item(row.of ? cover(row.of) : '', by(row.album, row.artist), e(titles(row)), searchFor(row.search) + (get && row.songs.length ? songsOf(row) : ''))),
       (get && wanted.length > 1 ? ask({tool: 'download', songs: [], title: 'All missing songs', art: ''}, 'Download all', 'outline') : '') + (rows.some(row => !row.songs.length) ? findMissing() : ''))
     + section('Under 24-bit', 'A better version may exist', poor.map(a => item(cover(a), by(a.album, a.artist), e(mixed(a)), button('No better version exists', 'outline', `data-nohires="${e(nameOf(a))}"`) + (get ? betterOf(a) : searchFor(a.search))))) + hidden;
@@ -396,8 +408,8 @@ function replaced() {
   return section('Replaced files', `${plural(all.length, 'album')}, ${size(all.reduce((n, r) => n + r.size, 0))}. Nothing is deleted until you say so.`, all.map(r => {
     const open = unfolded.has(r.folder), of = albumOf(r.artist, r.album), several = r.files.length > 1;
     return `<div class="item open">${art(of ? cover(of) : '')}<div class="text"><b>${e(by(r.album, r.artist))}</b><span class="muted">${plural(r.files.length, 'old file')} · ${size(r.size)} · ${day(r.when)}</span></div>
-      <div class="actions">${named(e(by(r.album, r.artist)), (several ? button(open ? 'Hide songs' : 'Show songs', 'ghost', `data-unfold="${e(r.folder)}" aria-expanded="${open}"`) : '') + actions(r.files, `${plural(r.files.length, 'old file')} of ${r.album}`))}</div>
-      ${several && open ? `<div class="inner">${r.files.map(f => `<div><b>${e(f.title)}</b><span class="muted">${e([f.quality, size(f.size)].join(' · '))}</span>${named(e(by(f.title, r.album)), actions([f], `the old file of “${f.title}”`, 'one'))}</div>`).join('')}</div>` : ''}</div>`;
+      <div class="actions">${named(e(by(r.album, r.artist)), (several ? button(open ? 'Hide songs' : 'Show songs', 'ghost', `data-unfold="${e(r.folder)}" aria-expanded="${open}"`) : hearOld(r.files[0], r)) + actions(r.files, `${plural(r.files.length, 'old file')} of ${r.album}`))}</div>
+      ${several && open ? `<div class="inner">${r.files.map(f => `<div><b>${e(f.title)}</b><span class="muted">${e([f.quality, size(f.size)].join(' · '))}</span>${named(e(by(f.title, r.album)), hearOld(f, r) + actions([f], `the old file of “${f.title}”`, 'one'))}</div>`).join('')}</div>` : ''}</div>`;
   }), count > 1 ? button('Delete all for good', 'ghost', `data-tone="danger" data-deleteall`, busy()) : '')
     || empty('inbox', 'No replaced files', 'When a better copy replaces a song, or you remove an album, the old files show up here.');
 }
@@ -473,6 +485,8 @@ function general() {
       + byItself())}
     ${part('What to keep', 'Used when a song or album exists in several versions.', choice('set-keep', 'Version of a song', [['', 'No preference'], ['explicit', 'Explicit (album version)'], ['clean', 'Clean'], ['radio', 'Radio edit']], 'For missing songs and duplicate albums.')
       + choice('set-prefer', 'Edition of an album', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.'))}
+    ${part('Phone', 'A smaller copy of the library, made in Tools.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
+      + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.'))}
     ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values)
       + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
@@ -487,6 +501,8 @@ function tools() {
     ${tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], '')))}
     ${tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
     + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', [['yes', 'Update it if it exists']], 'Choose file', '<input type="file" id="csv" accept=".csv" hidden>')
+    + tool('smart', 'Smart playlists', 'Songs of the last 30 days, 24-bit songs and one list for each genre. They stay up to date after each import, until you delete them from the library folder.', [], 'Make')
+    + tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make')
     + tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))
     + tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up') + '</div>';
 }
@@ -549,7 +565,7 @@ function keepFocus(change) {
   if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
 }
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', playlist: 'Making a playlist',
-  diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';
@@ -694,6 +710,7 @@ async function load() {
       location.hash = now.sources.length ? '#inbox' : '#library';
     }
     const first = !state || state.setup;
+    if (!first && now.library !== state.library) closePlayer(); // The numbers of its songs are those of the other library.
     state = now;
     if (first && !state.setup) loadRecent();
     for (const w of state.waiting) w.folders?.forEach((folder, i) => { const songs = w.parts?.[folder]; names[folder] = songs ? [by(list(songs), w.artist), w.joins ? w.joins.split(' – ').slice(1).join(' – ') : w.album] : [i ? folder.split('/').pop() : by(w.album || w.name, w.artist)]; });
@@ -829,35 +846,64 @@ async function hideMusic(one, off = true) {
   await loadMusic();
   if (problem) fail(problem); else if (off) say(`${one.name} is hidden`, () => hideMusic(one, false));
 }
-// Previews of an artist, in the player that stays while the page is redrawn.
+// One player, for songs of the library, replaced files and previews. It stays while the page is redrawn. The last press counts.
+// `key`: what was started, for its button. `compare`: the two songs are an old file and the present one.
+function play(key, songs, at = 0, compare = false) { player = {key, songs, at, compare}; playSong(); }
 async function listen(artist) {
-  const same = player?.artist.id === artist.id;
   closePlayer();
-  if (same) return draw();
-  const mine = player = {artist, songs: [], at: 0};
+  const mine = player = {key: `artist ${artist.id}`, songs: [], at: 0};
   draw();
-  let problem = '';
-  try { mine.songs = (await call('/api/listen', {artist: artist.id})).songs; } catch (error) { problem = error.message; }
+  let problem = '', songs = [];
+  try { songs = (await call('/api/listen', {artist: artist.id})).songs; } catch (error) { problem = error.message; }
   if (player !== mine) return;
-  if (mine.songs.length) return playSong();
-  closePlayer(); draw();
+  mine.songs = songs.map(song => ({...song, artist: artist.name, quality: 'Preview'}));
+  if (songs.length) return playSong();
+  closePlayer();
   if (problem) fail(problem); else say(`There is no preview of ${artist.name}`);
 }
 function playSong() {
-  const song = player.songs[player.at], name = by(song.title, player.artist.name);
+  const song = player.songs[player.at], name = by(song.title, song.artist), last = player.compare || player.at + 1 >= player.songs.length;
+  const about = [player.compare ? ['Old file', 'Present file'][player.at] : '', song.quality].filter(Boolean).join(' · '), leaves = last && document.activeElement === $('player-next');
   $('player').hidden = false;
   $('player-song').textContent = name;
-  $('player-next').hidden = player.at + 1 >= player.songs.length;
-  $('live').textContent = `Playing a preview: ${name}`;
+  $('player-about').textContent = about;
+  $('player-next').hidden = last;
+  $('player-switch').hidden = !player.compare;
+  if (leaves) $('audio').focus();
+  $('live').textContent = `Playing: ${name}, ${about}`;
   $('audio').src = song.url;
-  $('audio').play().catch(() => {}); // The browser may want a press on its own button.
+  if (!player.moving) $('audio').play().catch(() => {}); // The browser may want a press on its own button.
+  draw();
 }
-function nextSong() { if (player && ++player.at < player.songs.length) playSong(); else { closePlayer(); draw(); } }
+function nextSong() { if (player && ++player.at < player.songs.length) playSong(); else closePlayer(); }
+// The other file from the same position. Until that is loaded, the audio element knows no position.
+function switchFile() {
+  const audio = $('audio');
+  if (!player.moving) player.moving = {to: audio.currentTime, paused: audio.paused && !audio.ended};
+  player.at = 1 - player.at;
+  playSong();
+}
+function goOn() {
+  if (!player?.moving) return;
+  const audio = $('audio'), {to, paused} = player.moving;
+  player.moving = null;
+  if (to < audio.duration) audio.currentTime = to;
+  if (!paused) audio.play().catch(() => {});
+}
 function closePlayer() {
   if (!player) return;
   player = null;
+  if ($('player').contains(document.activeElement)) $('view').focus({preventScroll: true});
   $('player').hidden = true;
-  $('audio').pause(); $('audio').removeAttribute('src');
+  $('audio').pause(); $('audio').removeAttribute('src'); $('audio').load(); // Ends its connection too.
+  draw();
+}
+async function cannotPlay() {
+  if (!player?.songs.length) return;
+  const song = player.songs[player.at];
+  closePlayer();
+  try { await getJob(); } catch {} // Is it tunedex that is gone? Then the page says that.
+  fail(song.quality === 'Preview' ? `The preview of “${song.title}” cannot be played. Try again.` : `“${song.title}” cannot be played: this browser does not know the format, or the file is gone.`);
 }
 async function loadDiscography(artist, fresh = false) {
   const mine = disco = {loading: true, artist, chosen: new Set()};
@@ -1008,9 +1054,16 @@ document.addEventListener('click', async event => {
   }
   else if (d.unzip) { if (await sure('Restore this backup?', `It puts the data of ${d.unzip} back. The present data is saved first. Your music files do not change.`, 'Restore')) run({tool: 'backup', restore: d.unzip}); }
   else if (d.artist) loadDiscography(artistOf(d.artist));
-  else if (d.listen) listen(disco?.artist?.id === d.listen ? disco.artist : artistOf(d.listen));
+  else if (d.listen) player?.key === `artist ${d.listen}` ? closePlayer() : listen(disco?.artist?.id === d.listen ? disco.artist : artistOf(d.listen));
   else if ('nextsong' in d) nextSong();
-  else if ('closeplayer' in d) { closePlayer(); draw(); }
+  else if ('closeplayer' in d) closePlayer();
+  else if ('switch' in d) switchFile();
+  else if (d.hear) { const song = JSON.parse(d.hear); plays(song) ? closePlayer() : play('', [song]); }
+  else if (d.both) { const {key, songs} = JSON.parse(d.both); player?.key === key ? closePlayer() : play(key, songs, 0, true); }
+  else if (d.playalbum) {
+    const a = state.albums.find(a => a.id === Number(d.playalbum)), songs = a && songsIn(a), key = `album ${d.playalbum}`;
+    if (a) (d.at ? plays(songs[d.at]) : player?.key === key) ? closePlayer() : play(key, songs, Number(d.at || 0));
+  }
   else if (d.askmusic) askMusic(d.askmusic);
   else if (d.hidemusic) hideMusic(JSON.parse(d.hidemusic));
   else if (d.showmusic) hideMusic(JSON.parse(d.showmusic), false);
@@ -1044,6 +1097,7 @@ document.addEventListener('submit', async event => {
   else if (f.dataset.tool === 'check' && form['check-unchecked'] && !form['check-fast'] && state.unchecked) { if (await start('/api/analyze', {})) openLog(); }
   else if (f.dataset.tool) {
     const tool = f.dataset.tool;
+    if (tool === 'phone' && form['phone-push'] && !form['phone-dry-run'] && !await sure('Send the copy to the phone?', 'Music/tunedex on the phone gets the new and changed files. Files there that left your library are deleted, but only those that tunedex put there.', 'Send')) return;
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
     if (tool === 'dedupe') { ticks.clear(); location.hash = '#settings/duplicates'; } else openLog();
   }
@@ -1072,8 +1126,9 @@ document.addEventListener('input', event => {
 document.addEventListener('error', event => { if (event.target.tagName === 'IMG' && event.target.closest('.art')) { lost.add(event.target.getAttribute('src')); event.target.remove(); } }, true);
 addEventListener('hashchange', () => { document.querySelectorAll('dialog[open]').forEach(box => box.close()); draw(); loadDownloads(); });
 addEventListener('focus', () => { if (state && !busy()) load(); });
-$('audio').addEventListener('ended', nextSong);
-$('audio').addEventListener('error', () => { if (player) { const name = player.artist.name; closePlayer(); draw(); fail(`The preview of ${name} cannot be played. Try again.`); } });
+$('audio').addEventListener('ended', () => { if (!player?.compare) nextSong(); });
+$('audio').addEventListener('error', cannotPlay);
+$('audio').addEventListener('loadedmetadata', goOn);
 $('log').addEventListener('close', () => { oldLog = null; drawJob(job); });
 setInterval(look, 5000);
 setInterval(() => { if (state?.automatic && !document.hidden && !busy()) load(); }, 60000); // The timer imports without this page.

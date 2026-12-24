@@ -2,11 +2,17 @@
 
 ## Unreleased
 
-- `tunedex new`: the albums and EPs that your artists brought out in the last 90 days, or have announced, and that you lack.
+- `tunedex new`: the albums, EPs and singles that your artists brought out in the last 90 days, or have announced, and that you lack. A single whose song you have already is not in it.
   `tunedex auto` and the page look once a day, and a notification tells what is new. `tunedex status` counts them.
 - `tunedex discover`: artists that people hear together with yours, from ListenBrainz, each with the reason. Nothing is sent before
   you ask for it.
 - Page: Discover begins with both lists. "Listen" plays previews from Deezer, "Not for me" and "Hide" take one off for good.
+- `tunedex phone`: a smaller copy of the library in a folder, in the quality of the new setting `phone_quality` (Opus 96 to 256, MP3 320, 16-bit
+  FLAC or the original files). Later runs make only what is new or has changed. `--push` sends it to an Android phone by USB. The page has it in Tools.
+- `tunedex playlist --smart`: playlists of the last 30 days, of the 24-bit songs and of each genre, which each import brings up to date.
+- Page: "Play" for each album, song, suspect song and replaced file. The player stays while you use the page. "Compare" switches between a
+  replaced file and the present one at the same position, before you delete the old one for good. The files are played as they are:
+  a format that your browser does not know, such as ALAC in many of them, is not converted.
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the
   automatic import. It shows while no library is set.
 - `tunedex` and `tunedex ui` open the page without a library too. Before, they ended with code 2. In a terminal, `tunedex`

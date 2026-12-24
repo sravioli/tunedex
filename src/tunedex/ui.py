@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -51,7 +52,7 @@ from .dedupe import quality_of, quality_text
 from .hires import qobuz_search_url, recorded_no_hires
 from .playlist import search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
-from .scan import AUDIO_EXTENSIONS, check_paths
+from .scan import AUDIO_EXTENSIONS, audio_files, check_paths
 from .spectrum import SECONDS, Verdicts, start_of
 from .text import VERSIONS
 
@@ -73,7 +74,10 @@ LOG_LINES = 2000
 # What the page may load. MusicBrainz's covers come from the Internet Archive, the artists' pictures from Wikimedia.
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; connect-src 'self'; "
           "img-src 'self' data: https://coverartarchive.org https://archive.org https://*.archive.org https://*.wikimedia.org; "
-          "media-src https://*.dzcdn.net; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+          "media-src 'self' https://*.dzcdn.net; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+AUDIO_BLOCK = 256 * 1024  # Bytes in memory for each song that plays.
+AUDIO_KINDS = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".m4b": "audio/mp4", ".mp4": "audio/mp4", ".ogg": "audio/ogg", ".oga": "audio/ogg",
+               ".opus": "audio/ogg", ".wav": "audio/wav", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 MAX_BODY = 32 * 1024 * 1024  # A playlist CSV is the largest.
 
 # What the forms of the page may pass on: per command, its flags and its options with fixed values.
@@ -89,6 +93,8 @@ TOOLS = {
     "rematch": ((), {}),
     "replaced": ((), {}),
     "backup": ((), {}),
+    "phone": (("push", "dry-run"), {}),
+    "smart": ((), {}),
     "download": ((), {}),
     "discography": ((), {}),
     "better": ((), {}),
@@ -413,12 +419,12 @@ class Site:
                 entry = entries.get(path)
                 unchecked += entry is None
                 kinds.append(kind := (item["bitdepth"] or 0, item["samplerate"] or 0, item["format"] or ""))
-                songs.append({"disc": item["disc"] or 1, "number": item["track"] or 0, "title": title, "seconds": item["length"] or 0,
+                songs.append({"id": item["id"], "disc": item["disc"] or 1, "number": item["track"] or 0, "title": title, "seconds": item["length"] or 0,
                               "artist": artist if artist != artist_here else "", "quality": quality_of([kind]),
                               "notes": entry["notes"] if entry and not entry["ok"] else []})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
-                    suspects.append({"path": path, "album_id": album.id, "id": song_id(soulseek.suspect_song(library.get_item(item["id"]))),
+                    suspects.append({"path": path, "item": item["id"], "album_id": album.id, "id": song_id(soulseek.suspect_song(library.get_item(item["id"]))),
                                      "title": title, "artist": artist_here, "album": album.album,
                                      "quality": quality_of([kind]), "notes": entry["notes"], "ok": entry["ok"],
                                      "search": qobuz_search_url(artist_here, title)})
@@ -490,7 +496,8 @@ class Site:
                 "folder": str(path.parent.relative_to(folder)), "artist": item.albumartist or item.artist,
                 "album": item.album, "files": [], "size": 0, "when": 0})
             album["files"].append({"path": str(path.relative_to(folder)), "title": item.title,
-                                   "quality": quality_text([item]), "size": stat.st_size, "now": quality_text([now]) if now else ""})
+                                   "quality": quality_text([item]), "size": stat.st_size, "now": quality_text([now]) if now else "",
+                                   "now_id": now.id if now else None})
             album["size"] += stat.st_size
             album["when"] = max(album["when"], stat.st_ctime)  # When it was moved here.
         return sorted(albums.values(), key=lambda album: -album["when"])
@@ -766,6 +773,12 @@ class Site:
             if action not in ("restore", "delete") or not paths or not set(paths) <= known:
                 raise ValueError("not a replaced file")
             return self.run_commands(action, [tool, self.named, "--yes", *(f"--{action}={path}" for path in paths)])
+        if tool == "phone":
+            if not user_setting("phone"):
+                raise ValueError("choose the phone folder in Settings first")
+            return self.run_commands(tool, [tool, self.named, *options, *(["--yes"] if "--push" in options else [])])  # The page has asked.
+        if tool == "smart":
+            return self.run_commands(tool, ["playlist", self.named, "--smart"])
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
@@ -939,6 +952,16 @@ class Site:
                 continue
         return None
 
+    def audio_file(self, query: dict[str, str]) -> Path | None:
+        """The song that the page asks for: by its number in the library, or a replaced file by its name. Never by a path."""
+        if "replaced" in query:
+            folder = replaced_dir(self.library_db)
+            return next((path for path in audio_files(folder) if str(path.relative_to(folder)) == query["replaced"]), None)
+        library = self.open_library()
+        if library is None or not re.fullmatch("[0-9]{1,18}", query.get("id", "")) or not (item := library.get_item(int(query["id"]))):
+            return None
+        return item.filepath if item.filepath.is_relative_to(self.library) else None  # Outside: an import was cut off.
+
     def spectrogram(self, path: str) -> bytes | None:
         # Only tracks tunedex has analyzed: the page cannot make ffmpeg read any other file.
         if path not in Verdicts(self.verdicts_record).entries:
@@ -994,19 +1017,49 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 return False
             return True
 
-        def answer(self, status: int, body: bytes, kind: str) -> None:
+        def headers_of(self, status: int, length: int, kind: str) -> None:
             self.send_response(status)
             self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(length))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Security-Policy", POLICY)
             self.send_header("X-Frame-Options", "DENY")  # Another website could lay its own page over the buttons.
             self.send_header("Cache-Control", "private, max-age=300" if kind.startswith(("image/", "font/")) else "no-store")
+
+        def answer(self, status: int, body: bytes, kind: str) -> None:
+            self.headers_of(status, len(body), kind)
             try:
                 self.end_headers()
                 self.wfile.write(body)
             except ConnectionError:
                 pass  # The page was closed or reloaded.
+
+        def audio(self, path: Path) -> None:
+            """The file as it is, or the part of it that the browser asks for when the person goes to another position."""
+            with path.open("rb") as file:
+                size = os.fstat(file.fileno()).st_size
+                asked = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", self.headers.get("Range") or "")
+                first, last = asked.groups() if asked else ("", "")
+                begin = int(first) if first else size - int(last) if last else 0
+                end = min(int(last) + 1, size) if first and last else size
+                part = bool(first or last) and not (first and last and int(last) < int(first))
+                if part and begin >= size:
+                    self.headers_of(416, 0, "text/plain")
+                    self.send_header("Content-Range", f"bytes */{size}")
+                    return self.end_headers()
+                begin, end = (max(begin, 0), end) if part else (0, size)
+                self.headers_of(206 if part else 200, end - begin, AUDIO_KINDS.get(path.suffix.lower(), "application/octet-stream"))
+                self.send_header("Accept-Ranges", "bytes")
+                if part:
+                    self.send_header("Content-Range", f"bytes {begin}-{end - 1}/{size}")
+                try:
+                    self.end_headers()
+                    file.seek(begin)
+                    while begin < end and (block := file.read(min(AUDIO_BLOCK, end - begin))):
+                        self.wfile.write(block)
+                        begin += len(block)
+                except OSError:  # The song was stopped, or its drive is gone. An error text would be among the sound.
+                    self.close_connection = True
 
         def json(self, value, status: int = 200) -> None:
             self.answer(status, json.dumps(value).encode(), "application/json")
@@ -1037,6 +1090,9 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                         return self.json({"error": str(exc)}, 502)
                 if url.path == "/api/job":
                     return self.json(site.job_state(int(query.get("number", -1)), int(query.get("known", 0))))
+                if url.path == "/audio" and (path := site.audio_file(query)):
+                    with suppress(FileNotFoundError, PermissionError):
+                        return self.audio(path)
                 image = None
                 if url.path == "/cover" and query.get("id", "").isdecimal():
                     image, kind = site.cover(int(query["id"])), "image/jpeg"

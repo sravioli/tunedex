@@ -55,7 +55,8 @@ An old form in the first column that differs from the second one prints the new 
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
 | `discover` | `--hide ID`, `--show ID` or `--hidden` |
-| `playlist` | `--output`, `--name`, `--yes` |
+| `playlist` | `--output`, `--name`, `--yes`; `--smart` |
+| `phone` | `--push`, `--yes` ([005](../../005-phone/contracts/commands.md)) |
 
 Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run`
 shows what that import would do.
@@ -70,7 +71,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
 | `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
-| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `inbox --trash` | `--dry-run` |
+| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `phone`, `inbox --trash` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
@@ -90,7 +91,8 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `download`, for the missing songs that it found | Before it downloads | `--yes`, or `--list` to stop there |
 | `album remove`, `dedupe`, `replaced --delete`, `inbox --trash` | Before it removes | `--yes`, or `--dry-run` |
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
-| `playlist` without CSV | For the export | A CSV |
+| `playlist` without CSV | For the export | A CSV, or `--smart` |
+| `phone --push` | Before it changes the phone | `--yes`, or `--dry-run` |
 | `setup` | For every setting | None: use `config` |
 
 Without a terminal or with `--json` these end with code 2 before the work starts. `hi-res` then only lists.
