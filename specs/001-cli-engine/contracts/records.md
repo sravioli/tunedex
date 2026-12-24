@@ -41,7 +41,7 @@ Other commands may give no progress.
 
 From the other commands: `not imported` (a folder, with the reason, such as a full disk or an error of beets),
 `not removed`, `not downloaded`, `service` (a service did not answer; with the folder it
-was asked for, if any) and `step failed` (beets reported an error in a late step, such as the loudness or the lyrics).
+was asked for, if any; such a folder is not in `skipped`) and `step failed` (beets reported an error in a late step, such as the loudness or the lyrics).
 
 The page has a text for each.
 

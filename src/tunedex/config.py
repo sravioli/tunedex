@@ -12,6 +12,7 @@ import sys
 import time
 import tomllib
 import urllib.parse
+import weakref
 from pathlib import Path
 
 import platformdirs
@@ -23,6 +24,10 @@ from .text import VERSIONS
 
 # beets runs in this interpreter's environment, so it always matches the installed version.
 BEET = [sys.executable, "-m", "beets"]
+
+
+WAITING = "Waiting for another tunedex task to finish..."
+locks = weakref.WeakSet()  # Those that this process holds (importer.wait_for_lock).
 
 
 def added_since(since: float) -> str:
@@ -43,8 +48,11 @@ def run_beets(command: list[str], **popen_options) -> int:
 
     Ctrl+C reaches beets too, and beets then stops on its own. subprocess.run
     would kill it 0.25 s later, perhaps in the middle of writing a file.
+    beets holds the lock too: if tunedex is killed, the next one waits until beets has ended.
     """
-    process = subprocess.Popen(command, **records.for_beets(), **popen_options)
+    options = records.for_beets() | popen_options
+    options["pass_fds"] = (*options.get("pass_fds", ()), *(lock.fileno() for lock in locks if not lock.closed))
+    process = subprocess.Popen(command, **options)
     try:
         return process.wait()
     except KeyboardInterrupt as exc:
@@ -92,8 +100,7 @@ def make_config(
             # deezer_art: a Deezer source, which fetchart only sees if loaded first.
             "scrub", "replaygain", "clean_stop", "keep_lyrics", "exact_art", "deezer_art", "fetchart", "embedart",
         ]
-    if records.active():
-        plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
+    plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
     optional_plugins = ""
@@ -278,7 +285,7 @@ def write_config(destination: Path, library_db: Path, **options) -> Path:
     later manual `beet import` runs, so main() puts those in a temporary config.
     """
     config_path = library_db.with_suffix(".yaml")
-    config_path.write_text(make_config(destination, library_db, **options), encoding="utf-8")
+    write_whole(config_path, make_config(destination, library_db, **options))
     return config_path
 
 
@@ -326,8 +333,12 @@ def write_whole(path: Path, text: str, mode: int | None = None) -> None:
     if mode is not None:
         temporary.touch(mode=0o600)
         temporary.chmod(mode)  # Before the text is in it: it may hold secrets.
-    temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(path)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def save_user_settings(values: dict[str, str | list[str]]) -> None:

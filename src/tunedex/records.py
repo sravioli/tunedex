@@ -7,6 +7,7 @@ also that of beets and ffmpeg. beets gets the channel too (`for_beets`), and add
 from __future__ import annotations
 
 import fcntl
+import io
 import json
 import os
 import sys
@@ -68,6 +69,32 @@ DATA = {
 }
 
 secrets: set[str] = set()  # The keys that were read from the settings: never in a record.
+
+
+class Lasting(io.FileIO):
+    """An output that nobody may read to its end."""
+
+    def write(self, data) -> int:
+        try:
+            return super().write(data)
+        except OSError:  # The reader is gone, the terminal is closed or the disk is full.
+            nothing = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nothing, self.fileno())  # Also for the programs that start later.
+            os.close(nothing)
+            return len(data)
+
+
+def outlast_the_reader() -> None:
+    """Go on with the work when the reader of the text goes away (`tunedex import ... | head`). Stopping in the middle of it
+    could lose something, and beets would end as if it had done everything. Here and in beets."""
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if stream is not None and stream is getattr(sys, f"__{name}__"):
+            stream.flush()
+            setattr(sys, name, io.TextIOWrapper(
+                io.BufferedWriter(Lasting(stream.fileno(), "wb", closefd=False)), encoding=stream.encoding,
+                errors="backslashreplace",  # A file name may not be UTF-8.
+                line_buffering=stream.line_buffering or stream.write_through))
 
 
 class Channel:
@@ -161,7 +188,7 @@ def problem(name: str, path: Path | str | None = None, text: str = "") -> None:
     assert name in PROBLEMS, name
     _run.problems += 1
     if _channel:
-        _channel.write({"type": "problem", "problem": name, "path": None if path is None else str(path), "text": _clean(text)})
+        _channel.write({"type": "problem", "problem": name, "path": None if path is None else str(path), "text": clean(text)})
 
 
 def data(**values) -> None:
@@ -180,12 +207,15 @@ def result(code: int, error: str | None = None, declined: bool = False) -> int:
     if _channel and not _run.ended:  # A stop may come right after it.
         _run.ended = True
         _channel.write({"type": "result", "command": _run.form.partition(" --")[0], "outcome": outcome, "code": code,
-                        "problems": _run.problems, "error": error and _clean(error), "data": _run.data})
+                        "problems": _run.problems, "error": error and clean(error), "data": _run.data})
     return code
 
 
-def _clean(text: str) -> str:
+def clean(text: str) -> str:
+    """The text without a key: a service may answer with the one that it got."""
     for secret in secrets:
+        if len(secret) < 8:  # No key is that short, and it may be in any word.
+            continue
         text = text.replace(secret, "***")
     return text
 

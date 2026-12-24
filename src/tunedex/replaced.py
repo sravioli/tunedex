@@ -80,12 +80,16 @@ def keep(source: Path, library: Path, folder: Path, *, vinyl: bool = False) -> P
         number += 1
     target.parent.mkdir(parents=True, exist_ok=True)
     _move(source, target)
-    verdicts = _verdicts(folder)
-    # Out of the library's record: another file takes this path, perhaps of the same length and rate.
-    entry = verdicts.take(source)
-    verdicts.save()
-    write_record(folder, read_record(folder) | {
-        str(target.relative_to(folder)): {"path": str(relative), "vinyl": vinyl, "verdict": entry}})
+    try:
+        verdicts = _verdicts(folder)
+        # Out of the library's record: another file takes this path, perhaps of the same length and rate.
+        entry = verdicts.take(source)
+        verdicts.save()
+        write_record(folder, read_record(folder) | {
+            str(target.relative_to(folder)): {"path": str(relative), "vinyl": vinyl, "verdict": entry}})
+    except OSError:  # A full disk: the caller does not know yet that the file has moved.
+        _move(target, source)
+        raise
     return target
 
 
@@ -204,7 +208,10 @@ def restore(library: Library, root: Path, folder: Path, paths: list[Path], dry_r
     moves: list[tuple[Path, Item, Path, Item | None]] = []
     targets: set = set()  # The place, the song there, and the library's copy that each file takes the place of.
     for path in paths:
-        old = Item.from_path(os.fsencode(path))
+        try:
+            old = Item.from_path(os.fsencode(path))
+        except ReadError as exc:
+            raise ValueError(f"cannot be read, so it stays there: {path}") from exc
         target = root / original_path(path, folder, record)
         now = tracks.now(old, target)
         taken = {target, (target.parent, *tracks.song(old)), *([now.id] if now is not None else [])}

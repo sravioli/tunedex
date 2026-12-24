@@ -5,14 +5,19 @@ import json
 import os
 import re
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import typer
 from beets.library import Item, Library
+from test_same import world as world_of_a_person
 
 from tunedex import (
     albums,
@@ -460,3 +465,65 @@ def test_every_command_but_ui_has_json(capsys, monkeypatch):
     for name in COMMANDS:
         run(monkeypatch, *name.split(), "-h")
         assert ("--json" in capsys.readouterr().out) == (name != "ui"), name
+
+
+# SC-006: real processes, without a terminal and without a network. {names}: see `world` of test_same.py. The code comes from contracts/commands.md:
+# 1 where a service must answer or a check finds problems, 2 where a person must. The albums have no release, so none misses a song.
+ALONE = {
+    "status": 0, "status --library {more}": 0,
+    "import {in}": 2, "import {in} --dry-run": 2, "import {in} --auto": 1, "import {in} --auto --dry-run": 1, "import {in} --auto --notify": 1,
+    "import {in} --as-is --no-lyrics --no-check": 0, "import {in} --as-is --no-lyrics": 1, "import {in} --as-is --dry-run": 0, "import {in} --only {in}/New --release {ID}": 1, "import {in}/gone --auto": 2,
+    "import --skipped": 2, "import --skipped --list": 0,
+    "check --fast": 1, "check --new-audio": 0, "check --fine {lib}/Art/Alb/1.flac": 0, "check --not-fine {lib}/Art/Deluxe/1.flac": 0, "check --fine gone": 2,
+    "download": 2, "download --yes": 0, "download --list": 0, "download --from {files}/missing.csv": 1, "download --suspects": 1, "download --repair": 0,
+    "download --only Art_/_Alb_/_Lost": 1, "download --hide Art_/_Alb_/_Lost": 0, "download --show gone": 2,
+    "auto": 0, "auto --on": 0, "auto --off": 0,
+    "album better {lib}/Art/Alb": 2, "album matches {in}/New": 1, "album rematch {lib}/Art/Alb": 2, "album rematch {lib}/Art/Alb --release {ID}": 1,
+    "album rematch {lib}/Art/Alb --release {ID} --dry-run": 1, "album remove {lib}/Art/Alb": 2, "album remove {lib}/Art/Alb --yes": 0,
+    "album remove {lib}/Art/Alb --dry-run": 0, "album remove {lib}/gone --yes": 2,
+    "inbox": 0, "inbox --hide {in}/New": 0, "inbox --show {in}/Hidden": 0, "inbox --trash {in}/New": 2, "inbox --trash {in}/New --yes": 0,
+    "inbox --trash {in}/New --dry-run": 0,
+    "discography Muse": 1, "discography {ID} --download {ID}": 1,
+    "hi-res": 0, "hi-res --hide Art_-_Alb": 0, "hi-res --show Art_-_Old": 0,
+    "dedupe": 2, "dedupe --dry-run --no-fingerprint": 0, "dedupe --yes --no-fingerprint": 0,
+    "replaced": 0, "replaced --restore Art/Old/1.flac": 0, "replaced --delete Art/Old/1.flac": 2, "replaced --delete Art/Old/1.flac --yes": 0,
+    "replaced --delete Art/Old/1.flac --dry-run": 0,
+    "lyrics": 0, "lyrics --dry-run": 0, "diff {more}": 0, "diff {more}/gone": 2,
+    "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0,
+    "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
+    "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "nothing": 2,
+}
+
+
+world = world_of_a_person
+
+
+def test_every_command_runs_alone():
+    # The page runs until it is stopped: tests/test_page.py.
+    assert {name for name in COMMANDS if any(f"{form} ".startswith(f"{name} ") for form in ALONE)} == COMMANDS.keys() - {"ui"}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("form", ALONE)
+def test_a_command_ends_by_itself(world, form):
+    _, names, again = world
+    for json_too in ([], ["--json"]):
+        db = again()
+        db.with_suffix(".import.log").write_text(f"skip {names['in']}/New\n")
+        typed = [word.format(**names, ID="0" * 8 + "-0000-4000-8000-" + "0" * 12).replace("_/_", " / ").replace("_-_", " - ") for word in form.split()]
+        # Its input stays open, and nobody ever writes to it. It has no terminal to turn to either.
+        with subprocess.Popen([sys.executable, "-c", MAIN, *typed, *json_too], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, start_new_session=True) as one:
+            alarm = threading.Timer(50, lambda: os.killpg(one.pid, signal.SIGKILL))
+            alarm.start()
+            with ThreadPoolExecutor(2) as pool:
+                out, err = pool.map(lambda stream: stream.read(), (one.stdout, one.stderr))
+            code = one.wait()
+            alarm.cancel()
+        assert code == ALONE[form] and "Traceback" not in out + err and (code != 2 or err), (code, out, err)
+        if json_too:
+            records = [json.loads(line) for line in out.splitlines()]
+            assert [record["type"] for record in records].count("result") == (code != 2), out
+            if records:
+                assert records[-1]["type"] == "result" and records[-1]["code"] == code and records[-1]["outcome"] == ("ok" if code == 0 else records[-1]["outcome"])
+                assert code == 0 or records[-1]["outcome"] in ("failed", "problems")

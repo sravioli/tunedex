@@ -18,7 +18,7 @@ from mutagen.flac import Picture
 from PIL import Image
 
 from . import records
-from .config import BEET, organizer_library_db, verdicts_path, write_config
+from .config import BEET, Failed, organizer_library_db, verdicts_path, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
 from .playlist import title_key
@@ -332,10 +332,22 @@ def database_mismatches(config_path: Path, library: Path) -> int:
     return 1 if not_in_db or missing or outside else 0
 
 
+def need_drive(library: Path, library_db: Path) -> None:
+    """End if no song of the library is there: its drive is not connected, and the songs are not lost."""
+    if library_db.exists():
+        files = [path for item in Library(str(library_db), directory=str(library)).items()
+                 if (path := item.filepath).is_relative_to(library)]
+        if files and not any(path.exists() for path in files):
+            raise Failed(f"none of the {len(files)} songs of the library are in {library}. Is its drive connected? "
+                         f"Nothing was changed. If the music is gone for good, move {library_db} away to start again.")
+
+
 def run_check(data_dir: Path, library: Path, tracks: list[Path] | None = None, *, decode: bool = True) -> int:
     """Check `tracks` (default: the whole library, plus the beets DB) and print fixes."""
-    result = check_tracks(library, tracks, decode=decode)
     library_db = organizer_library_db(library)
+    if tracks is None:
+        need_drive(library, library_db)
+    result = check_tracks(library, tracks, decode=decode)
     if not library_db.exists():
         print("\nThis folder was not imported by this script: no database to compare.")
         return result

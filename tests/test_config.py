@@ -5,10 +5,14 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from beets.library import Item, Library
 
 from tunedex import cli, config, importer
 
@@ -132,3 +136,74 @@ def test_two_saves_at_once_lose_nothing(monkeypatch):
     with ThreadPoolExecutor() as pool:
         list(pool.map(lambda pair: config.change_settings(dict([pair])), values.items()))
     assert config.read_settings() == values
+
+
+class Rude(BaseHTTPRequestHandler):
+    """A service that answers each request with an error that has the key in it."""
+    def answer(self):
+        text = f"no: {self.headers}".encode()
+        self.send_response(400)
+        self.end_headers()
+        self.wfile.write(text)
+    do_GET = do_POST = do_DELETE = answer
+
+    def log_message(self, *_):
+        pass
+
+
+@pytest.mark.parametrize("key", ["SECRET1-of-16-chars", "SECRET1-of-16-chars\\n", "SECRET1-of-16-charsü€"])
+def test_no_command_shows_a_key(tmp_path, key):
+    """In no output, record, log or backup: with a service that answers with the key, and with a key that no request can hold."""
+    root = tmp_path / "lib"
+    song = root / "Muse/Showbiz/1.flac"
+    song.parent.mkdir(parents=True)
+    song.touch()
+    db = config.organizer_library_db(root)
+    Library(str(db), directory=str(root)).add_album([Item(title="Uno", artist="Muse", album="Showbiz", albumartist="Muse", length=200.0,
+                                                          mb_releasegroupid="1c9f1380-2516-4fc9-a3e6-f9f61941d090", path=os.fsencode(song))])
+    (tmp_path / "in/New").mkdir(parents=True)
+    (tmp_path / "in/New/1.flac").touch()
+    (tmp_path / "list.csv").write_text('"Track Name","Artist Name(s)","Album Name"\n"Fillip","Muse","Showbiz"\n')
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Rude)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    good = (f'library = "{root}"\nsource = "{tmp_path / "in"}"\nslskd_url = "http://127.0.0.1:{server.server_port}"\n'
+            f'slskd_key = "{key}"\ngenius_token = "SECRET2{key}"\n')
+    config.CONFIG_PATH.parent.mkdir(parents=True)
+
+    def said(command: str) -> str:
+        run = subprocess.run([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *command.format(tmp=tmp_path).split()],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        return run.stdout + run.stderr
+    try:
+        for command in ("config", "config --json", "config slskd_key", "config keep=loud", "status", "download --from {tmp}/list.csv",
+                        "download --from {tmp}/list.csv --json", "album better {tmp}/lib/Muse/Showbiz", "auto", "import {tmp}/in --auto --json",
+                        "lyrics --json", "inbox", "backup -o {tmp}/b.zip"):
+            config.CONFIG_PATH.write_text(good)
+            assert "SECRET" not in (text := said(command)), (command, text)
+            assert "Traceback" not in text, (command, text)
+            if command.startswith("download"):
+                assert ("***" if key.endswith("chars") else "`slskd_key` has a character") in text, text
+        # What cannot be read.
+        for bad in (good.replace(f'"{key}"', f'"{key}', 1), good.replace(f'"{key}"', f'["{key}"]', 1), good.replace(f'"{key}"', key, 1), good + good):
+            config.CONFIG_PATH.write_text(bad)
+            for command in ("status", "config", "config keep=clean", "config --json", "download"):
+                assert "SECRET" not in (text := said(command)) and "Traceback" not in text, (command, text)
+    finally:
+        server.shutdown()
+        server.server_close()
+    with zipfile.ZipFile(tmp_path / "b.zip") as archive:
+        assert not any(b"SECRET" in archive.read(name) for name in archive.namelist())
+    assert not [path for path in config.organizer_data_dir().rglob("*") if path.is_file() and b"SECRET" in path.read_bytes()]
+
+
+def test_an_error_of_genius_does_not_show_the_token(tmp_path, monkeypatch, capfd):
+    from tunedex.lyrics import providers
+    config.save_user_settings({"genius_token": "SECRET"})
+    token = config.user_setting("genius_token")
+
+    def refuses(url, headers, **_):
+        raise ValueError(f"bad header {headers}")
+    monkeypatch.setattr(providers.requests, "get", refuses)
+    for _ in range(providers.MAX_FAILURES + 1):
+        assert providers.http_get("https://api.genius.com/search", headers={"Authorization": f"Bearer {token}"}) is None
+    assert "SECRET" not in "".join(capfd.readouterr())

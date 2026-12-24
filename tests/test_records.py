@@ -121,9 +121,9 @@ with records.recording("import", True):
 
 def test_no_secret_in_a_record(tmp_path, monkeypatch, capfd):
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
-    config.save_user_settings({"slskd_key": "s3cret"})
+    config.save_user_settings({"slskd_key": "s3cret-key"})
     config.user_setting("slskd_key")
     with records.recording("download", True):
-        records.problem("service", None, "refused: X-API-Key s3cret")
-        records.result(1, "s3cret?")
+        records.problem("service", None, "refused: X-API-Key s3cret-key")
+        records.result(1, "s3cret-key?")
     assert "s3cret" not in capfd.readouterr().out

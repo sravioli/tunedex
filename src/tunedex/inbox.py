@@ -14,7 +14,7 @@ from send2trash import send2trash
 from . import ask, auto, discography, records, strays
 from .config import Failed
 from .importer import pending_albums, skipped_albums
-from .scan import albums_of, audio_files, still_downloading
+from .scan import albums_of, audio_files, need_sources, still_downloading
 
 
 def skipped(library_db: Path) -> list[Path]:
@@ -121,6 +121,7 @@ def states(library: Path, library_db: Path, sources: list[Path], look: bool = Tr
 
 
 def show_list(library: Path, library_db: Path, sources: list[Path]) -> int:
+    need_sources(sources)
     folders = states(library, library_db, sources)
     records.data(folders=folders)
     for state, title in (("new", "Ready to import"), ("skipped", "No sure match"), ("downloading", "Still downloading"), ("hidden", "Hidden")):

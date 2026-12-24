@@ -43,7 +43,7 @@ class SlskdError(Failed):
     """What slskd refused, in words for the user."""
 
     def __init__(self, message: str, status: int = 0) -> None:
-        super().__init__(message)
+        super().__init__(records.clean(message))
         self.status = status
 
 
@@ -140,6 +140,8 @@ class Slskd:
 def connect() -> Slskd:
     if not (key := user_setting("slskd_key")):
         raise SlskdError("set `slskd_key` first: an API key of slskd (see the README)")
+    if not (key.isascii() and key.isprintable()):  # The error of the request would show it.
+        raise SlskdError("`slskd_key` has a character that no key of slskd has: set it again")
     return Slskd(user_setting("slskd_url") or DEFAULT_URL, key.strip())
 
 
