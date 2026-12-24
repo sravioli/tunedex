@@ -65,7 +65,7 @@ def recordings(path: Path) -> set[str] | None:
         return None
     duration, compressed = print_
     try:  # pyacoustid keeps to AcoustID's 3 requests per second.
-        response = acoustid.lookup(API_KEY, compressed, duration, meta="recordingids")
+        response = acoustid.lookup(API_KEY, compressed, duration, meta="recordingids", timeout=15)
     except acoustid.AcoustidError as exc:
         _warn(f"AcoustID lookup failed ({exc}); matching by title and length only")
         return None

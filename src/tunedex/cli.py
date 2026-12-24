@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import signal
 import sys
@@ -506,7 +507,7 @@ def run() -> int:
             with discography.locked(library_db):
                 return soulseek.run(songs, again=bool(args.only), record=lambda song, found: discography.keep_looking(
                     library_db, soulseek.song_id(song), None if found else
-                    {"title": song.title, "artist": next(iter(song.artists), ""), "album": song.album}))
+                    {"title": song.title, "artist": next(iter(song.artists), ""), "album": song.album, "song": dataclasses.asdict(song)}))
         except (OSError, ValueError) as exc:
             refuse(exc)
 
@@ -580,6 +581,6 @@ def run() -> int:
         if args.release and len(albums) > 1 and not args.only:
             parser.error("--release needs one album: choose its folder with --only.")
 
-    if getattr(args, "notify", False):
+    if getattr(args, "notify", False) and not args.dry_run:
         return import_and_notify(sources, destination, albums, args, data_dir)
     return importer.run(sources, destination, albums, args, data_dir)

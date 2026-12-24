@@ -1070,6 +1070,7 @@ def test_auto_records_what_it_did(tmp_path, monkeypatch):
     (album / "2.flac").touch()
 
     def crash_halfway(*_):
+        options[2].started = time.time()
         library = Library(str(db), directory=str(destination))
         library.add_album([library_item(destination, "Deftones/Gore/1", album="Gore", albumartist="Deftones")])
         raise OSError("disk full")
@@ -2532,7 +2533,7 @@ def test_what_nobody_shares_is_looked_for_every_day(tmp_path, monkeypatch, capsy
     discography.download([{"id": group, "title": "Showbiz", "kind": "Albums"} for group in (one, two)], site.library, db, [source])
     monkeypatch.setattr(sys, "argv", ["tunedex", "download", str(site.outputs / "missing.csv"), str(site.library)])
     from tunedex import cli
-    assert cli.main() == 0
+    assert cli.main() == 1  # Nobody shares it.
     assert [(row["id"], row["title"], row["artist"], row["album"]) for row in site.state()["looking"]] == [
         (one, "Showbiz", "Muse", None), (two, "Showbiz", "Muse", None), (song, "Fillip", "Muse", "Showbiz")]
     assert repair() == []  # Not before a day has passed.

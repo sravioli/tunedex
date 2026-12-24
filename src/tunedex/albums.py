@@ -90,7 +90,7 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
             print(f"{name} was not changed: MusicBrainz did not give that release. Try again in a minute.", file=sys.stderr)
             return code or 1
         # The import keeps the cover it has, which may be that of the other release.
-        run_beets([*BEET, "-c", run_config.name, "fetchart", "-f", f"id:{new.id}"])
+        worked = code == 0 and run_beets([*BEET, "-c", run_config.name, "fetchart", "-f", f"id:{new.id}"]) == 0
 
     items = list(new.items())
     verdicts = Verdicts(verdicts_path(library_db))
@@ -100,13 +100,15 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
         verdicts.put(path, entry)
     verdicts.save()
     config_path = write_config(root, library_db)
-    level_albums(config_path, library, {new.id})
+    worked &= level_albums(config_path, library, {new.id})
     print(f"\n{name} is now {new.albumartist} - {new.album}, {len(items)} track(s).")
     if len(items) < len(before):
         print(f"{len(before) - len(items)} track(s) are not on that release and stay in the old album.")
     paths = [item.filepath for item in items]
-    lyrics_pass(config_path, paths, lyrics_jobs, False)
-    return run_check(data_dir, root, paths)
+    worked &= lyrics_pass(config_path, paths, lyrics_jobs, False)
+    if not worked:
+        print("The match is changed, but beets reported an error in a later step, see above.", file=sys.stderr)
+    return int(run_check(data_dir, root, paths) != 0 or not worked)
 
 
 def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[Path], delete: list[Path], yes: bool) -> int:
@@ -144,6 +146,6 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
     paths = chosen(restore)
     library = Library(str(library_db), directory=str(root))
     changed = replaced.restore(library, root, folder, paths)
-    level_albums(write_config(root, library_db), library, changed)
+    worked = level_albums(write_config(root, library_db), library, changed)
     print(f"Restored {len(paths)} file(s). The copies that had taken their place are in {folder} now.")
-    return 0
+    return int(not worked)

@@ -194,34 +194,39 @@ def import_log_summary(log_text: str, *sources: Path) -> list[str]:
 
 
 
-def gather_albums(config_path: Path, library_db: Path, destination: Path, since: float) -> None:
+def gather_albums(config_path: Path, library_db: Path, destination: Path, since: float) -> bool:
     """Move the tracks of each album into one folder: two folders of one album, imported at the same
-    time, start as two albums, and beets then gives the second one a folder "Album [1]"."""
+    time, start as two albums, and beets then gives the second one a folder "Album [1]". False if beets failed."""
+    worked = True
     library = Library(str(library_db), directory=str(destination))
     for album_id in sorted({item.album_id for item in library.items(added_since(since)) if item.album_id}):
         if len({item.filepath.parent for item in library.get_album(album_id).items()}) > 1:
-            run_beets([*BEET, "-c", str(config_path), "move", f"album_id:{album_id}"])
+            worked &= run_beets([*BEET, "-c", str(config_path), "move", f"album_id:{album_id}"]) == 0
+    return worked
 
 
-def level_album_gain(config_path: Path, library_db: Path, destination: Path, since: float) -> None:
+def level_album_gain(config_path: Path, library_db: Path, destination: Path, since: float) -> bool:
     """Compute the album gain again where tracks added since `since` joined older ones:
     it was measured on the new tracks alone."""
     library = Library(str(library_db), directory=str(destination))
     album_ids = {item.album_id for item in library.items(added_since(since)) if item.album_id}
-    level_albums(config_path, library, album_ids)
+    return level_albums(config_path, library, album_ids)
 
 
-def level_albums(config_path: Path, library: Library, album_ids: set[int]) -> None:
-    """Compute the album gain again for those of the albums whose tracks do not agree on it or lack it."""
+def level_albums(config_path: Path, library: Library, album_ids: set[int]) -> bool:
+    """Compute the album gain again for those of the albums whose tracks do not agree on it or lack it.
+    False if beets failed."""
+    worked = True
     uneven = [album_id for album_id in sorted(album_ids)
               if len(gains := {item.rg_album_gain for item in library.get_album(album_id).items()}) > 1 or None in gains]
     for album_id in uneven:
-        run_beets([*BEET, "-c", str(config_path), "replaygain", "-a", "-f", "-w", f"id:{album_id}"])
+        worked &= run_beets([*BEET, "-c", str(config_path), "replaygain", "-a", "-f", "-w", f"id:{album_id}"]) == 0
+    return worked
 
 
-def write_late_gain(config_path: Path, library: Library, since: float) -> None:
+def write_late_gain(config_path: Path, library: Library, since: float) -> bool:
     """beets measures the loudness while it goes on importing: a value that came after the file
-    was written is only in the database. Write it to the file too."""
+    was written is only in the database. Write it to the file too. False if beets failed."""
     def lacks_gain(item: Item) -> bool:
         try:
             return Item.from_path(item.path).rg_track_gain is None
@@ -229,8 +234,7 @@ def write_late_gain(config_path: Path, library: Library, since: float) -> None:
             return False
     late = [f"id:{item.id}" for item in library.items(added_since(since))
             if item.rg_track_gain is not None and item.filepath.is_file() and lacks_gain(item)]
-    if late:
-        run_beets([*BEET, "-c", str(config_path), "write", *" , ".join(late).split()])
+    return not late or run_beets([*BEET, "-c", str(config_path), "write", *" , ".join(late).split()]) == 0
 
 
 def sort_singles(singles: list[strays.Album], library: list[strays.Album],
@@ -271,20 +275,19 @@ def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: P
     try:
         if not args.no_lyrics:
             progress.report("", "lyrics")
-            lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
-        check_failed = False
+            failed |= not lyrics_pass(config_path, newly_imported, args.lyrics_jobs, args.force)
         if not args.no_check:
             progress.report("", "check")
             print(f"\nChecking the {len(newly_imported)} new track(s)...", flush=True)
-            check_failed = run_check(data_dir, destination, newly_imported) != 0
+            failed |= run_check(data_dir, destination, newly_imported) != 0
         if args.partial:  # Last, so the list is not lost above the lyrics and check output.
-            print_missing_tracks(config_path, destination, library_db, import_started,
-                                 keep=user_setting("keep") or None)
+            failed |= print_missing_tracks(config_path, destination, library_db, import_started,
+                                           keep=user_setting("keep") or None) != 0
     except KeyboardInterrupt:
         print("\nInterrupted. The import is complete; run `tunedex lyrics` and `tunedex check` "
               "to finish the lyrics and checks.", file=sys.stderr)
         return 130
-    return 1 if failed or check_failed else 0
+    return int(failed)
 
 
 def run(sources: list[Path], destination: Path, albums: list[Path], args: argparse.Namespace, data_dir: Path) -> int:
@@ -377,7 +380,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
-    import_started = time.time()
+    import_started = args.started = time.time()  # For notify.py: after the wait for other runs.
     config_path = write_config(destination, library_db)
     # beets appends here every album it skipped or imported as-is.
     import_log = library_db.with_suffix(".import.log")
@@ -458,15 +461,17 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
             # Copies of its songs are sure. An album that was imported as-is has no release to match: its songs join it as they are.
             failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id,
                                      chosen=stray.path in known or strays.copies(stray, album), as_is=as_is or not album.release)
-        gather_albums(config_path, library_db, destination, import_started)
-        level_album_gain(config_path, library_db, destination, import_started)
-        write_late_gain(config_path, Library(str(library_db), directory=str(destination)), import_started)
+        # A list: all three run, even if one fails.
+        finished = all([gather_albums(config_path, library_db, destination, import_started),
+                        level_album_gain(config_path, library_db, destination, import_started),
+                        write_late_gain(config_path, Library(str(library_db), directory=str(destination)), import_started)])
         if args.force and not failures and import_log.exists():
             with import_log.open(encoding="utf-8", errors="surrogateescape") as log:
                 log.seek(log_start)
                 skipped = skipped_albums(log.read())
             strays.remember(statefile, [album for album in pending if album not in skipped
                                         and not any(album in path.parents for path in skipped)])
+        failures |= not finished
     except KeyboardInterrupt:
         interrupted, failures = True, 1
     finally:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import subprocess
-import time
 from pathlib import Path
 
 from beets.library import Library
@@ -39,7 +38,6 @@ def import_and_notify(sources: list[Path], destination: Path, folders: list[Path
                       known: frozenset[Path] = frozenset(), report=None) -> int:
     """importer.run, then a notification. `known`: folders whose missing match was reported before.
     `report` gets the names of the albums, the folders without a match, and whether there were problems."""
-    started = time.time()
     library_db = organizer_library_db(destination)
     code = 1
     try:
@@ -49,7 +47,8 @@ def import_and_notify(sources: list[Path], destination: Path, folders: list[Path
         raise
     finally:  # Also when it crashed.
         library = Library(str(library_db), directory=str(destination)) if library_db.exists() else None
-        ids = {item.album_id for item in library.items(added_since(started))} if library else set()
+        started = getattr(args, "started", None)  # Unset if it ended before it imported anything.
+        ids = {item.album_id for item in library.items(added_since(started)) if item.added >= started} if library and started else set()
         imported = sorted(f"{album.album} by {album.albumartist}" if (album := id and library.get_album(id)) else "A song" for id in ids)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))
                    if folder not in known and folder.is_dir() and not still_downloading(folder)]

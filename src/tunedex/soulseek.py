@@ -24,10 +24,10 @@ from typing import NamedTuple
 
 from beetsplug.quality_upgrade import VINYL
 
-from .config import user_setting
+from .config import Failed, user_setting
 from .playlist import Wanted, read_exportify, search_words, title_key
 from .strays import LENGTH_GAP
-from .text import LIVE_WORD, is_live, norm_match, version_kind
+from .text import LIVE_WORD, is_live, norm_match, strip_edition, version_kind
 
 DEFAULT_URL = "http://127.0.0.1:5030"
 SEARCH_INTERVAL = 8.0  # Seconds: the Soulseek server bans for a while who searches too often.
@@ -38,7 +38,7 @@ PATIENCE = 24 * 60 * 60  # Seconds in the queue of another person until someone 
 HOPELESS = (0, 401, 403, 409)  # No answer, no access or not connected: nothing else will work either.
 
 
-class SlskdError(ValueError):
+class SlskdError(Failed):
     """What slskd refused, in words for the user."""
 
     def __init__(self, message: str, status: int = 0) -> None:
@@ -171,26 +171,40 @@ def _names(song_title: str, album: str, artists: tuple[str, ...], filename: str,
                  == (is_live(song_title) or bool(LIVE_WORD.search(album)))))
 
 
+GUESTS = re.compile(r"[\s_]+(?:feat|ft|featuring)\b\.?.*?(?=[\s_]-[\s_]|$)", re.IGNORECASE)
+
+
+@lru_cache(maxsize=100_000)
+def _only_the_title(title: str, album: str, artists: tuple[str, ...], filename: str) -> bool:
+    """Whether nothing but number, artist and album stands before the title: "Thinking of You" also ends in "You"."""
+    path = PureWindowsPath(filename.replace("/", "\\"))
+    stem = GUESTS.sub("", path.stem)
+    before = title_key(stem).removesuffix(title_key(title))
+    around = {norm_match(name) for name in (*artists, *(GUESTS.sub("", artist) for artist in artists), album, strip_edition(album)) if name}
+    # A set of two albums in one folder: "Renegades + The Battle of Los Angeles".
+    parts = {norm_match(part) for folder in path.parts[:-1] for part in re.split(r"\s-\s|[_()\[\]]", folder)}
+    around |= {part for part in parts if any(name in part for name in around)}
+    around |= {f"the{name}" for name in around} | {name.removeprefix("the") for name in around} - {""}
+    # "02", "1-02", "CD1-02", "A2" (a side of a record).
+    return bool(re.fullmatch(rf"(?:{'|'.join(map(re.escape, sorted(around, key=len, reverse=True)))}|(?:cd|disc|disk|[a-h])?\d)*+", before))
+
+
+def is_song(song: Wanted, filename: str) -> bool:
+    """Whether a file is that song for sure, by its name alone. In an album's folder `names` is enough: the other songs are there too."""
+    return names(song, filename) and _only_the_title(song.title, song.album, tuple(song.artists), filename)
+
+
 def is_vinyl(filename: str) -> bool:
     return bool(VINYL.search(filename.replace("\\", "\n")))
 
 
 def choose(song: Wanted, found: list[Copy], tried: set[tuple[str, str]]) -> list[Copy]:
     """The lossless copies that are `song` for sure, best first. No guess: without a length nothing is sure."""
-    album, title = title_key(song.album), title_key(song.title)
-    around = {norm_match(name) for name in (*song.artists, song.album) if name}
-
-    def exact(copy: Copy) -> bool:
-        """Nothing but number, artist and album before the title: "Thinking of You" also ends in "You"."""
-        before = title_key(PureWindowsPath(copy.filename.replace("/", "\\")).stem).removesuffix(title)
-        for name in sorted(around, key=len, reverse=True):
-            before = before.replace(name, "")
-        return not before or before.isdigit()
+    album = title_key(song.album)
     fitting = [copy for copy in found
-               if (copy.user, copy.filename) not in tried and names(song, copy.filename)
+               if (copy.user, copy.filename) not in tried and is_song(song, copy.filename)
                and copy.seconds and song.duration and abs(copy.seconds - song.duration) <= LENGTH_GAP + 1]  # Whole seconds.
     return sorted(fitting, reverse=True, key=lambda copy: (
-        exact(copy),
         # The same fake is often shared by many: another format first.
         not is_vinyl(copy.filename), (copy.bits, copy.rate) != song.suspect, bool(album) and album in norm_match(copy.filename), copy.ready,
         copy.bits, copy.rate, copy.speed))
@@ -218,7 +232,7 @@ def coming(file: dict) -> bool:
 
 def progress(song: Wanted, transfers: list[dict]) -> dict | None:
     """The newest download of `song`: {"state": "active" | "done" | "failed", "percent", "file": the one that is done}."""
-    mine = [file for file in transfers if names(song, file["filename"]) and when(file, "requestedAt") >= song.since]
+    mine = [file for file in transfers if is_song(song, file["filename"]) and when(file, "requestedAt") >= song.since]
     if not mine:
         return None
     if active := [file for file in mine if coming(file)]:
@@ -265,7 +279,7 @@ def ask(slskd: Slskd, song: Wanted, transfers: list[dict]) -> bool:
     """Queue the best copy of a song, and leave the queue where an older one is stuck."""
     if not fetch(slskd, song, transfers):
         return False
-    slskd.cancel([file for file in transfers if stuck(file) and names(song, file["filename"])])
+    slskd.cancel([file for file in transfers if stuck(file) and is_song(song, file["filename"])])
     return True
 
 
@@ -291,13 +305,31 @@ def run(songs: list[Wanted], again: bool = False, record: Callable[[Wanted, bool
         record(song, got)
         asked, missed = asked + got, missed + (not got)
     print(f"\nAsked for {asked} song(s), nothing for {missed}. slskd downloads them now.")
-    return 0
+    return int(missed > 0)
+
+
+def by_artist(song: Wanted, item) -> bool:
+    """Whether a library track is by an artist of `song`: "Muse" also made what is by "Muse feat. X"."""
+    mine, its = [norm_match(name) for name in song.artists if name], [norm_match(name) for name in (item.artist, item.albumartist) if name]
+    return not mine or any(one in other or other in one for one in mine for other in its)
+
+
+def lacking(songs: list[Wanted], items, other_albums: bool = False) -> list[Wanted]:
+    """The songs that the library does not have. `other_albums`: one of the same length counts on any album."""
+    by_title: dict[str, list] = {}
+    for item in items:
+        by_title.setdefault(title_key(item.title), []).append(item)
+
+    def has(song: Wanted) -> bool:
+        return any(by_artist(song, item) and (norm_match(item.album) == norm_match(song.album) or other_albums and song.duration
+                                              and abs(item.length - song.duration) <= LENGTH_GAP)
+                   for item in by_title.get(title_key(song.title), []))
+    return [song for song in songs if not has(song)]
 
 
 def songs_of(csv: Path, items) -> list[Wanted]:
     """The songs of a `tunedex missing` CSV that the library still lacks."""
-    have = {(norm_match(item.album), title_key(item.title)) for item in items}
-    return [song for song in read_exportify(csv) if (norm_match(song.album), title_key(song.title)) not in have]
+    return lacking(read_exportify(csv), items)
 
 
 def suspect_song(item) -> Wanted:
