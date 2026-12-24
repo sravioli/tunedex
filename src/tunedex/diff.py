@@ -7,6 +7,7 @@ from pathlib import Path
 
 from mediafile import MediaFile
 
+from . import records
 from .scan import audio_files
 from .text import norm_match, strip_edition
 
@@ -30,6 +31,11 @@ def diff_libraries(a: dict, b: dict, a_name: str, b_name: str) -> list[str]:
     def album_line(album: dict) -> str:
         return f"  {album['name']} ({len(album['tracks'])} tracks, {describe_quality(album['quality'])})"
 
+    def album_data(album: dict) -> dict:
+        return {"name": album["name"], "tracks": len(album["tracks"]), "quality": describe_quality(album["quality"])}
+
+    records.data(only_first=[album_data(a[k]) for k in sorted(a.keys() - b.keys())],
+                 only_second=[album_data(b[k]) for k in sorted(b.keys() - a.keys())])
     sections: list[tuple[str, list[str]]] = [
         (f"Only in {a_name}", [album_line(a[k]) for k in sorted(a.keys() - b.keys())]),
         (f"Only in {b_name}", [album_line(b[k]) for k in sorted(b.keys() - a.keys())]),
@@ -37,14 +43,16 @@ def diff_libraries(a: dict, b: dict, a_name: str, b_name: str) -> list[str]:
     differ, better_a, better_b = [], [], []
     for key in sorted(a.keys() & b.keys()):
         album_a, album_b = a[key], b[key]
-        missing = []
-        for side, own, other in ((a_name, album_a, album_b), (b_name, album_b, album_a)):
-            titles = [other["tracks"][t] for t in sorted(other["tracks"].keys() - own["tracks"].keys())]
-            if titles:
-                missing.append(f"missing in {side}: {', '.join(titles)}")
-        if missing:
+        lacks = [[other["tracks"][t] for t in sorted(other["tracks"].keys() - own["tracks"].keys())]
+                 for own, other in ((album_a, album_b), (album_b, album_a))]
+        if any(lacks):
+            missing = [f"missing in {side}: {', '.join(titles)}" for side, titles in zip((a_name, b_name), lacks, strict=True) if titles]
             differ.append(f"  {album_a['name']}: {'; '.join(missing)}")
+            records.data(missing=[{"name": album_a["name"], "first": lacks[0], "second": lacks[1]}])
         qualities = f"{describe_quality(album_a['quality'])} vs {describe_quality(album_b['quality'])}"
+        if album_a["quality"] != album_b["quality"]:
+            records.data(better=[{"name": album_a["name"], "first": describe_quality(album_a["quality"]),
+                                  "second": describe_quality(album_b["quality"])}])
         if album_a["quality"] > album_b["quality"]:
             better_a.append(f"  {album_a['name']}: {qualities}")
         elif album_b["quality"] > album_a["quality"]:

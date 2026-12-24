@@ -26,9 +26,9 @@ from requests.exceptions import RequestException
 
 from beetsplug.quality_upgrade import quality
 
-from . import soulseek, strays
+from . import records, soulseek, strays
 from .config import Failed, organizer_data_dir, user_setting, verdicts_path, write_whole
-from .playlist import Wanted, search_words, title_key
+from .playlist import Wanted, search_words, song_id, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
 from .spectrum import Verdicts
@@ -288,7 +288,7 @@ def read_record(library_db: Path) -> dict[str, list[dict]]:
 
 
 def hidden_path(library_db: Path) -> Path:
-    """The failed downloads that the person took off the page's list: release groups and `soulseek.song_id`s."""
+    """The failed downloads that the person took off the page's list: release groups and `playlist.song_id`s."""
     return library_db.with_suffix(".hidden.json")
 
 
@@ -745,6 +745,15 @@ def go_on(exc: ValueError) -> None:
     print(f"    {printable(str(exc))}")
 
 
+def note(group: str, title: str, found: bool, exc: ValueError | None = None) -> bool:
+    """Record whether an album that the person asked for is coming. Not for what `repair` tries by itself:
+    that nobody shares it today is no problem, as it looks again."""
+    records.data(**{"asked" if found else "not_found": [group]})
+    if not found:
+        records.problem("service" if exc else "not downloaded", group, f"{title}: {exc or 'nobody shares it complete and lossless'}")
+    return found
+
+
 def download(groups: list[dict], library: Path, library_db: Path, sources: list[Path]) -> int:
     """`groups`: {"id", "title", "kind"} of each album."""
     missed = []
@@ -753,11 +762,12 @@ def download(groups: list[dict], library: Path, library_db: Path, sources: list[
         for i, group in enumerate(groups, 1):
             print(f"[{i}/{len(groups)}] {group['title']}", flush=True)
             try:
-                if downloads.album(group["id"], group["title"], group["kind"] == "Live"):
+                if note(group["id"], group["title"], downloads.album(group["id"], group["title"], group["kind"] == "Live")):
                     keep_looking(library_db, group["id"], None)
                     continue
             except ValueError as exc:  # Also MusicBrainz, if it is busy.
                 go_on(exc)
+                note(group["id"], group["title"], False, exc)
             missed.append(group["title"])
             downloads.look_later(group["id"], group["title"], group["kind"] == "Live")
     print(f"\nAsked for {len(groups) - len(missed)} of {len(groups)} album(s)."
@@ -775,7 +785,8 @@ def better(folder: Path, library: Path, library_db: Path, sources: list[Path]) -
         downloads = Downloads(library, library_db, sources)
         worst = min(downloads.in_library(album.mb_releasegroupid).values())
         print(album, flush=True)
-        return int(not downloads.album(album.mb_releasegroupid, album.album, "live" in str(album.albumtypes).lower(), worst))
+        return int(not note(album.mb_releasegroupid, album.album, downloads.album(
+            album.mb_releasegroupid, album.album, "live" in str(album.albumtypes).lower(), worst)))
 
 
 def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path]) -> int:
@@ -790,10 +801,10 @@ def retry(groups: list[str], library: Path, library_db: Path, sources: list[Path
             attempt = downloads.record[group][-1] if group in downloads.record else looking[group] | {"better": None}
             print(attempt["title"], flush=True)
             try:
-                found = downloads.album(group, attempt["title"], attempt["live"], attempt["better"])
+                found = note(group, attempt["title"], downloads.album(group, attempt["title"], attempt["live"], attempt["better"]))
             except ValueError as exc:
                 go_on(exc)
-                found = False
+                found = note(group, attempt["title"], False, exc)
             failed |= not found
             if found:
                 keep_looking(library_db, group, None)
@@ -809,10 +820,10 @@ def search_again(downloads: Downloads) -> None:
     items = list(Library(str(library_db), directory=str(downloads.library)).items()) if due and library_db.exists() else []
     csv = output_dir(library_db) / "missing.csv"
     songs = (soulseek.songs_of(csv, items) if csv.exists() else []) + soulseek.suspects_of(items, Verdicts(verdicts_path(library_db)).entries)
-    songs = {soulseek.song_id(song): song for song in songs}
+    songs = {song_id(song): song for song in songs}
     # Those of another list, as of `tunedex download CSV`. A suspect song is in `suspects_of` for as long as it is one.
     others = [Wanted(**one["song"]) for name, one in due.items() if name not in songs and "song" in one and not one["song"]["suspect"]]
-    songs |= {soulseek.song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
+    songs |= {song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
     for name, one in due.items():
         album = bool(UUID.fullmatch(name))
         if album and downloads.in_library(name) or not album and name not in songs:
@@ -826,6 +837,7 @@ def search_again(downloads: Downloads) -> None:
             go_on(exc)
             continue
         keep_looking(library_db, name, None if found else one)
+        records.data(**{"asked" if found else "not_found": [name]})
 
 
 def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
@@ -840,7 +852,7 @@ def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
             for group, lost in downloads.to_repair(transfers).items():
                 print(downloads.record[group][-1]["title"], flush=True)
                 try:
-                    downloads.repair(group, lost, transfers)
+                    records.data(**{"asked" if downloads.repair(group, lost, transfers) else "not_found": [group]})
                 except ValueError as exc:
                     go_on(exc)
                 finally:
@@ -859,10 +871,10 @@ def run(artist: str, chosen: list[str], library: Path, library_db: Path, sources
         found = find_artists(artist)
         exact = [one for one in found if one["exact"]]
         if len(exact) != 1:
-            print("Which one? Use its ID:" if found else "MusicBrainz knows no such artist.")
             for one in found:
                 print(f"  {one['id']}  {one['name']}  {', '.join(one['details'])}")
-            return 1
+            records.data(artists=[{key: one[key] for key in ("id", "name", "details")} for one in found])
+            raise Failed(f"several artists have the name {artist}: use the ID of one" if found else "MusicBrainz knows no such artist")
         artist, name = exact[0]["id"], exact[0]["name"]
     else:
         name = _get(f"artist/{artist}")["name"]
@@ -873,6 +885,7 @@ def run(artist: str, chosen: list[str], library: Path, library_db: Path, sources
             raise ValueError(f"not an album of {name}: {', '.join(sorted(unknown))}")
         return download([group for group in groups if group["id"] in chosen
                          or "albums" in chosen and group["kind"] == "Albums" and group["id"] not in have], library, library_db, sources)
+    records.data(albums=[{key: group[key] for key in ("id", "title", "kind", "date")} | {"mark": have.get(group["id"], "")} for group in groups])
     words = {"have": "in the library", "incomplete": "incomplete", "waiting": "in a source folder"}
     for kind in KINDS:
         if some := [group for group in groups if group["kind"] == kind]:

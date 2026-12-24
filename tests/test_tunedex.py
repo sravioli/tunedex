@@ -936,48 +936,6 @@ def test_queue_of_downloads_survives_a_restart(tmp_path, monkeypatch):
     third.job.thread.join(5)
 
 
-def test_import_tells_the_page_how_far_each_album_is(tmp_path, monkeypatch):
-    from tunedex import progress, ui
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    assert "album_progress" not in config.make_config(Path("/d"), Path("/x.db"))
-    seen = []
-    script = """
-from pathlib import Path
-from tunedex import progress
-progress.report("/è", "lookup"); progress.report("/b", "skip"); progress.report("/c", "gain")
-progress.finish([Path("/è"), Path("/b")]); progress.finish([Path("/c")], failed=True); progress.report("", "check")
-progress.problems({"no cover": ["A/B/01 - è.flac"], "no track gain": []})
-print("finished", flush=True)
-"""
-    monkeypatch.setattr(ui, "TUNEDEX", [sys.executable, "-c", script])
-    site = ui.Site(tmp_path / "library", [], None)
-
-    class Lines(list):
-        def append(self, line):
-            super().append(line)
-            seen.append(site.job.state())
-    real = ui.Job.start
-
-    def start(job, title, work, request=None):
-        def with_lines(job):
-            job.lines = Lines()
-            return work(job)
-        real(job, title, with_lines, request)
-    monkeypatch.setattr(ui.Job, "start", start)
-    site.run_commands("Import", ["import"], folders=["/è", "/b", "/c", "/d"])
-    site.job.thread.join(20)
-    last = seen[-1]
-    assert {a["folder"]: a["step"] for a in last["albums"]} == {"/è": "unchanged", "/b": "skip", "/c": "failed", "/d": ""}
-    assert last["after"] == "check" and not site.job.failed
-    assert site.job.state()["albums"] == [] and site.job.progress is None
-    assert site.job.state()["problems"] == {"no cover": ["A/B/01 - è.flac"]}
-    half = tmp_path / "steps"
-    half.write_bytes(b'["/a", "gain"]\n["/a", "do')  # Read while a line is being written.
-    assert progress.read(half) == ({"/a": "gain"}, {})
-    monkeypatch.setenv(progress.VARIABLE, str(half))
-    assert "album_progress" in config.make_config(Path("/d"), Path("/x.db"))
-
-
 def test_loudness_measured_too_late_reaches_the_file(tmp_path, monkeypatch):
     import shutil
     import subprocess
@@ -1815,12 +1773,12 @@ def test_lyrics_sync_touches_only_changed_files(tmp_path, monkeypatch):
     from tunedex import lyrics
     calls = []
     monkeypatch.setattr(lyrics, "run_beets", lambda command, **options: calls.append(command) or 0)
-    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda path, *rest: ("upgraded" if path.stem == "a" else "miss", []))
+    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda path, *rest: ("word" if path.stem == "a" else "none", []))
     for name in "ab":
         (tmp_path / f"{name}.flac").touch()
     assert lyrics.lyrics_pass(tmp_path / "c.yaml", [tmp_path / "a.flac", tmp_path / "b.flac"], 1, False)
     assert [command[-1] for command in calls] == [f"path:{tmp_path}/a.flac"]
-    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda *args: ("miss", []))
+    monkeypatch.setattr(lyrics, "upgrade_track_lyrics", lambda *args: ("none", []))
     assert lyrics.lyrics_pass(tmp_path / "c.yaml", [tmp_path / "a.flac"], 1, False) and len(calls) == 1  # Never the whole library.
 
 
@@ -2358,7 +2316,7 @@ def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
 
     class Command:
         """In place of tunedex itself: runs until it is allowed to end."""
-        pid, stdout = 0, ()
+        pid, stdout, stderr = 0, ('{"type": "result", "outcome": "ok", "error": null}',), ()
 
         def __init__(self, command, **options):
             ran.append([word.rpartition("/")[2] for word in command if word.startswith(("--only=", "--album="))])

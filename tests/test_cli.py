@@ -1,16 +1,19 @@
 """The command line: what each command takes, asks and answers."""
 
 import inspect
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
 
-from tunedex import albums as album_commands
 from tunedex import (
+    albums,
+    ask,
     auto,
     backup,
     cli,
@@ -26,6 +29,7 @@ from tunedex import (
     ui,
 )
 
+POSSIBLE = ask.possible
 MAIN = "import sys; from tunedex.cli import main; sys.exit(main())"
 
 
@@ -49,6 +53,7 @@ def places(tmp_path, monkeypatch):
         title="Uno", artist="Muse", album="Showbiz", albumartist="Muse", length=200.0, path=os.fsencode(song))])
     csv = tmp_path / "list.csv"
     csv.write_text('"Track Name","Artist Name(s)","Album Name"\n"Fillip","Muse","Showbiz"\n"Falling","Muse","Showbiz"\n')
+    monkeypatch.setattr(ask, "possible", lambda: True)
     monkeypatch.setattr(config, "CONFIG_PATH", tmp_path / "config.toml")
     monkeypatch.setattr(cli, "CONFIG_PATH", tmp_path / "config.toml")
     config.save_user_settings({"library": str(root), "source": str(source)})
@@ -75,8 +80,8 @@ def ran(monkeypatch):
             (importer, "run", "import"), (cli, "import_and_notify", "notify"), (cli, "run_check", "check"),
             (missing, "print_missing_tracks", "missing"), (soulseek, "run", "download"), (discography, "run", "discography"),
             (discography, "better", "better"), (discography, "repair", "repair"), (discography, "retry", "repair one"),
-            (dedupe, "run", "dedupe"), (album_commands, "remove", "remove"), (album_commands, "rematch", "rematch"),
-            (album_commands, "manage_replaced", "replaced"), (backup, "run", "backup"), (cli, "lyrics_pass", "lyrics"),
+            (dedupe, "run", "dedupe"), (albums, "remove", "remove"), (albums, "rematch", "rematch"),
+            (albums, "manage_replaced", "replaced"), (backup, "run", "backup"), (cli, "lyrics_pass", "lyrics"),
             (hires, "run", "hi-res"), (playlist, "run", "playlist"), (diff, "run", "diff"), (auto, "run", "auto"),
             (auto, "switch", "switch"), (ui, "run", "ui")):
         watch(module, name, shown)
@@ -213,3 +218,63 @@ def test_a_real_process_without_a_terminal(places):
     assert result.returncode == 0 and "Checked 0 track(s)" in result.stdout
     result = tunedex("check", places["other"] + "/gone")
     assert result.returncode == 2 and "does not exist" in result.stderr and "Traceback" not in result.stderr
+
+
+# Questions (contracts/commands.md): what asks, what answers it instead, and what must not have run before.
+
+@pytest.mark.parametrize(("form", "instead"), [
+    ("import {in}", "--auto"), ("import {in} --dry-run", "--auto"), ("retry", "--list"), ("remove {album}", "--yes"),
+    ("dedupe", "--yes"), ("replaced --delete a", "--yes"), ("playlist", "CSV")])
+@pytest.mark.parametrize("json", [False, True])
+def test_a_question_that_nobody_can_answer_is_refused_first(places, monkeypatch, capfd, form, instead, json):
+    monkeypatch.setattr(ask, "possible", POSSIBLE)
+    config.organizer_library_db(Path(places["lib"])).with_suffix(".import.log").write_text(f"skip {places['in']}/Muse/Drones\n")
+    for module, name in ((albums, "lock_library"), (dedupe, "lock_library"), (importer, "lock_library"), (importer, "run_beets"),
+                         (playlist, "wait_for_export")):
+        monkeypatch.setattr(module, name, lambda *_, **__: pytest.fail("this is work"))
+    if json:  # Also in a terminal.
+        monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    assert run(monkeypatch, *words(form, places), *["--json"] * json) == 2
+    out, err = capfd.readouterr()
+    assert out == "" and instead in err
+
+
+@pytest.mark.parametrize(("answer", "code"), [("y", 0), ("", 1), ("n", 1), (None, 1)])
+def test_an_answer(places, monkeypatch, capsys, answer, code):
+    def asked(prompt):
+        if answer is None:
+            raise EOFError
+        return answer
+    monkeypatch.setattr("builtins.input", asked)
+    assert run(monkeypatch, "remove", places["album"]) == code
+    assert Path(places["album"]).exists() == bool(code) and ("Nothing removed." in capsys.readouterr().out) == bool(code)
+
+
+def test_declined_is_an_outcome(places, monkeypatch, capfd):
+    def no(*_, **__):
+        raise ask.Declined("Nothing removed.")
+    monkeypatch.setattr(albums, "remove", no)
+    assert run(monkeypatch, "remove", places["album"], "--json") == 1
+    [result] = map(json.loads, capfd.readouterr().out.splitlines())
+    assert (result["outcome"], result["command"], result["problems"]) == ("declined", "album remove", 0)
+
+
+def test_a_playlist_that_would_change(places, monkeypatch, capsys):
+    path = Path(places["lib"], "list.m3u8")
+    assert run(monkeypatch, "playlist", places["csv"]) == 0
+    text = path.read_text()
+    monkeypatch.setattr(ask, "possible", lambda: False)
+    assert run(monkeypatch, "playlist", places["csv"]) == 0  # Nothing to ask.
+    path.write_text("#EXTM3U\nmine.flac\n")
+    assert run(monkeypatch, "playlist", places["csv"]) == 2 and "--yes" in capsys.readouterr().err
+    assert path.read_text() == "#EXTM3U\nmine.flac\n"
+    assert run(monkeypatch, "playlist", places["csv"], "--yes") == 0 and path.read_text() == text
+    assert run(monkeypatch, "playlist", places["csv"], "-o", Path(places["csv"], "no/folder.m3u8")) == 1  # Right, but it fails.
+    assert run(monkeypatch, "playlist", places["in"] + "/Muse/Drones/1.flac") == 2
+
+
+def test_every_command_but_ui_has_json(capsys, monkeypatch):
+    for name in {form.split()[0] for form, *_ in FORMS}:
+        monkeypatch.setenv("COLUMNS", "200")
+        run(monkeypatch, name, "-h")
+        assert ("--json" in capsys.readouterr().out) == (name != "ui"), name

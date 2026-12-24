@@ -10,9 +10,9 @@ from pathlib import Path
 
 from beets.library import Album, Library
 
-from . import replaced
+from . import ask, records, replaced
 from .check import run_check
-from .config import BEET, make_config, run_beets, verdicts_path, write_config
+from .config import BEET, Failed, make_config, run_beets, verdicts_path, write_config
 from .importer import level_albums, lock_library
 from .lyrics import lyrics_pass
 from .spectrum import Verdicts
@@ -37,27 +37,24 @@ def remove_albums(root: Path, library_db: Path, album_ids: list[int]) -> list[in
             replaced.remove(library, root, replaced.replaced_dir(library_db), library.get_album(album_id))
         except OSError as exc:
             print(exc, file=sys.stderr)
+            album = library.get_album(album_id)
+            records.problem("not removed", album and album.items()[0].filepath.parent, str(exc))
             failed.append(album_id)
     return failed
 
 
-def confirm(question: str) -> bool:
-    try:
-        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
-    except EOFError:  # No terminal (e.g. a script): never remove without an answer.
-        return False
-
-
 def remove(root: Path, library_db: Path, data_dir: Path, folder: Path, yes: bool) -> int:
+    if not yes:
+        ask.need("use --yes")
     lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     album = album_in(Library(str(library_db), directory=str(root)), folder)
     name = f"{album.albumartist} - {album.album}"
-    if not yes and not confirm(f"Remove {name}? Its files go to {replaced.replaced_dir(library_db)}"):
-        print("Nothing removed.")
-        return 1
+    if not yes:
+        ask.confirm(f"Remove {name}? Its files go to {replaced.replaced_dir(library_db)}", "use --yes", "Nothing removed.")
     if remove_albums(root, library_db, [album.id]):
         print(f"Could not remove {name}.", file=sys.stderr)
         return 1
+    records.data(removed=[str(folder)])
     print(f"Removed {name}. `tunedex replaced` can put it back.")
     return 0
 
@@ -73,6 +70,7 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
     name = f"{album.albumartist} - {album.album}"
     if album.mb_albumid == release:
         print(f"{name} is that release already.")
+        records.data(album={"artist": album.albumartist, "album": album.album, "folder": str(folder)})
         return 0
     if any(other.mb_albumid == release for other in library.albums()):
         raise ValueError("the library has that release already: remove one of the two albums instead")
@@ -87,10 +85,9 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
         library = Library(str(library_db), directory=str(root))
         new = next((other for other in library.albums() if other.mb_albumid == release), None)
         if new is None:
-            print(f"{name} was not changed: MusicBrainz did not give that release. Try again in a minute.", file=sys.stderr)
-            return code or 1
+            raise Failed(f"{name} was not changed: MusicBrainz did not give that release. Try again in a minute.")
         # The import keeps the cover it has, which may be that of the other release.
-        worked = code == 0 and run_beets([*BEET, "-c", run_config.name, "fetchart", "-f", f"id:{new.id}"]) == 0
+        cover = run_beets([*BEET, "-c", run_config.name, "fetchart", "-f", f"id:{new.id}"])
 
     items = list(new.items())
     verdicts = Verdicts(verdicts_path(library_db))
@@ -100,12 +97,15 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
         verdicts.put(path, entry)
     verdicts.save()
     config_path = write_config(root, library_db)
-    worked &= level_albums(config_path, library, {new.id})
+    late = {"the match": code == 0, "the cover": cover == 0, "the loudness": level_albums(config_path, library, {new.id})}
+    for step in (step for step, worked in late.items() if not worked):
+        records.problem("step failed", items[0].filepath.parent, f"beets reported an error: {step}")
+    records.data(album={"artist": new.albumartist, "album": new.album, "folder": str(items[0].filepath.parent)})
     print(f"\n{name} is now {new.albumartist} - {new.album}, {len(items)} track(s).")
     if len(items) < len(before):
         print(f"{len(before) - len(items)} track(s) are not on that release and stay in the old album.")
     paths = [item.filepath for item in items]
-    worked &= lyrics_pass(config_path, paths, lyrics_jobs, False)
+    worked = lyrics_pass(config_path, paths, lyrics_jobs, False) and all(late.values())
     if not worked:
         print("The match is changed, but beets reported an error in a later step, see above.", file=sys.stderr)
     return int(run_check(data_dir, root, paths) != 0 or not worked)
@@ -125,9 +125,12 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
             found |= inside
         return sorted(found)
 
+    if delete and not yes:
+        ask.need("use --yes")
     if not restore and not delete:
         albums: dict[Path, list[str]] = {}
         for path, item in replaced.files(folder).items():
+            records.data(files=[str(path.relative_to(folder))])
             albums.setdefault(path.parent.relative_to(folder), []).append(f"    {path.name} ({item.format} {item.bitdepth}/{item.samplerate})")
         for album, names in albums.items():
             print(f"  {album}", *names, sep="\n")
@@ -137,15 +140,18 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
     lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     if delete:
         paths = chosen(delete)
-        if not yes and not confirm(f"Delete {len(paths)} file(s) for good?"):
-            print("Nothing deleted.")
-            return 1
+        if not yes:
+            ask.confirm(f"Delete {len(paths)} file(s) for good?", "use --yes", "Nothing deleted.")
         replaced.delete(folder, paths)
+        records.data(deleted=[str(path.relative_to(folder)) for path in paths])
         print(f"Deleted {len(paths)} file(s).")
         return 0
     paths = chosen(restore)
     library = Library(str(library_db), directory=str(root))
     changed = replaced.restore(library, root, folder, paths)
+    records.data(restored=[str(path.relative_to(folder)) for path in paths])
     worked = level_albums(write_config(root, library_db), library, changed)
+    if not worked:
+        records.problem("step failed", None, "beets reported an error: the loudness of the albums")
     print(f"Restored {len(paths)} file(s). The copies that had taken their place are in {folder} now.")
     return int(not worked)

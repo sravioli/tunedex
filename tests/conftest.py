@@ -34,16 +34,18 @@ os.environ["BROWSER"] = str(PROGRAMS / "browser")
 
 
 @pytest.fixture(autouse=True)
-def own_folders(tmp_path_factory, monkeypatch):
+def own_folders(tmp_path_factory):
     folder = tmp_path_factory.mktemp("home")
-    monkeypatch.setenv("HOME", str(folder))
-    monkeypatch.setenv("XDG_DATA_HOME", str(folder / "data"))
-    monkeypatch.setenv("BEETSDIR", str(folder / "beets"))
     (folder / "beets").mkdir()
+    with pytest.MonkeyPatch.context() as own:  # Not the test's one: `monkeypatch.undo()` would bring the real home back.
+        own.setenv("HOME", str(folder))
+        own.setenv("XDG_DATA_HOME", str(folder / "data"))
+        own.setenv("BEETSDIR", str(folder / "beets"))
+        yield
 
 
 @pytest.fixture(autouse=True)
-def not_the_port_of_the_page(monkeypatch):
+def not_the_port_of_the_page():
     """The person's own page may run on 8765."""
     import http.server
     start = http.server.ThreadingHTTPServer.server_bind
@@ -51,7 +53,9 @@ def not_the_port_of_the_page(monkeypatch):
     def server_bind(server):
         assert server.server_address[1] != 8765, "a test must use port 0"
         return start(server)
-    monkeypatch.setattr(http.server.ThreadingHTTPServer, "server_bind", server_bind)
+    with pytest.MonkeyPatch.context() as own:
+        own.setattr(http.server.ThreadingHTTPServer, "server_bind", server_bind)
+        yield
 
 
 @pytest.fixture

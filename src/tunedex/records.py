@@ -1,0 +1,190 @@
+"""What a command tells another program: with --json, one JSON object per line on standard output.
+
+The contract is specs/001-cli-engine/contracts/records.md. Text for people then goes to the error output,
+also that of beets and ffmpeg. beets gets the channel too (`for_beets`), and adds the steps of each album.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, redirect_stdout, suppress
+from copy import deepcopy
+from pathlib import Path
+
+VERSION = 1
+VARIABLE = "TUNEDEX_RECORDS"  # For beets: the number of the open output, and the lock file.
+
+ENDS = ("done", "found", "skip", "unchanged", "failed")  # "found" is the "done" of a preview.
+STEPS = ("lookup", "matched", "gain", "cover", "files", *ENDS, "lyrics", "check", "song", "album")
+PROBLEMS = (
+    "no track gain", "no album gain", "no cover", "decode errors", "unreadable", "missing tags", "PMEDIA tags left",
+    "a video, not a song", "not in the beets database", "in the beets database but the file is gone",
+    "never copied to the library, import the album again",
+    "not imported", "not removed", "not downloaded", "service", "step failed",
+)
+
+_IMPORTED = {"added": [], "skipped": [], "videos": []}
+_DOWNLOADED = {"asked": [], "not_found": []}
+# By form of a command: the keys of its `data`, with what they hold if there is nothing.
+DATA = {
+    "import": _IMPORTED | {"dry_run": False},
+    "auto": _IMPORTED,
+    "check": {"checked": 0, "lyrics": {}, "warnings": []},
+    "download": _DOWNLOADED,
+    "download --list": {"songs": []},
+    "discography": {"albums": [], "artists": []},
+    "discography --download": _DOWNLOADED,
+    "album better": _DOWNLOADED,
+    "album remove": {"removed": []},
+    "album rematch": {"album": None},
+    "dedupe": {"albums": [], "removed": [], "dry_run": False},
+    "replaced": {"files": []},
+    "replaced --restore": {"restored": []},
+    "replaced --delete": {"deleted": []},
+    "hi-res": {"albums": []},
+    "playlist": {"file": None, "missing": []},
+    "backup": {"file": None},
+    "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},
+    "lyrics": {"word": 0, "line": 0, "plain": 0, "none": 0, "kept": 0},
+}
+
+secrets: set[str] = set()  # The keys that were read from the settings: never in a record.
+
+
+class Channel:
+    """The output for records. One thread writes: a stop comes to the main thread, and so never cuts a line."""
+
+    def __init__(self, output: int, lock: str) -> None:
+        self.output, self.lock = output, lock
+        self.writer = ThreadPoolExecutor(1)
+
+    def write(self, record: dict) -> None:
+        line = json.dumps({"v": VERSION} | record).encode() + b"\n"
+        with suppress(RuntimeError):  # A thread that is still at work after a stop: the result is written.
+            self.writer.submit(self._write, line).result()
+
+    def _write(self, line: bytes) -> None:
+        if self.output < 0:
+            return
+        try:
+            with open(self.lock) as lock:  # Against beets, which writes at the same time.
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                while line:
+                    line = line[os.write(self.output, line):]
+        except OSError:  # The reader is gone, or the disk is full: the work goes on.
+            self.output = -1
+
+
+class Run:
+    """The command that runs: what its result will say."""
+
+    def __init__(self, form: str) -> None:
+        self.form, self.data, self.problems, self.ended = form, deepcopy(DATA.get(form, {})), 0, False
+
+
+_channel: Channel | None = None
+_run = Run("")
+
+
+@contextmanager
+def recording(form: str, wanted: bool):
+    """Count the problems of a command, and with `wanted` give its records on standard output."""
+    global _channel, _run
+    before, _run = (_channel, _run), Run(form)
+    try:
+        if not wanted:
+            _channel = None
+            yield
+            return
+        sys.stdout.flush()
+        output = os.dup(1)
+        with tempfile.NamedTemporaryFile(prefix="tunedex-records-") as lock, redirect_stdout(sys.stderr):
+            _channel = Channel(output, lock.name)
+            os.dup2(2, 1)  # For the programs that this one starts.
+            try:
+                yield
+            finally:
+                _channel.writer.shutdown()
+                os.dup2(output, 1)
+                os.close(output)
+    finally:
+        _channel, _run = before
+
+
+def active() -> bool:
+    return _channel is not None
+
+
+def for_beets() -> dict:
+    """The options of subprocess.Popen that give beets the channel."""
+    if _channel is None or _channel.output < 0:
+        return {}
+    return {"pass_fds": (_channel.output,), "env": os.environ | {VARIABLE: f"{_channel.output}:{_channel.lock}"}}
+
+
+def join() -> None:
+    """In beets: use the channel of the tunedex that started it, if there is one."""
+    global _channel
+    if value := os.environ.pop(VARIABLE, ""):
+        output, _, lock = value.partition(":")
+        _channel = Channel(int(output), lock)
+
+
+def progress(step: str, path: Path | str | None = None, done: int | None = None, total: int | None = None) -> None:
+    """`path`: the album folder or the song; None for a step of the whole task."""
+    assert step in STEPS, step
+    if _channel:
+        _channel.write({"type": "progress", "step": step, "path": None if path is None else str(path), "done": done, "total": total})
+
+
+def problem(name: str, path: Path | str | None = None, text: str = "") -> None:
+    """Something that was asked for and did not work: the command then ends with code 1."""
+    assert name in PROBLEMS, name
+    _run.problems += 1
+    if _channel:
+        _channel.write({"type": "problem", "problem": name, "path": None if path is None else str(path), "text": _clean(text)})
+
+
+def data(**values) -> None:
+    """What was changed or found, for the result. Lists grow. What is not part of this command's data is passed
+    over: an import runs the check too, for example."""
+    for name, value in values.items():
+        if name in _run.data:
+            _run.data[name] = _run.data[name] + value if isinstance(value, list) else value
+
+
+def result(code: int, error: str | None = None, declined: bool = False) -> int:
+    """Write the last record. Returns the exit code: a command with problems never ends with 0."""
+    code = code or int(_run.problems > 0)
+    outcome = ("ok" if code == 0 else "stopped" if code == 130 else "declined" if declined
+               else "failed" if error or not _run.problems else "problems")
+    if _channel and not _run.ended:  # A stop may come right after it.
+        _run.ended = True
+        _channel.write({"type": "result", "command": _run.form.partition(" --")[0], "outcome": outcome, "code": code,
+                        "problems": _run.problems, "error": error and _clean(error), "data": _run.data})
+    return code
+
+
+def _clean(text: str) -> str:
+    for secret in secrets:
+        text = text.replace(secret, "***")
+    return text
+
+
+def read(line: str | bytes) -> dict | None:
+    """The record in a line; None for what this version does not know."""
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return None
+    return record if isinstance(record, dict) and record.get("type") in ("progress", "problem", "result") else None
+
+
+def later(before: str, step: str) -> str:
+    """The step of an album that counts. `unchanged` and `failed` come at the end of a beets run, for all its folders."""
+    return before if step in ("unchanged", "failed") and before in ENDS else step

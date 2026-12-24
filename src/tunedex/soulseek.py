@@ -24,8 +24,9 @@ from typing import NamedTuple
 
 from beetsplug.quality_upgrade import VINYL
 
+from . import records
 from .config import Failed, user_setting
-from .playlist import Wanted, read_exportify, search_words, title_key
+from .playlist import Wanted, read_exportify, search_words, song_id, title_key
 from .strays import LENGTH_GAP
 from .text import LIVE_WORD, is_live, norm_match, strip_edition, version_kind
 
@@ -291,17 +292,24 @@ def run(songs: list[Wanted], again: bool = False, record: Callable[[Wanted, bool
     asked = missed = 0
     for i, song in enumerate(songs, 1):
         print(f"[{i}/{len(songs)}] {song}", flush=True)
+        records.progress("song", song_id(song), i, len(songs))
         state = progress(song, transfers)
         if state and (state["state"] == "active" or state["state"] == "done" and not again):
             print("    already downloading" if state["state"] == "active" else "    already downloaded: import it")
             continue
+        reason = "nobody shares a lossless copy that is this song for sure"
         try:
             got = ask(slskd, song, transfers)
         except SlskdError as exc:
             if exc.status in HOPELESS:
                 raise
             print(f"    {exc}", file=sys.stderr)
-            got = False
+            got, reason = False, str(exc)
+        if got:
+            records.data(asked=[song_id(song)])
+        else:
+            records.data(not_found=[song_id(song)])
+            records.problem("not downloaded", song_id(song), reason)
         record(song, got)
         asked, missed = asked + got, missed + (not got)
     print(f"\nAsked for {asked} song(s), nothing for {missed}. slskd downloads them now.")
@@ -342,8 +350,3 @@ def suspects_of(items, verdicts: dict[str, dict]) -> list[Wanted]:
     """The library tracks of suspect quality that the user has not marked as fine."""
     return [suspect_song(item) for item in items
             if (entry := verdicts.get(str(item.filepath))) and entry["notes"] and not entry["ok"]]
-
-
-def song_id(song: Wanted) -> str:
-    """What `--only` and the page call a song."""
-    return " / ".join((next(iter(song.artists), ""), song.album, song.title))

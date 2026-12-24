@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import inspect
 import os
 import signal
 import sys
@@ -15,7 +16,7 @@ import typer
 from beets.library import Library
 
 from . import albums as album_commands
-from . import auto, backup, dedupe, diff, discography, hires, importer, missing, playlist, soulseek, ui
+from . import ask, auto, backup, dedupe, diff, discography, hires, importer, missing, playlist, records, soulseek, ui
 from .check import run_check
 from .config import (
     CONFIG_PATH,
@@ -85,20 +86,39 @@ app = typer.Typer(
            "Run `tunedex COMMAND -h` for its options.")
 
 
-def command(name: str, summary: str):
-    """Register a command: the first line of its help is `summary`, the rest its docstring."""
+Json = Annotated[bool, typer.Option("--json", help="For programs: records on standard output, one JSON object per line; the text goes to the "
+                                                    "error output. Asks nothing")]
+
+
+def command(name: str, summary: str, form=None):
+    """Register a command: the first line of its help is `summary`, the rest its docstring.
+    `form`: its name in records.DATA if that is another one, or a function that gets the options and returns it."""
     def register(function):
         @functools.wraps(function)
-        def run(**options) -> int:
-            try:
-                prepare()
-                return function(**options) or 0
-            except KeyboardInterrupt:  # Here, or Typer would take it.
-                print("\nInterrupted.", file=sys.stderr)
-                return 130
-            except Failed as exc:
-                print(f"tunedex: {exc}", file=sys.stderr)
-                return 1
+        def run(json: bool = False, **options) -> int:
+            with records.recording(form(options) if callable(form) else form or name, json):
+                try:
+                    prepare()
+                    return records.result(function(**options) or 0)
+                except KeyboardInterrupt:  # Here, or Typer would take it.
+                    print("\nInterrupted.", file=sys.stderr)
+                    return records.result(130)
+                except Failed as exc:
+                    print(f"tunedex: {exc}", file=sys.stderr)
+                    return records.result(1, str(exc))
+                except ask.Declined as exc:
+                    print(exc)
+                    return records.result(1, declined=True)
+                except ask.NoAnswer as exc:
+                    raise WrongUse(str(exc)) from exc
+                except WrongUse:  # Nothing was done: no record.
+                    raise
+                except Exception as exc:
+                    records.result(1, f"{type(exc).__name__}: {exc}")
+                    raise
+        signature = inspect.signature(function, eval_str=True)
+        run.__signature__ = signature if name == "ui" else signature.replace(parameters=[
+            *signature.parameters.values(), inspect.Parameter("json", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=Json)])
         app.command(name, help=f"{summary}\n\n{' '.join((function.__doc__ or '').split())}", short_help=summary)(run)
         return function
     return register
@@ -181,6 +201,8 @@ def import_command(
     """Copy SOURCE into the library, matched and tagged with MusicBrainz."""
     one_of(release=release, as_is=as_is)
     one_of(release=release, dry_run=dry_run)
+    if not (auto or release or as_is):
+        ask.need("use --auto to import only the sure matches")
     with wrong_use():
         root, sources, _ = check_paths(library_folder(destination, new=True), [source, *also], None)
     for folder in sources:
@@ -202,7 +224,7 @@ def import_command(
     return run(sources, root, albums, options, organizer_data_dir())
 
 
-@command("retry", "Choose matches for the albums that imports skipped")
+@command("retry", "Choose matches for the albums that imports skipped", form="import")
 def retry_command(
     library: LibraryFolder = None,
     only_list: Annotated[bool, typer.Option("--list", help="Only list the skipped albums; import nothing")] = False,
@@ -222,6 +244,7 @@ def retry_command(
         print("\n".join(map(str, albums)))
         print(f"\n{len(albums)} skipped album(s). Run `tunedex retry` to choose their matches.")
         return 0
+    ask.need("--list shows the albums, and `tunedex import FOLDER --release ID` imports one of them")
     # Albums imported since they were skipped are passed over by beets (incremental import).
     sources = [Path(os.path.commonpath([album.parent for album in albums]))]
     return importer.run(sources, root, albums, importer.Options(
@@ -240,7 +263,7 @@ def check_command(
     return run_check(organizer_data_dir(), library_folder(library), decode=not fast)
 
 
-@command("missing", "List the tracks missing from the library's albums")
+@command("missing", "List the tracks missing from the library's albums", form="download --list")
 def missing_command(
     library: LibraryFolder = None,
     live: Annotated[bool, typer.Option("--live", help="Also list live tracks (left out by default)")] = False,
@@ -282,14 +305,15 @@ def download_command(
         except OSError as exc:
             raise ValueError(str(exc)) from exc
     if only:
-        songs = [song for song in songs if soulseek.song_id(song) in only]
+        songs = [song for song in songs if playlist.song_id(song) in only]
     with discography.locked(library_db):
         return soulseek.run(songs, again=bool(only), record=lambda song, found: discography.keep_looking(
-            library_db, soulseek.song_id(song), None if found else
+            library_db, playlist.song_id(song), None if found else
             {"title": song.title, "artist": next(iter(song.artists), ""), "album": song.album, "song": dataclasses.asdict(song)}))
 
 
-@command("discography", "List the albums of an artist, or download them from Soulseek")
+@command("discography", "List the albums of an artist, or download them from Soulseek",
+         form=lambda options: "discography --download" if options["download"] else "discography")
 def discography_command(
     artist: Annotated[str, typer.Argument(metavar="ARTIST", help="A name or a MusicBrainz artist ID")],
     library: LibraryFolder = None,
@@ -303,7 +327,7 @@ def discography_command(
         return discography.run(artist, download, root, organizer_library_db(root), user_sources())
 
 
-@command("better", "Look for a better copy of an album on Soulseek")
+@command("better", "Look for a better copy of an album on Soulseek", form="album better")
 def better_command(folder: AlbumFolder, library: LibraryFolder = None) -> int:
     """Download an album of the library again if someone shares it complete in a better quality. The import then replaces the tracks;
     the old files go to the replaced ones."""
@@ -312,7 +336,7 @@ def better_command(folder: AlbumFolder, library: LibraryFolder = None) -> int:
         return discography.better(folder, root, library_db, user_sources())
 
 
-@command("repair", "Get another copy of the songs of downloaded albums that did not arrive")
+@command("repair", "Get another copy of the songs of downloaded albums that did not arrive", form="download")
 def repair_command(
     library: LibraryFolder = None,
     album: Annotated[list[str], typer.Option("--album", metavar="ID", help=(
@@ -352,7 +376,7 @@ def dedupe_command(
                       fingerprints=not no_fingerprint)
 
 
-@command("remove", "Remove an album; its files are kept in the .replaced folder")
+@command("remove", "Remove an album; its files are kept in the .replaced folder", form="album remove")
 def remove_command(folder: AlbumFolder, library: LibraryFolder = None, yes: Yes = False) -> int:
     """Its files go to the .replaced folder, and `tunedex replaced --restore` puts them back. Later imports pass over its source
     folder."""
@@ -361,7 +385,7 @@ def remove_command(folder: AlbumFolder, library: LibraryFolder = None, yes: Yes 
         return album_commands.remove(root, library_db, organizer_data_dir(), folder, yes)
 
 
-@command("rematch", "Tag an album of the library again, as another release")
+@command("rematch", "Tag an album of the library again, as another release", form="album rematch")
 def rematch_command(
     folder: AlbumFolder, release: Annotated[str, typer.Option("--release", metavar="ID", help="MusicBrainz release ID or link")],
     library: LibraryFolder = None, lyrics_jobs: LyricsJobs = 4,
@@ -373,7 +397,8 @@ def rematch_command(
         return album_commands.rematch(root, library_db, organizer_data_dir(), folder, release, lyrics_jobs)
 
 
-@command("replaced", "List, restore or delete the files that better copies replaced")
+@command("replaced", "List, restore or delete the files that better copies replaced",
+         form=lambda options: "replaced --restore" if options["restore"] else "replaced --delete" if options["delete"] else "replaced")
 def replaced_command(
     library: LibraryFolder = None,
     restore: Annotated[list[Path], typer.Option("--restore", metavar="PATH", help=(
@@ -446,7 +471,10 @@ def playlist_command(
     if csv and csv.expanduser().is_dir() and library is None:
         csv, library = None, csv  # `tunedex playlist LIBRARY`: no CSV yet.
     root, library_db = imported_library(library)
-    return playlist.run(csv and csv.expanduser(), root, library_db, output and output.expanduser().resolve(), name, yes)
+    if not csv:
+        ask.need("name the CSV of the playlist")
+    with wrong_use():
+        return playlist.run(csv and csv.expanduser(), root, library_db, output and output.expanduser().resolve(), name, yes)
 
 
 @command("diff", "Compare the library with another folder")

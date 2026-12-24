@@ -11,8 +11,8 @@ from beets.library import Library
 
 from beetsplug.quality_upgrade import quality
 
-from . import fingerprint
-from .albums import confirm, remove_albums
+from . import ask, fingerprint, records
+from .albums import remove_albums
 from .check import largest_overlaps
 from .importer import lock_library
 from .playlist import title_key
@@ -28,7 +28,7 @@ def release_total(items) -> int:
 
 
 def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "deluxe",
-                     compare=None) -> list[tuple[object, object, list[str], list[str]]]:
+                     compare=None, looked_at=lambda key, done, total: None) -> list[tuple[object, object, list[str], list[str]]]:
     """(album to remove, album kept, reasons not to remove it, titles lost with it) for `albums`
     (key: (name, album artist, items)), for each album whose titles are all in a larger one.
 
@@ -41,7 +41,9 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
     titles = {key: (artist.casefold(), {title_key(item.title) for item in items})
               for key, (_, artist, items) in albums.items()}
     redundant: dict = {}
-    for key, (other, _) in sorted(largest_overlaps(titles).items()):
+    overlaps = sorted(largest_overlaps(titles).items())
+    for number, (key, (other, _)) in enumerate(overlaps, 1):
+        looked_at(key, number, len(overlaps))
         if not titles[key][1] <= titles[other][1]:
             continue
         remove, kept = key, other
@@ -102,14 +104,36 @@ def with_a_copy(rows: list, albums: dict) -> tuple[list, list]:
     return list(chosen.values()), dropped
 
 
+def quality_text(items: list) -> str:
+    """"24/96" for lossless albums, "24/96, 16/44.1" for mixed ones, "MP3" for lossy ones."""
+    kinds = sorted({(item.bitdepth or 0, item.samplerate or 0, item.format) for item in items}, reverse=True)
+    return ", ".join(dict.fromkeys(f"{bits}/{rate / 1000:g}" if bits else kind for bits, rate, kind in kinds))
+
+
+def row_data(library: Library, albums: dict, row: tuple) -> dict:
+    """A row of redundant_albums for programs. `kept` of a song: how good the copy in the kept album is, if it has one."""
+    def shown(key: int) -> dict:
+        album, items = library.get_album(key), albums[key][2]
+        return {"id": key, "folder": str(items[0].filepath.parent), "artist": album.albumartist, "album": album.album,
+                "year": album.original_year or album.year or 0, "tracks": len(items)}
+    key, kept, reasons, lost = row
+    there = {title_key(item.title): quality_text([item]) for item in albums[kept][2]}
+    songs = [{"title": item.title, "quality": quality_text([item]), "kept": there.get(title_key(item.title), "")}
+             for item in sorted(albums[key][2], key=lambda item: (item.disc or 1, item.track or 0))]
+    return shown(key) | {"kept": shown(kept), "reasons": reasons, "lost": lost, "songs": songs}
+
+
 def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force: bool, yes: bool,
         keep: str | None = None, prefer: str = "deluxe", fingerprints: bool = True) -> int:
+    if not yes and not dry_run:
+        ask.need("use --yes, or --dry-run to only list the albums")
     lock = lock_library(library, library_db, data_dir)  # noqa: F841 (held until this process exits)
     beets_library = Library(str(library_db), directory=str(library))
     albums = {album.id: (f"{album.albumartist} - {album.album}", album.albumartist, list(album.items()))
               for album in beets_library.albums()}
     remove, refused = [], []
-    rows = redundant_albums(albums, keep, prefer, fingerprint.similarity if fingerprints else None)
+    rows = redundant_albums(albums, keep, prefer, fingerprint.similarity if fingerprints else None,
+                            lambda key, done, total: records.progress("album", albums[key][2][0].filepath.parent, done, total))
     dropped = with_a_copy([row for row in rows if force or not row[2]], albums)[1]
     for row in rows:
         key, kept, reasons, lost = row
@@ -122,6 +146,8 @@ def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force
             refused.append(f"{line}\n    kept: {'; '.join(reasons)}")
         else:
             remove.append((key, line + (f"\n    --force: {'; '.join(reasons)}" if reasons else "")))
+    folders = {key: str(albums[key][2][0].filepath.parent) for key, _ in remove}
+    records.data(dry_run=dry_run, albums=[row_data(beets_library, albums, row) for row in rows])
     if refused:
         print(f"Not removed{'' if force else ', run with --force to remove them anyway'} ({len(refused)}):", *refused, sep="\n")
     if not remove:
@@ -130,11 +156,12 @@ def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force
     replaced = replaced_dir(library_db)
     print(f"{'Would remove' if dry_run else 'To remove'} ({len(remove)}):", *(line for _, line in remove), sep="\n")
     if dry_run:
+        records.data(removed=list(folders.values()))
         return 0
-    if not yes and not confirm(f"Remove {len(remove)} album(s)? Their files go to {replaced}"):
-        print("Nothing removed.")
-        return 1
+    if not yes:
+        ask.confirm(f"Remove {len(remove)} album(s)? Their files go to {replaced}", "use --yes", "Nothing removed.")
     failed = remove_albums(library, library_db, [key for key, _ in remove])
+    records.data(removed=[folder for key, folder in folders.items() if key not in failed])
     for key in failed:
         print(f"Could not remove {albums[key][0]}.", file=sys.stderr)
     print(f"\nRemoved {len(remove) - len(failed)} album(s). Their files are in {replaced}: delete them when sure.")

@@ -14,7 +14,7 @@ from pathlib import Path
 import platformdirs
 import tomlkit
 
-from . import progress
+from . import records
 
 # beets runs in this interpreter's environment, so it always matches the installed version.
 BEET = [sys.executable, "-m", "beets"]
@@ -39,7 +39,7 @@ def run_beets(command: list[str], **popen_options) -> int:
     Ctrl+C reaches beets too, and beets then stops on its own. subprocess.run
     would kill it 0.25 s later, perhaps in the middle of writing a file.
     """
-    process = subprocess.Popen(command, **popen_options)
+    process = subprocess.Popen(command, **records.for_beets(), **popen_options)
     try:
         return process.wait()
     except KeyboardInterrupt as exc:
@@ -87,7 +87,7 @@ def make_config(
             # deezer_art: a Deezer source, which fetchart only sees if loaded first.
             "scrub", "replaygain", "clean_stop", "keep_lyrics", "exact_art", "deezer_art", "fetchart", "embedart",
         ]
-    if progress.VARIABLE in os.environ:
+    if records.active():
         plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
@@ -282,6 +282,8 @@ def user_setting(name: str) -> str:
         value = tomllib.load(config_file).get(name)
     if value is not None and not isinstance(value, str):
         raise ValueError(f"`{name}` in {CONFIG_PATH} must be a string")
+    if value and name in SECRETS:
+        records.secrets.add(value)
     return value or ""
 
 

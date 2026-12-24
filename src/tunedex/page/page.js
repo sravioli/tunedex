@@ -130,23 +130,29 @@ const importRows = () => [...importing().map(({folder, step}) => {
   return item(`/cover?folder=${encodeURIComponent(folder)}`, title, e(what),
     step in ENDS && !['done', 'found'].includes(step) ? '' : `<div class="progress" role="progressbar" aria-label="${e(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-valuetext="${e(ENDS[step] || STEPS[step])}"><span style="width:${percent}%"></span></div>`, ['skip', 'failed'].includes(step) ? 'warn' : 'muted');
 }), ...importsWaiting().map(r => item(r.art || '', r.title, 'In the queue', button('Remove from queue', 'outline', `data-stop="${e(JSON.stringify(r))}"`)))];
-// What the check found, by the names of check.py. The two about loudness go together.
+// By the names of records.py. The two about loudness go together.
 const PROBLEMS = {
   'no track gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'], 'no album gain': ['No loudness value', 'They play, but may sound louder or quieter than the rest.'],
   'no cover': ['No cover', 'They play, but your player shows no picture.'], 'decode errors': ['Damaged sound', 'The file is damaged. Get another copy.'], unreadable: ['Not readable', 'The file is damaged, or not a music file. Get another copy.'],
   'a video, not a song': ['A video, not a song', 'It plays, but holds a film. Get the song instead.'],
   'missing tags': ['Missing details', 'The file lacks its title, artist, album or number.'], 'PMEDIA tags left': ['Leftover tags', 'The file still has advertising from where it was downloaded.'],
   'not in the beets database': ['Not known to tunedex', 'The file is in the library folder, but was not imported.'], 'in the beets database but the file is gone': ['File is gone', 'tunedex knows the song, but the file is not there.'],
-  'never copied to the library, import the album again': ['Not in the library folder', 'An import was cut off before it copied the song. Import the album again.']};
+  'never copied to the library, import the album again': ['Not in the library folder', 'An import was cut off before it copied the song. Import the album again.'],
+  'not imported': ['Not imported', 'The files are still where they were. Import them again once the reason is gone.'], 'not removed': ['Not removed', 'The album is still in your library.'],
+  'not downloaded': ['Not found on Soulseek', 'tunedex looks again every day.'], service: ['No answer from a service', 'Try again in a few minutes.'],
+  'step failed': ['A step did not work', 'The rest was done. The log says more.']};
 const problemGroups = () => {
   const groups = {};
-  for (const [key, files] of Object.entries(job.problems || {})) { const [title, about] = PROBLEMS[key] || [upper(key), '']; (groups[title] ||= {about, files: new Set()}); files.forEach(f => groups[title].files.add(f)); }
+  for (const [key, files] of Object.entries(job.problems || {})) { const [title, about] = PROBLEMS[key] || [upper(key), '']; (groups[title] ||= {about, files: new Map()}); files.forEach(({path, text}) => groups[title].files.set(path || text, text)); }
   return Object.entries(groups);
 };
-const troubled = () => new Set(problemGroups().flatMap(([, g]) => [...g.files])).size;
+const troubled = () => new Set(problemGroups().flatMap(([, g]) => [...g.files.keys()])).size;
 function openProblems() {
-  const line = file => { const parts = file.split('/'), name = parts.pop(); return `<li><b>${e(name.replace(/\.\w+$/, '').replace(/^[\d-]+ - /, ''))}</b> <span class="muted">${e(parts.join(' · '))}</span></li>`; };
-  $('problems').innerHTML = `<header><h2 id="problems-title">${plural(troubled(), 'song')} with a problem</h2><p class="muted">Found when tunedex checked the songs. They are in your library.</p></header>
+  const line = ([file, text]) => { // A file, a folder, "Artist / Album / Title", or only a text: a downloaded album has an ID.
+    if (file === text || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(file)) return `<li>${e(text || file)}</li>`;
+    const parts = file.split('/').map(part => part.trim()).filter(Boolean), name = parts.pop() || file;
+    return `<li><b>${e(name.replace(/\.\w{2,4}$/, '').replace(/^[\d-]+ - /, ''))}</b> <span class="muted">${e([parts.slice(-2).join(' · '), text].filter(Boolean).join(': '))}</span></li>`; };
+  $('problems').innerHTML = `<header><h2 id="problems-title">${plural(troubled(), 'problem')}</h2><p class="muted">What did not go well in the last task.</p></header>
     ${problemGroups().map(([title, g]) => `<section><h3>${e(title)} <small class="muted">${g.files.size}</small></h3><p class="muted">${e(g.about)}</p><ul>${[...g.files].map(line).join('')}</ul></section>`).join('')}
     <footer>${button('Close', 'outline', 'data-close')}</footer>`;
   $('problems').showModal();
@@ -511,8 +517,9 @@ function drawJob(now) {
   if (job.running) closed = false;
   const what = DOING[job.title] || (job.request || /download|better|repair/i.test(job.title) ? 'Searching Soulseek' : job.title), queue = queued().length;
   const who = job.request?.title || (doing.title === job.title && doing.who), albums = importing(),
-    count = job.after ? AFTER[job.after] : albums.length ? `${albums.filter(a => a.step in ENDS).length} of ${plural(albums.length, 'album')}` : job.total ? `${job.done} of ${plural(job.total, 'song')}` : '';
-  const end = job.running ? '' : job.stopping ? 'Stopped' : troubled() ? `${plural(troubled(), 'song')} with a problem` : job.failed ? 'Finished with problems, see the log' : 'Finished';
+    done = job.total ? `${job.done} of ${plural(job.total, job.unit || 'song')}` : '',
+    count = job.after ? [AFTER[job.after], done].filter(Boolean).join(', ') : albums.length ? `${albums.filter(a => a.step in ENDS).length} of ${plural(albums.length, 'album')}` : done;
+  const end = job.running ? '' : job.stopping ? 'Stopped' : job.failed && job.reason ? job.reason : troubled() ? `Finished with ${plural(troubled(), 'problem')}` : job.failed ? 'Finished with problems, see the log' : 'Finished';
   const news = job.title && !closed ? `${what}${who ? `, ${who}` : ''}: ${end || 'started'}` : '';
   if (news && news !== told) $('live').textContent = told = news;
   const html = starting && !job.running ? `<div><p class="what">Starting…</p></div><div></div>` : !job.title || closed ? '' : `<div><p class="what">${e(what)}</p> ${who ? `<p class="who">${e(who)}</p>` : ''}

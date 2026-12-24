@@ -9,7 +9,6 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -28,7 +27,7 @@ from mutagen import MutagenError
 from PIL import Image
 from send2trash import send2trash
 
-from . import auto, dedupe, discography, fingerprint, progress, soulseek, strays
+from . import auto, dedupe, discography, fingerprint, records, soulseek, strays
 from .backup import output_dir
 from .check import embedded_cover
 from .config import (
@@ -43,9 +42,10 @@ from .config import (
     verdicts_path,
     write_whole,
 )
+from .dedupe import quality_text
 from .hires import forget_no_hires, qobuz_search_url, record_no_hires, recorded_no_hires
 from .importer import pending_albums, skipped_albums
-from .playlist import search_words, title_key
+from .playlist import search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, still_downloading
 from .spectrum import Verdicts
@@ -125,9 +125,11 @@ class Job:
         self.thread: threading.Thread | None = None
         self.request: dict | None = None  # What the page asked for, if it can wait in the queue.
         self.waiting: list[tuple[str, object, dict]] = []
-        self.folders: list[str] = []  # Of the import that runs, with the file that says how far each one is.
-        self.progress: Path | None = None
-        self.problems: dict[str, list[str]] = {}  # What the check of the last task found: files by problem.
+        self.steps: dict[str, str] = {}  # Of the import that runs: how far each folder is.
+        self.after = ""  # What the import does once all albums are in: "lyrics" or "check".
+        self.problems: dict[str, list[dict]] = {}  # Of the last task, by name: {"path", "text"}.
+        self.unit = "song"  # What `done` and `total` count: songs or albums.
+        self.reason = ""  # Why the last task failed, if a command said it.
         self.queue_file: Path | None = None  # Keeps what runs or waits, for the next start.
         self.closed = False  # The server stops.
         self.number = 0  # Of the log: the page asks for the new lines of the one it has.
@@ -154,7 +156,7 @@ class Job:
                         self.interrupt(self.process)
                 return
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
-            self.stopping, self.process, self.request, self.problems = False, None, request, {}
+            self.stopping, self.process, self.request, self.problems, self.reason = False, None, request, {}, ""
             self.number, self.dropped = self.number + 1, 0
             self.save_queue()
 
@@ -227,25 +229,31 @@ class Job:
             with suppress(ProcessLookupError):  # It ended just now.
                 os.killpg(process.pid, signal.SIGINT)
 
+    def take(self, record: dict) -> None:
+        """A record of the command that runs."""
+        with self.lock:
+            if record["type"] == "problem":
+                self.problems.setdefault(record["problem"], []).append({"path": record["path"], "text": record["text"]})
+            elif record["type"] == "result":
+                self.reason = record["error"] or self.reason
+            elif (path := record["path"]) in self.steps:
+                self.steps[path] = records.later(self.steps[path], record["step"])
+            elif path is None:
+                self.after, self.done, self.total = record["step"], 0, 0
+            elif record["total"]:
+                self.done, self.total, self.unit = record["done"], record["total"], record["step"]
+
     def state(self, number: int = -1, known: int = 0) -> dict:
         """`number`, `known`: the log that the page has, and how many lines of it. It gets the others."""
         with self.lock:
             lines, dropped = list(self.lines), self.dropped
+            albums = [{"folder": folder, "step": step} for folder, step in self.steps.items()]
+            problems = {name: list(paths) for name, paths in self.problems.items()}
         count = dropped + len(lines)
         first = max(count - LOG_LINES, known if number == self.number and known <= count else 0, dropped)
-        path, folders = self.progress, self.folders
-        steps = progress.read(path)[0] if path else {}
-        return {"albums": [{"folder": folder, "step": steps.get(folder, "")} for folder in folders],
-                "after": steps.get("", ""),  # What the import does once all albums are in.
-                "problems": self.problems, "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
-                "number": self.number, "first": first, "lines": lines[first - dropped:], "done": self.done, "total": self.total,
+        return {"albums": albums, "after": self.after, "problems": problems, "reason": self.reason, "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
+                "number": self.number, "first": first, "lines": lines[first - dropped:], "done": self.done, "total": self.total, "unit": self.unit,
                 "request": self.request, "waiting": [request for _, _, request in self.waiting if request]}
-
-
-def quality_text(items: list) -> str:
-    """"24/96" for lossless albums, "24/96, 16/44.1" for mixed ones, "MP3" for lossy ones."""
-    kinds = sorted({(item.bitdepth or 0, item.samplerate or 0, item.format) for item in items}, reverse=True)
-    return ", ".join(dict.fromkeys(f"{bits}/{rate / 1000:g}" if bits else kind for bits, rate, kind in kinds))
 
 
 class Site:
@@ -318,7 +326,7 @@ class Site:
                               "notes": entry["notes"] if entry and not entry["ok"] else []})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
-                    suspects.append({"path": path, "album_id": album.id, "id": soulseek.song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
+                    suspects.append({"path": path, "album_id": album.id, "id": song_id(soulseek.suspect_song(item)), "title": item.title, "artist": album.albumartist, "album": album.album,
                                      "quality": quality_text([item]), "notes": entry["notes"], "ok": entry["ok"],
                                      "search": qobuz_search_url(album.albumartist, item.title)})
             known = by_id.get(album.id)
@@ -366,7 +374,7 @@ class Site:
         path = self.outputs / "missing.csv"
         if not path.exists() or not self.library_db.exists():
             return []
-        return [{"id": soulseek.song_id(song), "artist": (artist := next(iter(song.artists), "")), "album": song.album,
+        return [{"id": song_id(song), "artist": (artist := next(iter(song.artists), "")), "album": song.album,
                  "title": song.title, "search": search_words(artist, song.title)}
                 for song in soulseek.songs_of(path, self.read()[1])]
 
@@ -381,7 +389,7 @@ class Site:
             return {}
         downloads = discography.Downloads(self.library, self.library_db, self.sources)
         transfers = downloads.slskd.transfers(timeout=5)
-        states = {soulseek.song_id(song): state | {"title": song.title} for song in songs
+        states = {song_id(song): state | {"title": song.title} for song in songs
                   if (state := downloads.song_status(soulseek.progress(song, transfers)))}
         states |= {group: downloads.status(group, transfers) for group in downloads.record}
         hidden = discography.read_hidden(self.library_db)
@@ -391,8 +399,8 @@ class Site:
     def song_ids(self) -> tuple[set[str], set[str]]:
         """What `download --only` may name: the suspect tracks, and the missing songs."""
         items, path = self.read()[1], self.outputs / "missing.csv"
-        return ({soulseek.song_id(song) for song in soulseek.suspects_of(items, Verdicts(self.verdicts_record).entries)},
-                {soulseek.song_id(song) for song in soulseek.songs_of(path, items)} if path.exists() else set())
+        return ({song_id(song) for song in soulseek.suspects_of(items, Verdicts(self.verdicts_record).entries)},
+                {song_id(song) for song in soulseek.songs_of(path, items)} if path.exists() else set())
 
     def looking(self) -> list[dict]:
         """What nobody shared, with links to the shops."""
@@ -466,19 +474,12 @@ class Site:
             if job.stopping:
                 return 1
 
-            def shown(key: int) -> dict:
-                album, items = library.get_album(key), albums[key][2]
-                return {"id": key, "folder": str(items[0].filepath.parent), "artist": album.albumartist, "album": album.album,
-                        "year": album.original_year or album.year or 0, "tracks": len(items)}
             rows, left_out = [], 0
-            for key, kept, reasons, lost in found:
-                if body.get("force") is not True and any(len(albums[k][2]) < dedupe.release_total(albums[k][2]) for k in (key, kept)):
+            for row in found:
+                if body.get("force") is not True and any(len(albums[k][2]) < dedupe.release_total(albums[k][2]) for k in row[:2]):
                     left_out += 1
                     continue
-                there = {title_key(item.title): quality_text([item]) for item in albums[kept][2]}
-                songs = [{"title": item.title, "quality": quality_text([item]), "kept": there.get(title_key(item.title), "")}
-                         for item in sorted(albums[key][2], key=lambda item: (item.disc or 1, item.track or 0))]
-                rows.append(shown(key) | {"kept": shown(kept), "reasons": reasons, "lost": lost, "songs": songs})
+                rows.append(dedupe.row_data(library, albums, row))
             self.duplicates = rows
             job.lines.append(f"{len(rows)} duplicate album(s) found." + (f" {left_out} incomplete left out." if left_out else ""))
             return 0
@@ -617,31 +618,44 @@ class Site:
                      folders: list[str] | None = None) -> None:
         """Run tunedex commands one after the other as the job of the page. `request`: see Job.start.
         `folders`: the albums to import, whose progress the page shows."""
-        def work(job: Job) -> int:
-            with tempfile.TemporaryDirectory(prefix="tunedex-progress-") as temporary:
-                job.progress, job.folders = Path(temporary, "steps"), folders or []
-                try:
-                    return run(job, {progress.VARIABLE: str(job.progress)})
-                finally:
-                    for problem, names in progress.read(job.progress)[1].items():
-                        job.problems.setdefault(problem, []).extend(names)
-                    job.progress, job.folders = None, []
+        def work(job: Job) -> bool:
+            with job.lock:
+                job.steps, job.after = dict.fromkeys(folders or [], ""), ""
+            try:
+                # All of them run: one that failed says nothing about the next one.
+                return any([run(job, command) for command in commands])
+            finally:
+                with job.lock:
+                    job.steps, job.after = {}, ""
 
-        def run(job: Job, more: dict[str, str]) -> int:
-            code = 0
-            for command in commands:
-                if job.stopping:
-                    return 1
-                # A session of its own: stop() can then interrupt beets and ffmpeg with it.
-                job.process = subprocess.Popen([*TUNEDEX, *command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                               stderr=subprocess.STDOUT, text=True, errors="replace",
-                                               start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1", **more})
-                if job.stopping:  # Since the look above.
-                    job.interrupt(job.process)
-                for line in job.process.stdout:
+        def run(job: Job, command: list[str]) -> bool:
+            """Whether it failed."""
+            if job.stopping:
+                return True
+            # A session of its own: stop() can then interrupt beets and ffmpeg with it.
+            job.process = subprocess.Popen(
+                [*TUNEDEX, *command, "--json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, errors="replace", start_new_session=True, env=os.environ | {"PYTHONUNBUFFERED": "1", "NO_COLOR": "1"})
+            if job.stopping:  # Since the look above.
+                job.interrupt(job.process)
+            said = [""]
+
+            def log(process: subprocess.Popen) -> None:
+                for line in process.stderr:
                     job.lines.append(line.rstrip())
-                code = max(code, abs(job.process.wait()))
-            return code
+                    said[0] = line.strip() or said[0]
+            reader = threading.Thread(target=log, args=(job.process,))
+            reader.start()
+            outcome = None
+            for line in job.process.stdout:
+                if record := records.read(line):
+                    job.take(record)
+                    outcome = record.get("outcome")
+            reader.join()
+            code = job.process.wait()
+            if outcome is None and not job.stopping:  # Refused, with the reason as its last words. Or killed.
+                job.reason = said[0].removeprefix("tunedex: ") if code == 2 else "The task ended before it was done"
+            return outcome != "ok"
         self.job.start(title, work, request)
 
     def source_folders(self) -> list[Path]:
