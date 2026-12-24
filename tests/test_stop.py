@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 
 import pytest
 from beets.library import Library
@@ -13,6 +14,7 @@ from mediafile import MediaFile
 from test_tunedex import noise
 
 from tunedex import config, replaced
+from tunedex.pool import thread_pool
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 SLOW = """
@@ -146,3 +148,10 @@ def test_a_stop_between_the_copy_and_its_record(tmp_path):
     # Nothing is deleted.
     [kept] = replaced.replaced_dir(db).rglob("*.flac")
     assert kept.read_bytes() == whole[:5000]
+
+
+def test_a_stop_inside_a_lock_is_a_stop():
+    lock = threading.Lock()
+    with pytest.raises(KeyboardInterrupt), thread_pool(1), lock:
+        lock.release()  # As Condition.wait does; the signal comes before it has the lock again.
+        raise KeyboardInterrupt
