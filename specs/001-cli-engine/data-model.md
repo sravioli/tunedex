@@ -42,7 +42,9 @@ There is exactly one, and it is the last record. Without it the task was killed 
 ## MissingList
 
 `missing.csv` in the output folder of the library, as the page has it today, with Exportify's columns. Written
-only by `download` (by `missing`, as long as that exists), whole or not at all. An empty list is a file with only its header. No file: never looked for.
+only by a search of `download` (of `missing`, as long as that exists) that finished, whole or not at all. The last
+search counts, with the options that it had, such as `--live`. An empty list is a file with only its header.
+No file: never looked for.
 
 ## Setting
 
@@ -67,9 +69,10 @@ An album folder in a source.
 | Field | Type | Rule |
 |---|---|---|
 | `path` | string | Required. The folder |
-| `state` | string | Required. `new`, `skipped` (no sure match), `downloading` or `hidden` |
+| `state` | string | Required. `new`, `skipped` (no sure match, or its album is not in the library), `downloading` or `hidden` |
 
-- `new` to `skipped`: an import with `--auto` found no sure match.
+- `new` to `skipped`: an import with `--auto` found no sure match, or the album that its songs belong to is not in
+  the library.
 - `new` or `skipped` to `hidden`, and back: `inbox --hide` and `--show`.
 - Any but `downloading` to gone: imported, or `inbox --trash`. Refused if it is in the page's queue or holds
   other albums.

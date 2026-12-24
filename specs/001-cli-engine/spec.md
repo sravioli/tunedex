@@ -140,7 +140,8 @@ A person types a command from before the rework. tunedex tells them the new one.
 ### Edge Cases
 
 - **No library is set**: a command that needs one says so and names `tunedex setup`. Plain `tunedex` in a
-  terminal offers to start the setup.
+  terminal offers to start the setup. Without a terminal it ends like any other command: the page cannot
+  open without a library until it has a setup screen of its own, which is the next feature.
 - **The page already runs**: plain `tunedex` opens the running page instead of failing on the busy port.
 - **Another task changes the library**: the command says that it waits, and goes on when the other one ends.
   This also counts between the page and a terminal.
@@ -194,8 +195,8 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **FR-005**: `tunedex status` MUST show the folders that wait, skipped albums, missing songs, suspect
   songs, failed downloads and the state of the automatic import, from what tunedex already knows. It MUST
   NOT use the network, nor ask slskd. Failed downloads are the songs and albums that nobody shared, and the
-  albums that did not arrive whole and had to be asked for again. Without a list of missing songs it says that
-  nobody has looked yet.
+  albums that did not arrive whole, had to be asked for again and are still not complete.
+  Without a list of missing songs it says that nobody has looked yet.
 - **FR-006**: `tunedex download` MUST find the missing songs, show them and ask before it downloads.
   `--list` MUST stop after the list, and MUST still be able to write it as CSV or M3U. `--from FILE` MUST
   download the songs of any CSV with Exportify's columns instead. It asks only for missing songs that it found
@@ -232,9 +233,10 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **FR-017**: A command that removes albums, deletes files or moves source folders to the trash MUST show
   what it will do and ask first, unless `--yes` is given. `import`, `album better`, `album rematch`,
   `download --suspects`, `replaced --restore` and `backup --restore` do not ask about what they replace, as
-  now: it can be put back. All commands that remove or replace files or data MUST offer `--dry-run`, `playlist` too, except
-  `config`, which shows the present values, and
-  `album better` and `download`, which only ask for a download: the import after it has `--dry-run`.
+  now: it can be put back. All commands that remove or replace files or data, `playlist` too, MUST offer
+  `--dry-run`. The exceptions are `config` and `setup`, which show the present values; `auto`, where
+  `import --dry-run` shows the same; and `album better`, `download` and `discography --download`, which only
+  ask for a download: the import after it has `--dry-run`.
 - **FR-018**: `tunedex import SOURCE --auto --notify` and `tunedex auto` MUST keep their present behavior,
   including for the installed hook and timer.
 - **FR-019**: Ctrl+C, and Stop on the page, MUST let the file being written finish and leave the library
@@ -287,9 +289,10 @@ A person types a command from before the rework. tunedex tells them the new one.
 
 - **Users**: one person on one Linux computer. Sharing a library between people is out of scope.
 - **Reading stays direct**: the page may read the library, covers and spectrograms with shared functions,
-  without starting a command for each view. "Engine" covers changes and long tasks.
-- **The queue stays with the page**: a command in a terminal waits for a running task, but does not join the
-  page's queue.
+  without starting a command for each view. "Engine" covers changes and long tasks. Opening an artist counts as
+  reading, though the page remembers the artist, with the function that `discography ARTIST` uses.
+- **The queue stays with the page**, and so does Stop, which is Ctrl+C in a terminal: a command in a
+  terminal waits for a running task, but does not join the page's queue.
 - **Released together**: the page and the CLI always have the same version, so the records may change between
   versions as long as the documentation and the page change with them. Scripts can rely on the version number
   in each record.

@@ -16,7 +16,7 @@ Fields and their rules: [data-model.md](../data-model.md).
 ```json
 {"v": 1, "type": "progress", "step": "lookup", "path": "/music/in/Album", "done": null, "total": null}
 {"v": 1, "type": "problem", "problem": "no cover", "path": "Artist/2003 - Album/01-01 - Song.flac", "text": ""}
-{"v": 1, "type": "result", "command": "import", "outcome": "problems", "code": 1, "problems": 1, "error": null, "data": {"added": [], "skipped": []}}
+{"v": 1, "type": "result", "command": "import", "outcome": "problems", "code": 1, "problems": 1, "error": null, "data": {"added": [], "skipped": [], "videos": [], "dry_run": false}}
 ```
 
 ## Steps
@@ -71,4 +71,9 @@ As long as an old command still runs, it uses the name and the `data` of its new
 The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a
 warning, is a problem: the exit code stays 0.
 
-Every listed key is always there, empty if there is nothing.
+Every command that has `--dry-run` also gives `dry_run`, true or false. If it is true, nothing was changed, and the other
+keys say what would be.
+
+`--hide`, `--show`, `--fine` and `--not-fine` give only `changed`: the folders, IDs or files whose mark is different now.
+
+Every key listed for a form is always there, empty if there is nothing.
