@@ -13,7 +13,7 @@ from beets.library import Album, Library
 from . import replaced
 from .check import run_check
 from .config import BEET, make_config, run_beets, user_setting, verdicts_path, write_config
-from .importer import level_albums, wait_for_lock
+from .importer import level_albums, lock_library
 from .lyrics import lyrics_pass
 from .spectrum import Verdicts
 
@@ -31,14 +31,14 @@ def album_in(library: Library, folder: Path) -> Album:
 
 def remove_albums(root: Path, library_db: Path, album_ids: list[int]) -> list[int]:
     """Remove albums; their files go to the .replaced folder. Returns those that could not be removed."""
-    with tempfile.TemporaryDirectory(prefix="tunedex-remove-") as temp_name:
-        config_path = Path(temp_name) / "beets.yaml"
-        # force: quality_upgrade keep_all moves every removed file to `replaced` instead of deleting it.
-        config_path.write_text(make_config(root, library_db, force=True), encoding="utf-8")
-        # -p: only quality_upgrade, which keeps the files; -f: the caller has asked.
-        return [album_id for album_id in album_ids
-                if run_beets([*BEET, "-c", str(config_path), "-p", "quality_upgrade",
-                              "remove", "-a", "-d", "-f", f"id:{album_id}"])]
+    library, failed = Library(str(library_db), directory=str(root)), []
+    for album_id in album_ids:
+        try:
+            replaced.remove(library, root, replaced.replaced_dir(library_db), library.get_album(album_id))
+        except OSError as exc:
+            print(exc, file=sys.stderr)
+            failed.append(album_id)
+    return failed
 
 
 def confirm(question: str) -> bool:
@@ -49,7 +49,7 @@ def confirm(question: str) -> bool:
 
 
 def remove(root: Path, library_db: Path, data_dir: Path, folder: Path, yes: bool) -> int:
-    lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     album = album_in(Library(str(library_db), directory=str(root)), folder)
     name = f"{album.albumartist} - {album.album}"
     if not yes and not confirm(f"Remove {name}? Its files go to {replaced.replaced_dir(library_db)}"):
@@ -67,7 +67,7 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
     if not (found := RELEASE_ID.search(release.lower())):
         raise ValueError(f"not a MusicBrainz release ID or link: {release}")
     release = found[0]
-    lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     library = Library(str(library_db), directory=str(root))
     album = album_in(library, folder)
     name = f"{album.albumartist} - {album.album}"
@@ -133,7 +133,7 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         print(f"\n{sum(map(len, albums.values()))} file(s) in {folder}. --restore puts them back, --delete removes them for good.")
         return 0
 
-    lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     if delete:
         paths = chosen(delete)
         if not yes and not confirm(f"Delete {len(paths)} file(s) for good?"):

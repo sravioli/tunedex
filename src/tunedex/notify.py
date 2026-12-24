@@ -44,13 +44,17 @@ def import_and_notify(sources: list[Path], destination: Path, folders: list[Path
     code = 1
     try:
         code = run_import(sources, destination, folders, args, data_dir)
+    except KeyboardInterrupt:
+        code = 130
+        raise
     finally:  # Also when it crashed.
         library = Library(str(library_db), directory=str(destination)) if library_db.exists() else None
         ids = {item.album_id for item in library.items(added_since(started))} if library else set()
         imported = sorted(f"{album.album} by {album.albumartist}" if (album := id and library.get_album(id)) else "A song" for id in ids)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))
                    if folder not in known and folder.is_dir() and not still_downloading(folder)]
-        send(message(len(imported), len(waiting), code != 0))
+        failed = code not in (0, 130)  # A stop, as by a shutdown, is no problem.
+        send(message(len(imported), len(waiting) if code != 130 else 0, failed))
         if report:
-            report(imported, waiting, code != 0)
+            report(imported, waiting if code != 130 else [], failed)
     return code

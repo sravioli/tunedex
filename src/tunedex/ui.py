@@ -487,12 +487,10 @@ class Site:
         rows = {row["folder"]: row for row in self.duplicates_now(self.read()[2][0]) or []}
         if not folders or not set(folders) <= set(rows):
             raise ValueError("the library has changed: look for duplicate albums again")
-        for folder in folders:
-            seen = {folder}
-            while (folder := rows[folder]["kept"]["folder"]) in folders:
-                if folder in seen:
-                    raise ValueError("these albums hold the same songs: keep one of them")
-                seen.add(folder)
+        library = self.open_library()
+        albums = {str(items[0].filepath.parent): ("", "", items) for album in library.albums() if (items := list(album.items()))}
+        if dedupe.with_a_copy([(folder, rows[folder]["kept"]["folder"], [], rows[folder].get("lost", [])) for folder in folders], albums)[1]:
+            raise ValueError("these albums hold the same songs: keep one of them")
         self.run_commands("remove", *(["remove", folder, str(self.library), "--yes"] for folder in folders))
 
     def discography(self, artist: dict, fresh: bool) -> dict:

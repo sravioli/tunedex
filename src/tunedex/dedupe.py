@@ -14,7 +14,7 @@ from beetsplug.quality_upgrade import quality
 from . import fingerprint
 from .albums import confirm, remove_albums
 from .check import largest_overlaps
-from .importer import wait_for_lock
+from .importer import lock_library
 from .playlist import title_key
 from .replaced import replaced_dir
 from .text import version_kind
@@ -40,7 +40,7 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
     """
     titles = {key: (artist.casefold(), {title_key(item.title) for item in items})
               for key, (_, artist, items) in albums.items()}
-    redundant = []
+    redundant: dict = {}
     for key, (other, _) in sorted(largest_overlaps(titles).items()):
         if not titles[key][1] <= titles[other][1]:
             continue
@@ -78,28 +78,52 @@ def redundant_albums(albums: dict, keep: str | None = None, prefer: str = "delux
             if different:
                 reasons.append(f"its audio is another song than the kept copy: {', '.join(sorted(different))}")
         lost = sorted({item.title for item in removed_items if title_key(item.title) not in titles[kept][1]})
-        redundant.append((remove, kept, reasons, lost))
-    return redundant
+        # prefer "standard" finds a deluxe edition once for each smaller album.
+        if remove not in redundant or (len(reasons), len(lost)) < tuple(map(len, redundant[remove][2:])):
+            redundant[remove] = (remove, kept, reasons, lost)
+    return list(redundant.values())
+
+
+def with_a_copy(rows: list, albums: dict) -> tuple[list, list]:
+    """Split the rows of redundant_albums that are to be removed: those whose songs stay in an album that
+    is not removed itself, and the others. `lost` titles are known to go."""
+    titles = {key: {title_key(item.title) for item in items} for key, (_, _, items) in albums.items()}
+    chosen, dropped = {row[0]: row for row in rows}, []
+
+    def stays(key) -> bool:
+        seen, end = {key}, chosen[key][1]
+        while end in chosen and end not in seen:
+            seen.add(end)
+            end = chosen[end][1]
+        return end not in seen and titles[key] - {title_key(title) for title in chosen[key][3]} <= titles[end]
+    # One at a time: that this one stays may be enough for the others.
+    while (gone := next((key for key in chosen if not stays(key)), None)) is not None:
+        dropped.append(chosen.pop(gone))
+    return list(chosen.values()), dropped
 
 
 def run(library: Path, library_db: Path, data_dir: Path, *, dry_run: bool, force: bool, yes: bool,
         keep: str | None = None, prefer: str = "deluxe", fingerprints: bool = True) -> int:
-    lock = wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    lock = lock_library(library, library_db, data_dir)  # noqa: F841 (held until this process exits)
     beets_library = Library(str(library_db), directory=str(library))
     albums = {album.id: (f"{album.albumartist} - {album.album}", album.albumartist, list(album.items()))
               for album in beets_library.albums()}
     remove, refused = [], []
-    for key, kept, reasons, lost in redundant_albums(albums, keep, prefer,
-                                                       fingerprint.similarity if fingerprints else None):
+    rows = redundant_albums(albums, keep, prefer, fingerprint.similarity if fingerprints else None)
+    dropped = with_a_copy([row for row in rows if force or not row[2]], albums)[1]
+    for row in rows:
+        key, kept, reasons, lost = row
         line = f"  {albums[key][0]} ({len(albums[key][2])} tracks), keeping {albums[kept][0]}"
         if lost:
             line += f"\n    loses the tracks only it has: {', '.join(lost)}"
-        if reasons and not force:
+        if row in dropped:
+            refused.append(f"{line}\n    kept: the album with its songs is removed too")
+        elif reasons and not force:
             refused.append(f"{line}\n    kept: {'; '.join(reasons)}")
         else:
             remove.append((key, line + (f"\n    --force: {'; '.join(reasons)}" if reasons else "")))
     if refused:
-        print(f"Not removed, run with --force to remove them anyway ({len(refused)}):", *refused, sep="\n")
+        print(f"Not removed{'' if force else ', run with --force to remove them anyway'} ({len(refused)}):", *refused, sep="\n")
     if not remove:
         print("No album to remove." if not refused else "")
         return 0

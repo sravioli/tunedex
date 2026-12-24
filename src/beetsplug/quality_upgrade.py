@@ -17,8 +17,8 @@ and no other of the same name (tunedex uses it for songs that fill a hole).
 Replaced files are moved to `quality_upgrade.replaced_dir` (same
 relative path as in the library) instead of being deleted.
 
-The plugin turns on `duplicate_action: upgrade` itself, only after its patch is
-in place: if it fails to load, beets keeps the configured action (skip).
+The plugin turns on `duplicate_action: upgrade` (`remove` with keep_all) itself, only after
+its patch is in place: if it fails to load, beets keeps the configured action (skip).
 
 With `quality_upgrade.keep_all` (tunedex import --force), beets removes the old
 albums, and the plugin moves every removed file to `replaced_dir` instead of
@@ -89,8 +89,7 @@ class QualityUpgradePlugin(BeetsPlugin):
         if not (hasattr(tasks, "resolve_upgrade") and hasattr(tasks, "_item_dup_key")):
             raise RuntimeError("this beets version changed duplicate upgrades; update quality_upgrade")
         tasks.resolve_upgrade = self.resolve_upgrade
-        if not self.keep_all:
-            config["import"]["duplicate_action"] = "upgrade"
+        config["import"]["duplicate_action"] = "remove" if self.keep_all else "upgrade"
 
     def limit_duplicates(self, target: int) -> None:
         """Patch what beets takes for the same album: only `target` if set, else no other album of that name."""

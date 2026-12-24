@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import sys
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from . import auto, backup, dedupe, diff, discography, hires, importer, missing,
 from .check import run_check
 from .config import (
     CONFIG_PATH,
+    Failed,
+    Stopped,
     configured_library,
     organizer_data_dir,
     organizer_library_db,
@@ -29,16 +32,31 @@ from .scan import albums_of, audio_files, check_paths
 from .spectrum import Verdicts
 from .text import VERSIONS
 
+SYSTEM_STOPS = (signal.SIGTERM, signal.SIGHUP)
+
+
+def stop(*_) -> None:
+    """A shutdown, `systemctl stop` or a closed terminal: finish the file being written, like Ctrl+C."""
+    for name in SYSTEM_STOPS:
+        signal.signal(name, signal.SIG_IGN)  # Only once: a second Ctrl+C kills beets.
+    raise Stopped
+
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")  # A file name may not be UTF-8.
+    for name in SYSTEM_STOPS:
+        if signal.getsignal(name) != signal.SIG_IGN:  # nohup
+            signal.signal(name, stop)
     try:
         return run()
     except KeyboardInterrupt:
         print("\nInterrupted.", file=sys.stderr)
         return 130
+    except Failed as exc:
+        print(f"tunedex: {exc}", file=sys.stderr)
+        return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -351,6 +369,12 @@ def run() -> int:
     except (OSError, ValueError) as exc:  # tomllib.TOMLDecodeError is a ValueError.
         parser.error(f"Cannot read {CONFIG_PATH}: {exc}")
 
+    def refuse(exc: Exception):
+        """Wrong use, or a Failed on its way to main()."""
+        if isinstance(exc, Failed):
+            raise exc
+        parser.error(str(exc))
+
     def library_arg(value: Path | None, new: bool = False) -> Path:
         """A LIBRARY argument, or the configured library when it was left out."""
         if value is None:
@@ -393,7 +417,7 @@ def run() -> int:
                 print(f"Automatic import is on: {', '.join(map(str, sources))} to {destination}.")
                 return 0
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
         if user_setting("slskd_key"):
             try:
                 discography.repair(destination, organizer_library_db(destination), sources)
@@ -410,7 +434,7 @@ def run() -> int:
         try:
             folders = check_paths(library, args.source or user_sources(), old)
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
         return ui.run(*folders, args.port, not args.no_browser)
 
     if args.command == "hi-res":
@@ -443,14 +467,14 @@ def run() -> int:
                 return album_commands.rematch(library, library_db, data_dir, args.album, args.release, args.lyrics_jobs)
             return album_commands.manage_replaced(library, library_db, data_dir, args.restore, args.delete, args.yes)
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
 
     if args.command == "better":
         library, library_db = imported_library(args.library)
         try:
             return discography.better(args.album, library, library_db, user_sources())
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
 
     if args.command == "repair":
         library = library_arg(args.library, new=True)
@@ -459,14 +483,14 @@ def run() -> int:
                 return discography.retry(args.album, library, organizer_library_db(library), user_sources())
             return discography.repair(library, organizer_library_db(library), user_sources())
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
 
     if args.command == "discography":
         library = library_arg(args.library, new=True)  # A new library can start with this.
         try:
             return discography.run(args.artist, args.download, library, organizer_library_db(library), user_sources())
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
 
     if args.command == "download":
         if args.suspects and args.library is None:
@@ -483,7 +507,7 @@ def run() -> int:
                     library_db, soulseek.song_id(song), None if found else
                     {"title": song.title, "artist": next(iter(song.artists), ""), "album": song.album}))
         except (OSError, ValueError) as exc:
-            parser.error(str(exc))
+            refuse(exc)
 
     if args.command == "backup":
         library = library_arg(args.library)
@@ -491,7 +515,7 @@ def run() -> int:
             return backup.run(library, organizer_library_db(library), args.output and args.output.expanduser(),
                               args.restore and args.restore.expanduser())
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
 
     if args.command == "dedupe":
         library, library_db = imported_library(args.library)
@@ -505,7 +529,7 @@ def run() -> int:
         library_db = organizer_library_db(library)
         # A folder never imported by this script has no DB to keep in sync.
         sync_db = library_db.exists()
-        lock = importer.wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+        lock = importer.lock_library(library, library_db, data_dir)  # noqa: F841 (held until this process exits)
         config_path = write_config(library, library_db)
         return int(not lyrics_pass(config_path, sorted(audio_files(library)), args.lyrics_jobs, args.force,
                                    sync_db=sync_db))
@@ -533,7 +557,7 @@ def run() -> int:
         try:
             destination, sources, _ = check_paths(args.destination, [args.source, *args.also], None)
         except ValueError as exc:
-            parser.error(str(exc))
+            refuse(exc)
         for source in sources:
             if not source.is_dir():
                 parser.error(f"Source directory does not exist: {source}")

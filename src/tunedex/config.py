@@ -23,6 +23,14 @@ def added_since(since: float) -> str:
     return f"added:{time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(since))}.."
 
 
+class Failed(ValueError):
+    """What was asked for is right, but cannot be done now. Exit code 1, not that of wrong use."""
+
+
+class Stopped(KeyboardInterrupt):
+    """The system asks tunedex to stop: like Ctrl+C, but only this process may have got the signal."""
+
+
 def run_beets(command: list[str], **popen_options) -> int:
     """Run a beets command that writes files or the database, and return its exit code.
 
@@ -32,7 +40,9 @@ def run_beets(command: list[str], **popen_options) -> int:
     process = subprocess.Popen(command, **popen_options)
     try:
         return process.wait()
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as exc:
+        if isinstance(exc, Stopped):
+            process.terminate()  # beetsplug/clean_stop.py makes it a clean stop.
         print("\nWaiting for beets to stop (press Ctrl+C again to kill it)...", file=sys.stderr, flush=True)
         try:
             process.wait()
@@ -136,10 +146,10 @@ replaygain:
     library_yaml = json.dumps(str(library_db), ensure_ascii=False)
     # Per-library state file: the global one would let dry runs mark albums as imported.
     statefile_yaml = json.dumps(str(library_db.with_suffix(".state.pickle")), ensure_ascii=False)
-    # Idempotent default: skip albums already imported (quality_upgrade switches
-    # this to a per-track upgrade once it is loaded); --force replaces them
-    # (quality_upgrade keep_all then keeps the old files).
-    duplicate_action = "keep" if rematch else "remove" if force else "skip"
+    # Idempotent default: skip albums already imported. quality_upgrade switches this once it is
+    # loaded: to a per-track upgrade, or with keep_all (--force) to a replacement of the album.
+    # Never "remove" here: without the plugin, beets would delete the old files for good.
+    duplicate_action = "keep" if rematch else "skip"
     incremental = "no" if force else "yes"
     # Preview imports in place and writes nothing; `beet move -p` then shows the paths.
     # Copies are reflinks (copy-on-write clones) where the filesystem allows it

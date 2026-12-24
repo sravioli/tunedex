@@ -21,6 +21,7 @@ from . import discography, progress, strays
 from .check import run_check
 from .config import (
     BEET,
+    Failed,
     added_since,
     make_config,
     organizer_library_db,
@@ -150,6 +151,19 @@ def wait_for_lock(data_dir: Path):
     return lock
 
 
+def lock_library(library: Path, library_db: Path, data_dir: Path):
+    """wait_for_lock, for what changes the library or its database. Not while its drive is not there: beets
+    would forget the albums, and an import would fill the empty folder that the drive leaves behind."""
+    lock = wait_for_lock(data_dir)
+    if library_db.exists():
+        files = [path for item in Library(str(library_db), directory=str(library)).items()
+                 if (path := item.filepath).is_relative_to(library)]
+        if files and not any(path.exists() for path in files):
+            raise Failed(f"none of the {len(files)} songs of the library are in {library}. Is its drive connected? "
+                         f"Nothing was changed. If the music is gone for good, move {library_db} away to start again.")
+    return lock
+
+
 IMPORT_LOG_GROUPS = {
     "skip": "Skipped, no confident match (run `tunedex retry` to choose one)",
     "asis": "Imported as-is, without a MusicBrainz match",
@@ -249,7 +263,7 @@ def finish_new_tracks(args: argparse.Namespace, destination: Path, library_db: P
     )
     if not newly_imported:
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")
-        return 1 if failed else 0
+        return 130 if interrupted else 1 if failed else 0
     if interrupted:
         print(f"Their lyrics and checks were skipped: run `tunedex lyrics {destination}` "
               "and `tunedex check`.")
@@ -290,7 +304,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], args: argpar
 
     library_db = organizer_library_db(destination)
     statefile = library_db.with_suffix(".state.pickle")
-    lock = None if args.dry_run else wait_for_lock(data_dir)  # noqa: F841 (held until this process exits)
+    lock = None if args.dry_run else lock_library(destination, library_db, data_dir)  # noqa: F841 (held until this process exits)
     if user_setting("slskd_key"):  # After the wait for the lock: more may have started since.
         try:
             coming = discography.arriving([strays.read_folder(album) for album in albums], destination, library_db, user_sources())

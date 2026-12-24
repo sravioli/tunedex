@@ -11,11 +11,13 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
+from . import replaced
 from .config import NO_HIRES_PATH, organizer_data_dir
 from .importer import wait_for_lock
 
 DATABASE = "library.db"
 MANIFEST = "tunedex.json"
+REPLACED = "library.replaced.json"
 # Beside the database. Not the .yaml: tunedex writes it again, and it may hold the Genius token.
 RECORDS = (".state.pickle", ".folders.json", ".auto.json", ".auto-runs.json", ".downloads.json", ".hidden.json", ".looking.json", ".audio.json", ".import.log")
 
@@ -42,6 +44,7 @@ def create(library: Path, library_db: Path, output: Path) -> None:
             for name, path in _paths(library_db).items():
                 if path.exists():
                     archive.write(path, name)
+            archive.writestr(REPLACED, json.dumps(replaced.read_record(replaced.replaced_dir(library_db))))
     temporary.replace(output)
 
 
@@ -57,6 +60,10 @@ def restore(library: Path, library_db: Path, backup: Path) -> None:
             with closing(sqlite3.connect(archive.extract(DATABASE, temp_name))) as source, \
                     closing(sqlite3.connect(library_db)) as target:
                 source.backup(target)
+            if REPLACED in names:
+                # The files themselves are not in the backup: what is known about those of today stays.
+                folder = replaced.replaced_dir(library_db)
+                replaced.write_record(folder, json.loads(archive.read(REPLACED)) | replaced.read_record(folder))
             for name, path in _paths(library_db).items():
                 if name in names:
                     path.parent.mkdir(parents=True, exist_ok=True)
