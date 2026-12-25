@@ -1906,9 +1906,9 @@ def test_import_goes_on_after_a_failed_copy(tmp_path):
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_stop_ends_an_import_that_measures_the_loudness(tmp_path):
     import signal
-    for number in range(8):
+    for number in range(32):
         noise(tmp_path / f"A{number}" / "1.flac", seconds=60, title="One", track=1, album=f"Alb{number}")
-    run = real_import(tmp_path, *(tmp_path / f"A{number}" for number in range(8)),
+    run = real_import(tmp_path, *(tmp_path / f"A{number}" for number in range(32)),
                       plugins="quality_upgrade,inline,replaygain,clean_stop")
     deadline = time.time() + 30
     while not list((tmp_path / "lib").rglob("*.flac")) and time.time() < deadline:
@@ -1918,7 +1918,7 @@ def test_stop_ends_an_import_that_measures_the_loudness(tmp_path):
         run.communicate(timeout=20)
     finally:
         run.kill()
-    assert len(list((tmp_path / "lib").rglob("*.flac"))) < 8
+    assert len(list((tmp_path / "lib").rglob("*.flac"))) < 32
 
 
 def test_the_quality_of_most_songs_comes_first():
