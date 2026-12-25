@@ -17,6 +17,7 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex auto`](#auto)                                       | Import new folders without you                           |
 | [`tunedex ui`](#ui)                                           | Open the page, with options                              |
 | [`tunedex album better FOLDER`](#album-better)                | Get a better copy of an album from Soulseek              |
+| [`tunedex album info FOLDER`](#album-info)                    | Show the credits, facts and tags of an album             |
 | [`tunedex album matches FOLDER...`](#album-matches)           | List the MusicBrainz releases that fit an album          |
 | [`tunedex album rematch FOLDER --release ID`](#album-rematch) | Tag an album again, as another release                   |
 | [`tunedex album edit FOLDER NAME=VALUE...`](#album-edit)      | Change tags by hand                                      |
@@ -38,6 +39,8 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex phone`](#phone)                                     | Keep a smaller copy of your library for the phone        |
 | [`tunedex backup`](#backup)                                   | Save or restore the data about your library              |
 | [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                              |
+| [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
+| [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
 
 ## Common options
 
@@ -153,6 +156,17 @@ These commands take the folder of the album.
 ### album better
 
 Downloads a better copy of a library album [from Soulseek](soulseek.md), if there is one.
+
+### album info
+
+Shows what tunedex knows about the album in FOLDER, and changes nothing:
+
+- who wrote, produced, mixed and played, and for a person who did only some of the songs, which ones
+- the original date, the barcode, the titles of the discs and the country of the artist
+- the folder that it was imported from, and the source of its cover
+- its pages at MusicBrainz, Discogs, Bandcamp, Spotify, Deezer and Tidal, if their IDs are known
+- the tags of each song in the database, and the value in the file where it differs
+- the other versions of each song in your library, such as a live one
 
 ### album matches
 
@@ -332,6 +346,34 @@ Saves the database, the import history and your marks in a zip file. `--restore 
 ### config
 
 Shows or changes the [settings](configuration.md).
+
+### search
+
+Lists the songs that fit QUERY. Plain words look in the names of the song, the artist and the album. A field with a value
+is more exact:
+
+```sh
+tunedex search "year:1990..1999 bitdepth:24"
+tunedex search 'producers:"Butch Vig"'
+tunedex search "genres:rock" --albums --output rock.csv
+```
+
+`tunedex album info` shows the names of the fields. The
+[beets documentation](https://beets.readthedocs.io/en/stable/reference/query.html) describes the whole search language.
+If a field does not exist, tunedex says so, and names the one that you perhaps meant. Before a search that begins with
+`-`, write `--`.
+
+| Option              | Effect                                 |
+| ------------------- | -------------------------------------- |
+| `--albums`          | List the albums of the songs that fit. |
+| `--output FILE.csv` | Also write the list to a file.         |
+
+`tunedex search "" --albums --output albums.csv` saves the list of all your albums.
+
+### stats
+
+Counts the songs, hours and size of your library, and its albums by decade, format, genre and country of the artist. With
+QUERY, it counts only the songs that fit, as for [`search`](#search).
 
 ## In scripts
 

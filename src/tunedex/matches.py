@@ -6,12 +6,11 @@ import logging
 import os
 import re
 import sys
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import records
-from .config import Failed, make_config, user_setting
+from .config import Failed, load_beets, make_config, user_setting
 from .scan import audio_files
 
 NEAR = 2  # Points. Only releases this close may change places: a fact of the folder is a hint, not a proof.
@@ -159,11 +158,9 @@ def song_list(items: list) -> str:
 
 
 def find(items: list, folders: list[Path], library: Path, artist: str = "", album: str = "", release: str = "") -> list[dict]:
-    from beets import plugins
     from beets.autotag import tag_album
     from beets.importer.tasks import ImportTask
 
-    plugins.load_plugins()
     source = ImportTask(None, [os.fsencode(folder) for folder in folders], items).source
     proposal = tag_album(source, search_artist=artist or source.artist, search_name=album or source.name,
                          search_ids=[release] if release else [])
@@ -191,12 +188,7 @@ def run(library: Path, library_db: Path, folders: list[Path], artist: str, album
     if only_songs:
         print(songs)
         return 0
-    from beets import config
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yaml") as config_file:
-        config_file.write(make_config(library, library_db, preview=True))
-        config_file.flush()
-        config.set_file(config_file.name)
-        config["import"]["timid"].get()  # Read the file while it exists.
+    load_beets(make_config(library, library_db, preview=True))
     logging.getLogger("beets").addHandler(errors := Errors())
     found = find(items, folders, library, artist, album, release)
     if not found and errors.said:  # A failed request is not "no such release".

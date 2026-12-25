@@ -88,6 +88,10 @@ DATA = {
     "lyrics": {"word": 0, "line": 0, "plain": 0, "none": 0, "kept": 0, "dry_run": False},
     "tags": {"songs": 0, "dry_run": False},
     "tags --from-files": {"changed": []},
+    "search": {"songs": [], "file": None},
+    "search --albums": {"albums": [], "file": None},
+    "stats": {"songs": 0, "seconds": 0, "bytes": 0, "by": {}},
+    "album info": {"album": None, "songs": []},
 }
 
 secrets: set[str] = set()  # The keys that were read from the settings: never in a record.

@@ -115,6 +115,8 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 dialog{color:var(--foreground);background:var(--background);border:1px solid var(--border)}
 #problems section{display:grid;gap:4px}#problems h3{font-weight:500}#problems ul{display:grid;gap:6px;margin-top:6px}#problems li{overflow-wrap:anywhere}#problems b{font-weight:400}
 #activity div:last-child{flex-wrap:wrap}
+#tags{max-height:calc(100dvh - 32px);overflow:auto}#tags h3{font-weight:500}#tags table{width:100%;table-layout:fixed;border-collapse:collapse}
+#tags :is(th,td){padding:8px;text-align:start;vertical-align:top;overflow-wrap:anywhere;border-bottom:1px solid var(--border)}#tags th{font-weight:500}
 dialog::backdrop{background:rgb(0 0 0/.65)}
 .box{margin:auto;width:820px;max-width:calc(100vw - 24px);padding:24px;border-radius:10px}
 .box[open]{display:grid;gap:16px}.box header{display:grid;gap:4px}
@@ -159,7 +161,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 .sub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:4px}.sub b{font-weight:500;flex:1}
 .marks>summary{padding:0 6px;height:28px;color:var(--muted-foreground)}.songs .marks{display:inline-block;margin:-4px 0}.songs .marks>div{white-space:normal}
 .choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}.choices>div{display:grid;gap:6px;justify-items:start}.choices img{width:100%;aspect-ratio:1;object-fit:contain;background:var(--muted);border-radius:6px}
-.songs.plain td:nth-child(2){width:100%}.songs.heard td:nth-child(5){text-align:end}
+.songs.plain td:nth-child(2){width:100%}.songs.heard td:nth-child(5){text-align:end}.songs.plain td:nth-child(2):last-child{text-align:start}
 /* The number becomes the play button under the pointer and with the keyboard. Without a pointer it always is one. */
 .number{display:inline-grid;place-items:center end;min-width:28px;margin:-6px 0;padding:6px 0;border-radius:6px;cursor:pointer;color:inherit}.number>*{grid-area:1/1}.number .icon{fill:currentColor;color:var(--foreground);opacity:0}
 .songs tr:hover .number .icon,.number:focus-visible .icon,.number[data-plays] .icon{opacity:1}.songs tr:hover .number>span:first-child,.number:focus-visible>span:first-child,.number[data-plays]>span:first-child{opacity:0}

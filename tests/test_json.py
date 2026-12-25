@@ -13,6 +13,7 @@ from beets.library import Library
 from test_tunedex import noise
 
 from tunedex import cli, config, discography, hires, importer, lyrics, missing, records, replaced, soulseek
+from tunedex.fields import open_library
 
 CONTRACT = Path(__file__).parents[1] / "specs/001-cli-engine/contracts/records.md"
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -89,6 +90,8 @@ def test_import(tmp_path, tunedex):
     # A made-up song has no cover. The network is not there.
     assert {one["problem"] for one in problems} == {"no cover"} and result["outcome"] == "problems"
     assert problems[0]["path"].startswith("Art/2001 - Good/") and Path(new).is_dir()
+    [song] = open_library(tmp_path / "lib", config.organizer_library_db(tmp_path / "lib")).items()
+    assert os.fsdecode(song.source_path) == str(source / "Art/Good/1.flac")
     good = [one["step"] for one in steps if one["path"] == str(source / "Art/Good")]
     assert [step for step in good if step in records.ENDS] == ["done", "unchanged"] and {"gain", "cover", "files"} <= set(good)
     assert [one["step"] for one in steps if one["path"] is None] == ["check"]
@@ -311,3 +314,25 @@ def test_an_error_nobody_expected_is_a_result_too(tmp_path, tunedex, monkeypatch
         tunedex("check")
     [result] = map(json.loads, capfd.readouterr().out.splitlines())
     assert (result["outcome"], result["code"], result["error"]) == ("failed", 1, "RuntimeError: a bug")
+
+
+def test_search_stats_and_album_info(tmp_path, tunedex):
+    folders = fill(tmp_path, ("Alb", ["One", "Two"], 16), ("Else", ["Three"], 24))
+    result, *_ = tunedex("search", "title:one")
+    [song] = result["data"]["songs"]
+    assert song == {"id": song["id"], "artist": "Art", "album": "Alb", "title": "One", "seconds": 1, "path": str(folders["Alb"] / "01-01 - One.flac")}
+    result, *_ = tunedex("search", "--albums", "-o", tmp_path / "list.csv", " -bitdepth:24")
+    [album] = result["data"]["albums"]
+    assert album == {"id": album["id"], "artist": "Art", "album": "Alb", "year": 2001, "tracks": 2, "quality": "16/44.1", "genres": [], "folder": str(folders["Alb"])}
+    assert result["data"]["file"] == str(tmp_path / "list.csv") and (tmp_path / "list.csv").read_text().splitlines()[1] == f"{album['id']},Art,Alb,2001,2,16/44.1,,{folders['Alb']}"
+    result, *_ = tunedex("search", "title:nobody")
+    assert result["outcome"] == "ok" and result["data"] == {"songs": [], "file": None}
+
+    result, *_ = tunedex("stats")
+    size = sum(path.stat().st_size for folder in folders.values() for path in folder.iterdir())
+    assert result["data"] == {"songs": 3, "seconds": 3, "bytes": size, "by": {"decade": {"2000s": 2}, "format": {"FLAC": 2}, "genre": {"": 2}, "country": {"": 2}}}
+    result, *_ = tunedex("stats", "bitdepth:24")
+    assert result["data"]["songs"] == 1
+
+    result, *_ = tunedex("album", "info", folders["Alb"])
+    assert (result["command"], result["data"]["album"]["album"], [song["title"] for song in result["data"]["songs"]]) == ("album info", "Alb", ["One", "Two"])

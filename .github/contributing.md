@@ -72,6 +72,7 @@ cog check main..HEAD
 | `src/tunedex/scan.py`                         | Finds the album folders in a source.                                                                       |
 | `src/tunedex/importer.py`                     | Runs beets imports and previews, and their summaries.                                                      |
 | `src/tunedex/strays.py`                       | Finds the folders that fill holes in an album, and folders with new songs.                                 |
+| `src/tunedex/facts.py`                        | The `search`, `stats` and `album info` commands: credits, links, tags, numbers.                            |
 | `src/tunedex/soulseek.py`                     | The `download` command: finds a copy on Soulseek with slskd.                                               |
 | `src/tunedex/missing.py`                      | How `download` finds the missing songs.                                                                    |
 | `src/tunedex/discography.py`                  | The `discography` command: an artist's albums, and their download.                                         |

@@ -12,7 +12,14 @@ While you have no library, the page shows only a setup screen. It saves everythi
   <img src="../.github/assets/library/dark.png" alt="The Library section: a grid of album covers, with a search field, filters and a menu for groups" width="1920">
 </picture>
 
-Your albums are here, with search, filters and groups.
+Your albums are here, with search, filters and groups. Live albums, EPs, compilations and other kinds have a mark, and
+their own filter if you have any.
+
+The search also takes a field with a value, such as `year:1990..1999`, as [`tunedex search`](commands.md#search) does. It
+then lists the songs too.
+
+"Numbers" counts your songs, hours and albums. After a search with a field, it counts only what fits. "Save the list of
+albums" there makes a CSV file of the same albums.
 
 ### An album
 
@@ -23,6 +30,10 @@ Your albums are here, with search, filters and groups.
 
 Press a cover to see the songs and the edition of the album. There you can play the songs, get a better copy, correct a
 wrong match, or remove the album.
+
+Beside the songs are facts about the edition, links to other services, and the credits. Press a name to see all songs of
+that person. "Show all tags" in the "More" menu lists the tags of each song, in the file and in the database, marks the
+differences, and names the other versions of the song in your library.
 
 ### Needs attention
 
