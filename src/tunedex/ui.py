@@ -61,7 +61,16 @@ from .hires import qobuz_search_url, recorded_no_hires
 from .importer import album_names
 from .lyrics.formats import timed_lines
 from .lyrics.tags import read_text
-from .playlist import as_wanted, missing_text, playlist_name, read_exportify, search_words, song_id
+from .playlist import (
+    as_wanted,
+    m3u8_entries,
+    missing_text,
+    playlist_name,
+    read_exportify,
+    rule_of,
+    search_words,
+    song_id,
+)
 from .replaced import Tracks, covers, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, is_video
 from .spectrum import SECONDS, Verdicts, start_of
@@ -119,6 +128,8 @@ TOOLS = {
     "better": ((), {}),
     "repair": ((), {}),
     "search": ((), {}),
+    "rule": ((), {}),
+    "mix": ((), {}),
 }
 ALBUM_LIST = "albums.csv"  # What "Save the list" writes.
 
@@ -350,6 +361,8 @@ class Job:
                 self.problems.setdefault(record["problem"], []).append({"path": record["path"], "text": record["text"]})
             elif record["type"] == "result":
                 self.reason = record["error"] or self.reason
+                for note in record.get("notes", ()):  # The task has still worked.
+                    self.problems.setdefault(note["kind"], []).append({"path": None, "text": note["text"]})
             elif (path := record["path"]) in self.steps:
                 self.steps[path] = records.later(self.steps[path], record["step"])
             elif path is None:
@@ -447,7 +460,7 @@ class Site:
             "hidden": [{"folder": str(folder), "name": folder.name} for folder in inbox.hidden_folders(self.library_db) if folder.is_dir()],
             "hiddenDownloads": self.hidden_downloads(),
             "left": self.left(have), "job": self.job_state(number, known),
-            "replaced": self.replaced(), "wanted": self.wanted(),
+            "replaced": self.replaced(), "rules": self.rules(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
             "automatic": {"last": auto.last_look()} if automatic else None, "results": self.results,
             "imports": sorted([*self.imported, *auto.read_runs(self.library_db)], key=lambda run: -run["when"]),
@@ -499,7 +512,7 @@ class Site:
                 "types": list(album.albumtypes or []), "country": countries.get(album.id, ""),  # That of the artist.
                 "holes": inbox.hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((bits for bits, _, _ in kinds), default=0),
-                "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []),
+                "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []), "broad": query.broad((album.genres or [""])[0]),
                 "added": album.added or 0, "edition": {name: value for name, value in (
                     ("media", items[0]["media"] if items else ""), ("country", album.country), ("label", album.label),
                     ("number", album.catalognum), ("note", album.albumdisambig)) if value and value != "[none]"},
@@ -540,6 +553,11 @@ class Site:
             return not (row["downloading"] or taken & set(row["folders"]) or any(
                 unknown or name in asked or (downloads or {}).get(name, {}).get("state") in held for name in row["downloads"]))
         return [row | {"ready": ready(row)} for row in rows]
+
+    def rules(self) -> list[dict]:
+        """The smart playlists that the person made from a search."""
+        return [{"name": path.stem, "rule": rule, "songs": len(m3u8_entries(path.read_text(encoding="utf-8", errors="replace"), path.parent))}
+                for path in sorted(self.library.glob("*.m3u8")) if (rule := rule_of(path)) is not None]
 
     def replaced(self) -> list[dict]:
         """The replaced files, per album folder, with what the library has in their place."""
@@ -920,6 +938,10 @@ class Site:
             if not user_setting("listenbrainz_user"):
                 raise ValueError("enter your ListenBrainz name in Settings first")
             return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
+        if tool == "rule":  # The space: as for "search".
+            return self.run_commands(tool, ["search", self.named, f" {body['query']}", f"--save={body['name']}"])
+        if tool == "mix":
+            return self.run_commands(tool, ["playlist", self.named, f"--mix={int(body['minutes'])}", *(f"--{name}={value}" for name in ("rule", "name") if (value := body.get(name)))])
         if tool == "search":  # The space: a search that begins with - is no option. "--" would hide the --json that follows.
             return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
         if tool == "backup":
@@ -1151,7 +1173,7 @@ class Site:
         try:
             return make(query.songs(library, text) if library else [])
         except query.WrongQuery as exc:
-            return {"error": str(exc), "meant": exc.meant}
+            return {"error": str(exc), "meant": exc.meant, "wrong": exc.wrong}
 
     def waiting_folder(self, name: str) -> Path | None:
         """A folder of a source, or one that an import skipped. No other folder."""

@@ -688,22 +688,32 @@ def hires_command(
     return hires.run(*imported_library(library), open_links, include_all)
 
 
-@command("playlist", "Make a playlist from a Spotify playlist, or smart playlists", form=marked("playlist", "smart", "listenbrainz"))
+@command("playlist", "Make a playlist from a Spotify playlist, or smart playlists", form=marked("playlist", "smart", "listenbrainz", "mix"))
 def playlist_command(
     csv: Annotated[Path | None, typer.Argument(metavar="CSV", help="The playlist, exported with Exportify (default: export it now)")] = None,
     library: LibraryOption = None,
     output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE", help="Where to write the playlist (default: NAME.m3u8 in the library)")] = None,
     name: Annotated[str | None, typer.Option("--name", help="Playlist name (default: the CSV file name)")] = None,
     smart: Annotated[bool, typer.Option("--smart", help=(
-        "Make one of the songs of the last 30 days, one of the 24-bit songs and one for each genre, and update them after each import. Deleting them all ends that"))] = False,
+        "Make one of the songs of the last 30 days, one of the 24-bit songs and one for each genre and broad genre, and update them after each import. Deleting them all ends that"))] = False,
     listenbrainz: Annotated[bool, typer.Option("--listenbrainz", help="Make the playlists that ListenBrainz has for you now, from the songs of the library (needs `listenbrainz_user` in the settings)")] = False,
+    mix: Annotated[int | None, typer.Option("--mix", metavar="MINUTES", min=1, show_default=False, help="Make a playlist of this length in random order, with the same chance for each artist")] = None,
+    rule: Annotated[str | None, typer.Option("--rule", metavar="QUERY", show_default=False, help="For --mix: only songs that fit, as for `tunedex search`")] = None,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Update an existing playlist without asking")] = False,
     dry_run: OnlySay = False,
 ) -> int:
     """Read a Spotify playlist exported as CSV with Exportify (https://exportify.net) and write an M3U8 playlist of the matching
     library tracks, with paths relative to the playlist file (Namida reads them). Lists the tracks not in the library. Without CSV,
     open Exportify in the browser and wait for the CSV in the downloads folder."""
-    one_of(smart=smart, listenbrainz=listenbrainz)
+    one_of(smart=smart, listenbrainz=listenbrainz, mix=mix is not None)
+    if rule is not None and mix is None:
+        raise WrongUse("--rule goes with --mix.")
+    if mix is not None:
+        if csv or output:
+            raise WrongUse("--mix takes the songs from the library: leave out the CSV and --output.")
+        root, library_db = imported_library(library)
+        with wrong_use(), importer.lock_library(root, library_db, organizer_data_dir()):
+            return playlist.mix(root, library_db, mix, rule or "", name, yes, dry_run)
     if (smart or listenbrainz) and (csv or output or name):
         raise WrongUse(f"--{'smart' if smart else 'listenbrainz'} makes its own playlists: leave out the CSV, --output and --name.")
     root, library_db = imported_library(library)
@@ -777,12 +787,15 @@ def search_command(
     library: LibraryOption = None,
     albums: Annotated[bool, typer.Option("--albums", help="List the albums of the songs that fit")] = False,
     output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE.csv", help="Also write the list to this file")] = None,
+    save: Annotated[str | None, typer.Option("--save", metavar="NAME", show_default=False, help="Make the smart playlist NAME of it: it follows the search, until you delete its file")] = None,
 ) -> int:
-    """List the songs that fit, in the search language of beets. Changes nothing."""
+    """List the songs that fit, in the search language of beets."""
+    if output and save is not None:
+        raise WrongUse("--output and --save do not go together.")
     if output and output.suffix.lower() != ".csv":
         raise WrongUse("--output writes CSV: name a .csv file.")
     with wrong_use():
-        return facts.search(*imported_library(library), query, albums, output and output.expanduser())
+        return facts.search(*imported_library(library), query, albums, output and output.expanduser(), save)
 
 
 @command("stats", "Count the songs, hours and albums of the library")

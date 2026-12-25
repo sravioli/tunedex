@@ -339,6 +339,8 @@ with Exportify.
 | ---------------- | --------------------------------------------------------------------------------------------- |
 | `--smart`        | Make [playlists that stay up to date](playlists.md#smart-playlists) without you.              |
 | `--listenbrainz` | Make the playlists that [ListenBrainz](playlists.md#playlists-from-listenbrainz) has for you. |
+| `--mix MINUTES`  | Make [a mix](playlists.md#a-mix) of that length.                                              |
+| `--rule QUERY`   | For `--mix`: only songs that fit this [search](#search).                                      |
 
 ### phone
 
@@ -373,6 +375,7 @@ If a field does not exist, tunedex says so, and names the one that you perhaps m
 | ------------------- | -------------------------------------- |
 | `--albums`          | List the albums of the songs that fit. |
 | `--output FILE.csv` | Also write the list to a file.         |
+| `--save NAME`       | Make a [playlist that follows the search](playlists.md#playlists-that-follow-a-search). |
 
 `tunedex search "" --albums --output albums.csv` saves the list of all your albums.
 

@@ -1,5 +1,8 @@
 """Searches by field (007)."""
 
+import ast
+import re
+
 import pytest
 from test_tunedex import library_item
 
@@ -26,6 +29,13 @@ def library(tmp_path):
     ('producers:"john lange"', ["Psycho"]), ("plays:5..", ["Psycho"]), ("year:1800", []), ("muse year+", ["Sunburn", "Re:Stacks", "Psycho"])])
 def test_searches(library, text, titles):
     assert [item.title for item in query.songs(library, text)] == titles
+
+
+def test_the_examples_of_the_page(library):
+    from tunedex import ui
+    script = (ui.PAGE / "page.js").read_text()
+    examples = [text for text, _ in ast.literal_eval(re.search(r"^const EXAMPLES = (\[\[.*\]\]);$", script, re.MULTILINE)[1])]
+    assert len(examples) > 5 and [query.songs(library, text) for text in examples]
 
 
 @pytest.mark.parametrize(("text", "said", "meant"), [

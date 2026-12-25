@@ -442,6 +442,21 @@ def test_smart_playlists_are_current_in_the_copy(world):
     assert "Low/New.opus" in (world.to / "24-bit.m3u8").read_text() and "Low/New.flac" in (world.root / "24-bit.m3u8").read_text()
 
 
+def test_only_songs_that_fit_the_rule(world):
+    world.run()
+    everything = world.there()
+    config.save_user_settings(config.read_settings() | {"phone_rule": "bitdepth:24"})
+    code, _, data = world.run()
+    fitting = world.there()
+    assert code == 0 and fitting < everything and len(data["removed"]) == len(everything) - len(fitting)
+    for rule, said in (("bitdept:24", "Did you mean 'bitdepth'"), ("year:1800", "no song fits")):
+        config.save_user_settings(config.read_settings() | {"phone_rule": rule})
+        code, text, _ = world.run()
+        assert code == 1 and said in text and world.there() == fitting, rule
+    config.save_user_settings(config.read_settings() | {"phone_rule": ""})
+    assert world.run()[0] == 0 and world.there() == everything
+
+
 # ---- To the phone
 
 ADB = """#!/bin/sh

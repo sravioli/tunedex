@@ -62,15 +62,15 @@
 
 **Goal**: rules as playlists. **Independent test**: row 4 of `quickstart.md`.
 
-- [ ] T028 [P] [US4] Test in `tests/test_rules.py`: a rule is made, kept current, empty but there, wrong but untouched with a note, gone with its file; a name that is taken; the order of the rule; the three fixed kinds as before; it reaches the phone without our lines
-- [ ] T029 [P] [US4] Test in `tests/test_query.py`: broad genres, one that the tree lacks, a song with two genres of one broad genre, a broad genre with only one exact genre; a mix within its minutes, each artist in it
-- [ ] T030 [P] [US4] Test in `tests/test_phone.py`: a phone rule; a wrong one, and one that fits no song, stop before anything is removed; and none again
-- [ ] T031 [US4] `broad` and `mix` in `src/tunedex/query.py`, from `genres-tree.yaml` and `random_objs` of beets (needs T029)
-- [ ] T032 [US4] `Smart.rule` of `data-model.md` in `smart` and `refresh` of `src/tunedex/playlist.py`, and "All ..." for broad genres (needs T005, T028, T031)
-- [ ] T033 [US4] `Setting.phone_rule` of `data-model.md` in `src/tunedex/config.py` and `songs_of` of `src/tunedex/phone.py` (needs T005, T030)
-- [ ] T034 [US4] `search --save`, `playlist --mix`, `--rule`, and broad genres in `stats`, in `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T032, T031)
-- [ ] T035 [US4] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: fields in the search with help and "Did you mean", "Save as playlist", "Shuffle", "A mix", `broad` in `/api/state`, grouping by it, a row for each rule, the phone rule in Settings; tests in `tests/test_page.py` and `tests/test_accessibility.py` (needs T033, T034)
-- [ ] T036 [US4] Documents (those named at the top), all tests, commit (needs T035)
+- [X] T028 [P] [US4] Test in `tests/test_rules.py`: a rule is made, kept current, empty but there, wrong but untouched with a note, gone with its file; a name that is taken; the order of the rule; the three fixed kinds as before; it reaches the phone without our lines
+- [X] T029 [P] [US4] Test in `tests/test_query.py`: broad genres, one that the tree lacks, a song with two genres of one broad genre, a broad genre with only one exact genre; a mix within its minutes, each artist in it
+- [X] T030 [P] [US4] Test in `tests/test_phone.py`: a phone rule; a wrong one, and one that fits no song, stop before anything is removed; and none again
+- [X] T031 [US4] `broad` and `mix` in `src/tunedex/query.py`, from `genres-tree.yaml` and `random_objs` of beets (needs T029)
+- [X] T032 [US4] `Smart.rule` of `data-model.md` in `smart` and `refresh` of `src/tunedex/playlist.py`, and "All ..." for broad genres (needs T005, T028, T031)
+- [X] T033 [US4] `Setting.phone_rule` of `data-model.md` in `src/tunedex/config.py` and `songs_of` of `src/tunedex/phone.py` (needs T005, T030)
+- [X] T034 [US4] `search --save`, `playlist --mix`, `--rule`, and broad genres in `stats`, in `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T032, T031)
+- [X] T035 [US4] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: fields in the search with help and "Did you mean", "Save as playlist", "Shuffle", "A mix", `broad` in `/api/state`, grouping by it, a row for each rule, the phone rule in Settings; tests in `tests/test_page.py` and `tests/test_accessibility.py` (needs T033, T034)
+- [X] T036 [US4] Documents (those named at the top), all tests, commit (needs T035)
 
 ## Phase 7: User Story 5 - Correct by hand (P2)
 

@@ -16,11 +16,12 @@ from mediafile import MediaFile, UnreadableFileError
 
 from beetsplug.more_tags import MEDIA
 
-from . import query, records
+from . import playlist, query, records
 from .albums import album_in
-from .config import Failed, write_whole
+from .config import Failed, organizer_data_dir, write_whole
 from .dedupe import quality_of
 from .fields import open_library
+from .importer import lock_library
 
 CREDITS = ("composers", "lyricists", "arrangers", "performers", "conductors", "producers", "engineers", "mixers", "djmixers", "remixers")
 PERFORMER = re.compile(r"(.+?) \((.+)\)")  # "Abe Cunningham (drums (drum set))", as more_tags writes it.
@@ -134,6 +135,7 @@ def stats(items: list[Item]) -> dict:
         "decade": lambda songs: f"{year // 10}0s" if (year := first(songs, "original_year") or first(songs, "year")) else "",
         "format": lambda songs: Counter(item.format for item in songs).most_common(1)[0][0],
         "genre": lambda songs: (first(songs, "genres") or [""])[0],  # The first one, as the groups of the page.
+        "broad genre": lambda songs: query.broad((first(songs, "genres") or [""])[0]),
         "country": lambda songs: first(songs, "artist_country") or "",
     }
     by = {kind: Counter(map(of, albums.values())) for kind, of in kinds.items()}
@@ -162,7 +164,7 @@ def table(rows: list[dict]) -> str:
     return output.getvalue()
 
 
-def search(root: Path, library_db: Path, text: str, only_albums: bool, output: Path | None) -> int:
+def search(root: Path, library_db: Path, text: str, only_albums: bool, output: Path | None, save: str | None = None) -> int:
     """List the songs that fit, or their albums, and write the list to `output`."""
     library = open_library(root, library_db)
     items = query.songs(library, text)
@@ -182,6 +184,11 @@ def search(root: Path, library_db: Path, text: str, only_albums: bool, output: P
             raise Failed(f"cannot write {output}: {exc}") from exc
         records.data(file=str(output))
         print(f"The list: {output}")
+    if save is not None:
+        with lock_library(root, library_db, organizer_data_dir()):
+            path = playlist.save_rule(root, library_db, save, text)
+        records.data(file=str(path))
+        print(f"The playlist: {path}\nIt follows this search from now on. Deleting the file ends that.")
     return 0
 
 

@@ -10,7 +10,7 @@ import re
 import sys
 import time
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import redirect_stdout, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,8 +18,9 @@ from pathlib import Path
 import platformdirs
 from beets.library import Item, Library
 
-from . import ask, records
+from . import ask, query, records
 from .config import Failed, write_whole
+from .fields import open_library
 from .text import norm_match, strip_edition
 
 # Exportify has renamed some columns over the years: each field lists the names it has used.
@@ -324,6 +325,8 @@ def show_close(results: list[tuple[Wanted, Track | None, str]], library: Path) -
 # ---- Smart playlists
 
 SMART = "#TUNEDEX:smart"  # In every playlist that tunedex keeps current. Only these are replaced or removed.
+RULE = "#TUNEDEX:rule "  # Then the search whose songs the playlist has.
+MIX = "#TUNEDEX:mix"  # In a mix: the next one of that name takes its place.
 LATEST = "Added in the last 30 days"
 
 
@@ -340,9 +343,91 @@ def is_smart(path: Path, mark: str = SMART) -> bool:
     return False
 
 
+def rule_of(path: Path) -> str | None:
+    """The search of a smart playlist that the person made. None: it is one of the fixed kinds, or no smart one."""
+    if not is_smart(path):
+        return None
+    with path.open(encoding="utf-8", errors="replace") as file:
+        return next((line.removeprefix(RULE).strip() for line in (file.readline() for _ in range(4)) if line.startswith(RULE)), None)
+
+
+def _there(items: Iterable[Item], library: Path) -> list[Item]:
+    return [item for item in items if item.filepath.is_relative_to(library) and item.filepath.is_file()]
+
+
+def _text(path: Path, name: str, items: list[Item], *marks: str) -> str:
+    """The playlist, with our lines below its name."""
+    tracks = [(Wanted(item.title, [item.artist], item.album, item.length, ""), Track(item.title, "", item.album, item.length, set(), item.filepath, (0, 0))) for item in items]
+    first, title, *songs = m3u8_text(path, name, tracks).split("\n")
+    return "\n".join((first, marks[0], title, *marks[1:], *songs))
+
+
+def _changed(path: Path, text: str) -> bool:
+    return not path.exists() or path.read_text(encoding="utf-8", errors="replace") != text
+
+
+def follow_rules(library: Path, library_db: Path, dry_run: bool = False) -> list[str]:
+    """Bring the playlists with a rule up to date, and return their names. One whose rule is no longer right stays as it is."""
+    known, found = open_library(library, library_db), []
+    for path in sorted(library.glob("*.m3u8")):
+        if (rule := rule_of(path)) is None:
+            continue
+        found.append(path.name)
+        try:
+            items = _there(query.songs(known, rule), library)
+        except query.WrongQuery as exc:
+            records.note("rule", f"The playlist {path.stem} stays as it is. {exc}")
+            continue
+        name = next(line.strip().removeprefix("#PLAYLIST:") for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.startswith("#PLAYLIST:"))
+        if not dry_run and _changed(path, text := _text(path, name, items, SMART, RULE + rule)):
+            write_whole(path, text)
+        print(f"{path.name}: {len(items)} song(s)")
+    return found
+
+
+def _named(library: Path, name: str) -> Path:
+    if not file_name(name).strip():
+        raise ValueError("the playlist needs a name")
+    return library / f"{file_name(name)}.m3u8"
+
+
+def save_rule(library: Path, library_db: Path, name: str, rule: str) -> Path:
+    """Make the smart playlist of a search."""
+    path = _named(library, name := " ".join(name.split()))
+    if len(rule.splitlines()) > 1:
+        raise ValueError("the search must be one line")
+    if other := next((one for one in library.glob("*.m3u8") if one.name.casefold() == path.name.casefold()), None):
+        raise ValueError(f"there is a playlist {other.stem} already: choose another name, or delete its file first")
+    items = _there(query.songs(open_library(library, library_db), rule), library)
+    write_whole(path, _text(path, name, items, SMART, RULE + rule.strip()))
+    return path
+
+
+def mix(library: Path, library_db: Path, minutes: int, rule: str, name: str | None, assume_yes: bool, dry_run: bool) -> int:
+    """Make a playlist of songs in random order, of all that fit `rule`."""
+    name = " ".join((name or f"Mix of {minutes} minutes").split())
+    path = _named(library, name)
+    if is_smart(path):
+        raise ValueError(f"{path.name} is a smart playlist, which tunedex keeps up to date. Choose another --name")
+    items = query.mix(_there(query.songs(open_library(library, library_db), rule), library), minutes)
+    if not items:
+        raise Failed("no song fits, so there is no mix")
+    text = _text(path, name, items, MIX)
+    if path.exists() and not is_smart(path, MIX):
+        confirm_update(path, path.read_text(encoding="utf-8", errors="replace"), text, assume_yes or dry_run)
+    records.data(dry_run=dry_run)
+    if not dry_run:
+        write_whole(path, text)
+        records.data(file=str(path))
+    for item in items:
+        print(f"  {item.artist} - {item.title}")
+    print(f"\n{len(items)} song(s), {round(sum(item.length or 0 for item in items) / 60)} minutes: {path}")
+    return 0
+
+
 def smart_lists(library: Path, library_db: Path) -> dict[str, list[Item]]:
-    """Each smart playlist with its songs."""
-    items = [item for item in Library(str(library_db), directory=str(library)).items() if item.filepath.is_relative_to(library) and item.filepath.is_file()]
+    """Each smart playlist of the fixed kinds with its songs."""
+    items = _there(open_library(library, library_db).items(), library)
     items.sort(key=lambda item: ((item.albumartist or "").casefold(), item.year or 0, (item.album or "").casefold(), item.album_id or 0, item.disc or 0, item.track or 0))
     since, newest = time.time() - 30 * 86400, {}
     latest = [item for item in items if (item.added or 0) >= since]
@@ -350,13 +435,22 @@ def smart_lists(library: Path, library_db: Path) -> dict[str, list[Item]]:
         newest[item.album_id] = max(newest.get(item.album_id, 0), item.added)
     lists = {LATEST: sorted(latest, key=lambda item: -newest[item.album_id]), "24-bit": [item for item in items if (item.bitdepth or 0) >= 24]}
     genres: dict[str, tuple[str, list[Item]]] = {}  # Two spellings may be one file on a phone.
+    below: dict[str, set[str]] = {}  # The exact genres of each broad one.
+
+    def add(name: str, item: Item) -> str:
+        key = file_name(name).casefold()
+        found = genres.setdefault(key, (name, []))[1]
+        if not found or found[-1].id != item.id:
+            found.append(item)
+        return key
     for item in items:
         for genre in dict.fromkeys(genre.strip() for genre in item.genres or ()):
             if genre:
-                name = f"Genre - {genre}"
-                found = genres.setdefault(file_name(name).casefold(), (name, []))[1]
-                if not found or found[-1].id != item.id:
-                    found.append(item)
+                add(f"Genre - {genre}", item)
+                below.setdefault(add(f"All {query.broad(genre)}", item), set()).add(genre.casefold())
+    for key, exact in below.items():
+        if len(exact) < 2:  # The same songs as in the exact one.
+            del genres[key]
     return lists | dict(sorted(genres.values()))
 
 
@@ -368,32 +462,34 @@ def smart(library: Path, library_db: Path, dry_run: bool = False) -> int:
     made = set()
     for name, items in smart_lists(library, library_db).items():
         path = library / f"{file_name(name)}.m3u8"
-        if path.exists() and not is_smart(path):
+        if path.exists() and (not is_smart(path) or rule_of(path) is not None):
             print(f"{path.name} is a playlist of yours, so it stays as it is.")
             continue
         if not items and name != LATEST:
             continue
         made.add(path.name)
-        tracks = [(Wanted(item.title, [item.artist], item.album, item.length, ""), Track(item.title, "", item.album, item.length, set(), item.filepath, (0, 0))) for item in items]
-        text = m3u8_text(path, name, tracks).replace("\n", f"\n{SMART}\n", 1)
-        if not dry_run and (not path.exists() or path.read_text(encoding="utf-8", errors="replace") != text):
+        if not dry_run and _changed(path, text := _text(path, name, items, SMART)):
             write_whole(path, text)
         print(f"{path.name}: {len(items)} song(s)")
     for path in library.glob("*.m3u8"):
         # samefile: a disk that knows no upper and lower case, and a genre that is spelled in another way now.
-        if path.name not in made and is_smart(path) and not dry_run and not any(path.samefile(library / name) for name in made):
+        if path.name not in made and is_smart(path) and rule_of(path) is None and not dry_run and not any(path.samefile(library / name) for name in made):
             path.unlink()
-    records.data(files=sorted(made))
+    records.data(files=sorted([*made, *follow_rules(library, library_db, dry_run)]))
     return 0
 
 
 def refresh(library: Path, library_db: Path) -> None:
     """Bring the smart playlists up to date if the person has any. Deleting them all ends that. A failure is no failure of the task."""
-    if not any(map(is_smart, library.glob("*.m3u8"))):
+    rules = [rule_of(path) for path in library.glob("*.m3u8") if is_smart(path)]
+    if not rules:
         return
     try:
         with redirect_stdout(io.StringIO()):
-            smart(library, library_db)
+            if None in rules:  # A search that was saved brings no other playlists.
+                smart(library, library_db)
+            else:
+                follow_rules(library, library_db)
     except (OSError, Failed) as exc:
         records.note("playlist", f"The smart playlists could not be brought up to date: {exc}")
 

@@ -86,7 +86,7 @@ def song(title, number=1, notes=()):
 def album(number, title, **more):
     return {"id": number, "folder": f"/lib/Muse/{title}", "release": ID.format(number), "artistId": ID.format(9), "artist": "Muse", "album": title, "year": 1999,
             "tracks": 2, "quality": "16/44.1", "vinyl": False, "holes": ["3"], "fakes": 1, "bits": 16, "songs": [song("Uno", 1, ["stops at 16.0 kHz"]), song("Two", 2)],
-            "genres": ["rock"], "rating": 0, "favorite": False, "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "types": ["album"], "country": "GB", "search": "https://www.qobuz.com/search?q=muse"} | more
+            "genres": ["rock"], "broad": "Rock", "rating": 0, "favorite": False, "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "types": ["album"], "country": "GB", "search": "https://www.qobuz.com/search?q=muse"} | more
 
 
 def suspect(number, on, ok=False):
@@ -135,7 +135,7 @@ STATE = {
     "job": {"title": "Download", "running": True, "stopping": False, "failed": False, "number": 1, "first": 0, "lines": [], "done": 0, "total": 0, "unit": "song", "albums": [], "after": "",
             "problems": {}, "reason": "", "request": wait("download", "Song A", songs=["a"]), "stuck": [wait("better", f"Stuck {at}", folder=f"s{at}", error="no slskd") for at in (1, 2)],
             "waiting": [wait("download", "Song B", songs=["b"]), wait("download", "Song C", songs=["c"]), wait("import", "New D", folders=["/in/D"]), wait("import", "New E", folders=["/in/E"])], "asked": {}},
-    "replaced": [old(1, "Showbiz"), old(2, "Drones")], "wanted": [{"id": "Muse / Drones / Lost", "title": "Lost", "artist": "Muse", "album": "Drones"}, {"id": "Muse / Absolution / Gone", "title": "Gone", "artist": "Muse", "album": "Absolution"}],
+    "rules": [{"name": f"Rule <i>{at}", "rule": f"year:199{at}..", "songs": at} for at in (1, 2)], "replaced": [old(1, "Showbiz"), old(2, "Drones")], "wanted": [{"id": "Muse / Drones / Lost", "title": "Lost", "artist": "Muse", "album": "Drones"}, {"id": "Muse / Absolution / Gone", "title": "Gone", "artist": "Muse", "album": "Absolution"}],
     "noHires": ["Muse - Absolution"], "duplicates": [double(1, "Showbiz"), double(2, "Drones")],
     "settings": {"path": "/config.toml", "auto": False, "values": {"library": "/lib", "source": "/in", "old": "/old", "keep": "", "prefer": "", "slskd_url": "", "slskd_key": True, "genius_token": True}},
     "automatic": None, "imports": [{"when": 1.7e9 + at * 1e5, "added": [], "waiting": ["/in/Four"], "failed": False, "log": f"l{at}"} for at in (1, 2)],
@@ -748,7 +748,7 @@ def test_the_inbox_shows_the_folders():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "mix", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
@@ -847,11 +847,11 @@ def test_a_search_with_a_field_asks_tunedex():
     search = ANSWERED + "answers['/api/search'] = %s; form.find = %s; draw(); const before = view(); await settle(); return [before, view(), asked_for];"
     before, html, asked = page(search % ({"songs": [12], "albums": [1]}, json.dumps('producers:"Paul"')))
     assert "Searching" in before and [name for name, _ in asked] == ["/api/search"]
-    assert 'href="#album/1"' in html and 'href="#album/2"' not in html and Names(html).found == ["Play: Two, Showbiz"]
-    _, html, _ = page(search % (json.dumps({"error": "There is no field 'yera'. Did you mean 'year'? <b>", "meant": "year"}), "'yera:1999'"))
+    assert 'href="#album/1"' in html and 'href="#album/2"' not in html and Names(html).found[-1] == "Play: Two, Showbiz"
+    _, html, _ = page(search % (json.dumps({"error": "There is no field 'yera'. Did you mean 'year'? <b>", "meant": "year", "wrong": "yera"}), "'yera:1999'"))
     assert "Did you mean &#39;year&#39;? &#60;b&#62;" in html
     _, html, _ = page(search % ({"songs": [], "albums": []}, "'year:1800'"))
-    assert "Nothing fits" in html and Names(html).found == ["Clear the search"]
+    assert "Nothing fits" in html and Names(html).found[-1] == "Clear the search" and "Save as playlist" not in Names(html).found
     _, html, asked = page(search % ({"songs": [], "albums": []}, "'drones'"))
     assert asked == [] and 'href="#album/2"' in html and 'href="#album/1"' not in html
 
@@ -876,3 +876,26 @@ def test_the_numbers():
     assert all(text in html for text in ("2.0 hours", "3.0 GB", "1990s", "Unknown year", "&#60;i&#62;rock", "United Kingdom", "Unknown country", 'href="/file?name=albums.csv"'))
     assert Names(html).found == ["Save the list of albums"]
     assert "albums.csv" not in page("return pages.playlists('');", files=files)
+
+
+# ---- Searches that stay (007, story 4)
+
+def test_a_wrong_field_offers_the_right_one():
+    code = """form.find = 'yera:1995 bitdepth:24 -yera:1996'; answers.search = {path: PATHS.search(fieldSearch()), data: {error: "There is no field 'yera'.", meant: 'year', wrong: 'yera'}}; return pages.library('');"""
+    html = page(code)
+    assert "Search for year:1995 bitdepth:24 -year:1996" in Names(html).found and "Save as playlist" not in Names(html).found
+
+
+def test_a_search_can_be_saved_and_shuffled():
+    code = """form.find = 'year:1999'; unfolded.add('rule'); answers.search = {path: PATHS.search(fieldSearch()), data: {songs: [11], albums: [1]}}; const html = pages.library('');
+      return [html, shuffled().map(s => s.title), (form.find = '', pages.library(''), shuffled().length)];"""
+    html, songs, everything = page(code)
+    assert everything == 6
+    assert "Save as playlist" in Names(html).found and 'id="rule-name"' in html and songs == ["Uno"]
+    assert {"How to search by field", "Shuffle"} <= {name.removeprefix("?") for name in Names(html).found}
+
+
+def test_the_rules_are_listed():
+    html = page("return pages.playlists('');")
+    assert "Show songs: Rule <i>1" in Names(html).found and "year:1991.. · 1 song" in html and "Rule <i>" not in html
+    assert "Rock" in page("form.group = 'broad'; return pages.library('');")

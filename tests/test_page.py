@@ -125,13 +125,25 @@ def test_the_page_runs_the_real_command(site, tmp_path):
     assert subprocess.run([*ui.TUNEDEX, "check", f"--library={tmp_path / 'gone'}", "--json"], capture_output=True, check=False).stdout == b""
 
 
+def test_a_note_is_shown_though_the_task_worked(site, monkeypatch):
+    instead_of_tunedex(monkeypatch, """
+with records.recording("import", "--json" in sys.argv):
+    records.note("rule", "The playlist Mine stays as it is.")
+    raise SystemExit(records.result(0))
+""")
+    site.run_commands("Import", ["import"])
+    site.job.thread.join(10)
+    state = site.job.state()
+    assert state["problems"] == {"rule": [{"path": None, "text": "The playlist Mine stays as it is."}]} and not state["failed"]
+
+
 def test_the_page_has_a_text_for_every_name():
     script = (ui.PAGE / "page.js").read_text()
 
     def keys(name):
         table = re.search(rf"^const {name} = \{{(.*?)\}};", script, re.MULTILINE | re.DOTALL)[1]
         return {quoted or plain for quoted, plain in re.findall(r"(?:'([^']+)'|(?<![\w'])(\w+)): ?(?=[\['])", table)}
-    assert set(records.PROBLEMS) <= keys("PROBLEMS")
+    assert {*records.PROBLEMS, *records.NOTES} <= keys("PROBLEMS")
     assert {check.FOREIGN, check.LEFT} <= keys("WARNINGS")
     assert keys("ENDS") == set(records.ENDS)
     assert set(records.STEPS) - {"song", "album"} <= keys("STEPS") | keys("ENDS") | keys("AFTER")

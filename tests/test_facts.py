@@ -96,6 +96,6 @@ def test_numbers(library, tmp_path):
     add(library, tmp_path, "B", {"length": 1, "format": "MP3"}, year=2001)
     found = facts.stats(list(library.items()))
     assert found == {"songs": 3, "seconds": 151, "bytes": 9, "by": {
-        "decade": {"1990s": 1, "2000s": 1}, "format": {"FLAC": 1, "MP3": 1}, "genre": {"": 1, "Rock": 1}, "country": {"": 1, "GB": 1}}}
+        "decade": {"1990s": 1, "2000s": 1}, "format": {"FLAC": 1, "MP3": 1}, "genre": {"": 1, "Rock": 1}, "broad genre": {"": 1, "Rock": 1}, "country": {"": 1, "GB": 1}}}
     assert facts.stats(list(library.items("album:A")))["songs"] == 2
-    assert facts.stats([]) == {"songs": 0, "seconds": 0, "bytes": 0, "by": {"decade": {}, "format": {}, "genre": {}, "country": {}}}
+    assert facts.stats([]) == {"songs": 0, "seconds": 0, "bytes": 0, "by": {"decade": {}, "format": {}, "genre": {}, "broad genre": {}, "country": {}}}

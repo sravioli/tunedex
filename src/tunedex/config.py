@@ -357,7 +357,7 @@ def user_sources() -> list[Path]:
 
 
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", *SECRETS)
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "phone_rule", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", *SECRETS)
 PREFERENCES = ("deluxe", "standard")
 QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
 CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no"), "prefer_original": ("yes", "no")}
@@ -500,6 +500,12 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
     if values.get("phone") and values["phone"] != now.get("phone") and not Path(values["phone"]).expanduser().is_dir():
         raise ValueError(f"phone: no such directory: {values['phone']}")
     new = now | values
+    if (rule := values.get("phone_rule")) and rule != now.get("phone_rule") and new.get("library") and (library_db := organizer_library_db(Path(new["library"]))).exists():
+        from . import fields, query  # They need this module.
+        try:
+            query.check(fields.open_library(Path(new["library"]), library_db), rule)
+        except query.WrongQuery as exc:
+            raise ValueError(f"phone_rule: {exc}") from exc
     if {"library", "source", "old", "phone"} & set(values) and isinstance(new.get("phone"), str) and new["phone"] and new.get("library"):
         old = new.get("old")
         check_phone(Path(new["phone"]), Path(new["library"]), [Path(one) for one in listed(new.get("source"))], Path(old) if old else None)

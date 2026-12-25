@@ -84,6 +84,8 @@ ACTIONS = {
     "run clear, dry-run": ({"dry-run": True}, ["inbox", "--clear", "--dry-run"]),
     "run clean": ({}, ["check", "--clean", "--yes"]),
     "run clean, dry-run": ({"dry-run": True}, ["check", "--clean", "--dry-run"]),
+    "run rule": ({"query": "title:Two", "name": "Mine"}, ["search", "title:Two", "--save", "Mine"]),
+    "run mix": ({"minutes": "5", "rule": "title:Two", "name": "Mine"}, ["playlist", "--mix", "5", "--rule", "title:Two", "--name", "Mine"]),
     "run smart": ({}, ["playlist", "--smart"]),
     "run listenbrainz": ({"yes": True}, ["playlist", "--listenbrainz", "--yes"]),
     "run phone": ({}, ["phone"]),

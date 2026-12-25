@@ -18,6 +18,10 @@ their own filter if you have any.
 The search also takes a field with a value, such as `year:1990..1999`, as [`tunedex search`](commands.md#search) does. It
 then lists the songs too.
 
+"?" beside the search shows examples. "Save as playlist" makes a
+[playlist that follows the search](playlists.md#playlists-that-follow-a-search), and "Shuffle" plays what is shown in
+random order.
+
 "Numbers" counts your songs, hours and albums. After a search with a field, it counts only what fits. "Save the list of
 albums" there makes a CSV file of the same albums.
 

@@ -36,14 +36,16 @@ All are written whole and count as empty when absent. The first two are in `back
 
 ```text
 #EXTM3U
-#PLAYLIST:Nineties
 #TUNEDEX:smart
+#PLAYLIST:Nineties
 #TUNEDEX:rule year:1990..1999 year+
 ```
 
 `refresh` reads the rule from the file. A rule that is no longer right keeps the file as it is and is a note in the result ([commands.md](contracts/commands.md)). Without a rule line: one of the fixed kinds, as now. The fixed kinds are only made by `playlist --smart`, and get the three of story 6 when there are plays.
 
 `refresh` ran only if a smart playlist was there; that stays.
+
+A mix has the line `#TUNEDEX:mix`: the next mix of that name takes its place without a question. The copy for the phone has none of our lines.
 
 Broad genres: "All Metal", beside "Genre - Metal", and only if the library has at least two exact genres below it. With `--smart`, as the other fixed kinds.
 

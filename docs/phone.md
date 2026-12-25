@@ -27,6 +27,8 @@ tunedex phone              # again after an import: makes only new or changed so
 - tunedex copies lossy songs as they are, and never encodes them twice.
 - The playlists of the library folder are in the copy too, with the names that the songs have there.
 - Songs that left the library leave the copy too.
+- With `phone_rule`, only songs that fit that [search](commands.md#search) are in the copy, for example
+  `tunedex config phone_rule=rating:3..`. If the search is wrong or no song fits, the copy stays as it is.
 - Files that tunedex did not put there stay, and tunedex never replaces them.
 
 ## Send it to the phone

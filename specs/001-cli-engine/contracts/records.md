@@ -73,6 +73,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `discover --saved` | `saved` (ID, kind, name) |
 | `playlist` | `file`, `change` (created, updated or same), `missing`, `found` (as `missing`, with the number of the song in the library, and how it was found: isrc, title or close title) |
 | `playlist --smart` | `files` |
+| `playlist --mix` | `file` |
 | `playlist --listenbrainz` | `playlists` (name, file, missing, found: the last two as for a checked playlist; a song can also be found by its recording) |
 | `phone` | `made`, `removed`, `size`, `sent`, `deleted` |
 | `backup` | `file` |
@@ -84,7 +85,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `album cover` | `covers` (number, source, width, height, link) or `cover` (the file) |
 | `covers` | `changed`, `not_found` (folders) |
 | `mark` | `songs` (files) |
-| `search` | `songs` (number in the library, artist, album, title, seconds, path), `file` (the CSV, or null) |
+| `search` | `songs` (number in the library, artist, album, title, seconds, path), `file` (the CSV or the playlist, or null) |
 | `search --albums` | `albums` (number, artist, album, year, tracks, quality, genres, folder), `file` |
 | `stats` | `songs`, `seconds`, `bytes`, `by`: how many albums of each decade, format, genre and country of the artist; an empty name stands for unknown |
 | `album info` | `album` (number, artist, album, folder; credits: by field, each name, with what they played and the titles of their songs, none if all; links; and only if known: original date, barcode, titles of the discs, country of the artist, folders it came from, source of the cover), `songs` (number, disc, track, title, path, tags: name, value in the file or null if it cannot be read, value in the database, whether they differ; versions: other recordings of the same work in the library) |

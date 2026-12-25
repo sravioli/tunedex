@@ -81,6 +81,7 @@ DATA = {
     "discover --unsave": _CHANGED,
     "discover --saved": {"saved": []},
     "playlist": {"file": None, "change": None, "missing": [], "found": [], "dry_run": False},
+    "playlist --mix": {"file": None, "dry_run": False},
     "playlist --smart": {"files": [], "dry_run": False},
     "playlist --listenbrainz": {"playlists": [], "dry_run": False},
     "phone": {"made": [], "removed": [], "size": 0, "sent": 0, "deleted": 0, "dry_run": False},

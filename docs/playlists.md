@@ -53,10 +53,29 @@ The page keeps the last playlist, and checks it again each time you open it.
 
 - "Added in the last 30 days"
 - "24-bit"
-- one playlist for each genre
+- one playlist for each genre, such as "Genre - Nu Metal"
+- one for each broad genre with at least two genres in it, such as "All Metal"
 
-Each import and each phone copy updates them, until you delete them all. If a playlist of yours has one of these
-names, it stays as it is.
+Each change of the library and each phone copy updates them, until you delete them all. If a playlist of yours has one
+of these names, it stays as it is.
+
+### Playlists that follow a search
+
+```sh
+tunedex search "year:1990..1999 rating:4.." --save "Best of the nineties"
+```
+
+This playlist has the songs that fit the [search](commands.md#search), in its order. New songs that fit join it by
+themselves. Delete the file to end that. On the page, search in Library and use "Save as playlist".
+
+If a later version of tunedex no longer understands a search, the playlist stays as it is, and tunedex says so.
+
+## A mix
+
+`tunedex playlist --mix 60` makes a playlist of 60 minutes in random order. Each artist has the same chance, however
+many songs you have of them. `--rule "genres:jazz"` takes only songs that fit a search, and `--name NAME` gives it another
+name. A new mix takes the place of the last one with its name. On the page, use "A mix" in Playlists, or "Shuffle" in
+Library to play what is shown in random order.
 
 ## Playlists from ListenBrainz
 

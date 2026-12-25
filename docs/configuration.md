@@ -28,6 +28,7 @@ slskd" tries its address and key before you save.
 | `prefer`            | The edition of an album to keep, `deluxe` or `standard`: the default of `--prefer` for `dedupe`.                                                                           |
 | `phone`             | The folder for [the copy for the phone](phone.md).                                                                                                                         |
 | `phone_quality`     | The quality of that copy.                                                                                                                                                  |
+| `phone_rule`        | Only songs that fit this [search](commands.md#search) are in that copy, such as `rating:3..`.                                                                              |
 | `listenbrainz_user` | Your name at ListenBrainz, for [its playlists](playlists.md#playlists-from-listenbrainz).                                                                                  |
 | `slskd_url`         | The address of slskd. The default is `http://127.0.0.1:5030`.                                                                                                              |
 | `slskd_key`         | The API key of slskd (see [Soulseek](soulseek.md#connect-slskd)).                                                                                                          |

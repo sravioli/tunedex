@@ -330,7 +330,7 @@ def test_search_stats_and_album_info(tmp_path, tunedex):
 
     result, *_ = tunedex("stats")
     size = sum(path.stat().st_size for folder in folders.values() for path in folder.iterdir())
-    assert result["data"] == {"songs": 3, "seconds": 3, "bytes": size, "by": {"decade": {"2000s": 2}, "format": {"FLAC": 2}, "genre": {"": 2}, "country": {"": 2}}}
+    assert result["data"] == {"songs": 3, "seconds": 3, "bytes": size, "by": {"decade": {"2000s": 2}, "format": {"FLAC": 2}, "genre": {"": 2}, "broad genre": {"": 2}, "country": {"": 2}}}
     result, *_ = tunedex("stats", "bitdepth:24")
     assert result["data"]["songs"] == 1
 

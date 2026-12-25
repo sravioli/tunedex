@@ -23,15 +23,15 @@ from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path, PurePosixPath
 
-from beets.library import Library
 from mediafile import Image as Picture
 from mediafile import ImageType, MediaFile, UnreadableFileError
 from mutagen import File as MutagenFile
 from PIL import Image
 
-from . import ask, playlist, records
+from . import ask, playlist, query, records
 from .check import embedded_cover, need_drive
-from .config import BEET, Failed, check_phone, locks, make_config, phone_mount, run_beets, write_whole
+from .config import BEET, Failed, check_phone, locks, make_config, phone_mount, run_beets, user_setting, write_whole
+from .fields import open_library
 
 RECORD = ".tunedex-phone.json"
 NEW = ".tunedex-new"  # The files that are being made. Not under their name before they are whole.
@@ -146,7 +146,7 @@ def remove(folder: Path, name: str) -> None:
 def songs_of(library: Path, library_db: Path, quality: str) -> tuple[list[Song], list[str]]:
     """The songs of the library, and those whose file is not there."""
     found, gone = [], []
-    for item in sorted(Library(str(library_db), directory=str(library)).items(), key=lambda item: item.path):
+    for item in sorted(open_library(library, library_db).items(), key=lambda item: item.path):
         path = item.filepath
         if not path.is_relative_to(library):  # An import was cut off.
             continue
@@ -327,10 +327,26 @@ def make(songs: list[Song], library: Path, library_db: Path, folder: Path, recor
 
 # ---- Playlists
 
+def left_out(library: Path, library_db: Path) -> set[str]:
+    """The songs that do not fit the setting `phone_rule`. Fails before anything is removed if the rule is wrong, or fits none."""
+    if not (rule := user_setting("phone_rule")):
+        return set()
+    known = open_library(library, library_db)
+    try:
+        fitting = {item.id for item in query.songs(known, rule)}
+    except query.WrongQuery as exc:
+        raise Failed(f"phone_rule in the settings: {exc} The copy stays as it is.") from exc
+    if not fitting:
+        raise Failed(f"no song fits phone_rule in the settings ({rule}), so the copy stays as it is")
+    return {os.path.relpath(item.filepath, library) for item in known.items() if item.id not in fitting}
+
+
 def for_copy(text: str, library: Path, record: dict) -> str:
     """The playlist with the names that the songs have in the copy. Songs that are not there are left out."""
     lines, about = [], []
     for line in text.removesuffix("\n").split("\n"):  # Not splitlines: a name may hold what that takes for the end of a line.
+        if line.startswith("#TUNEDEX:"):  # Of no use there.
+            continue
         if not line.strip() or line.startswith("#"):
             (about if line.startswith("#EXTINF") else lines).append(line)
             continue
@@ -414,12 +430,14 @@ def copy(library: Path, library_db: Path, folder: Path, quality: str, dry_run: b
     songs, gone = songs_of(library, library_db, quality)
     if not songs:
         raise Failed("the library has no songs, so the copy stays as it is")
+    outside = left_out(library, library_db)
+    songs, gone = [song for song in songs if song.key not in outside], [key for key in gone if key not in outside]
     for key in gone:
         records.problem("not on the phone", library / key)
         print(f"Not in its place in the library: {key}")
     # Neither in the database nor on the disk: a new database or a part of a drive must not empty the copy.
     known = {song.key for song in songs} | set(gone)
-    left = [key for key in record["songs"] if key not in known and not os.path.lexists(library / key)]
+    left = [key for key in record["songs"] if key in outside or key not in known and not os.path.lexists(library / key)]
     taken = {song.key for song in named(songs, record, folder, left)}
     for song in songs:
         if song.key in taken:
