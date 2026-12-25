@@ -1,0 +1,50 @@
+---
+name: github-release
+run-name: Perform release from latest tag
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create a GitHub release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # `tunedex -V` prints the version of pyproject.toml: refuse a tag that differs from it.
+      # The tag reaches the shell as data (env), never as script text.
+      - name: Check the package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match the pyproject.toml version $version"
+            exit 1
+          fi
+
+      # Third-party actions get a write token here, so they are pinned by commit.
+      # Dependabot moves the SHA and the version comment together.
+      - name: Check commits
+        uses: cocogitto/cocogitto-action@9a9fe03b31c47444290c0d7f9b1ee1b44ee13f20 # v4.1.0
+        with:
+          command: check
+
+      - name: Generate changelog
+        env:
+          TAG: ${{ github.ref_name }}
+        run: cog changelog --at "$TAG" --template remote > GITHUB_CHANGELOG.md
+
+      - name: Upload github release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          body_path: GITHUB_CHANGELOG.md
+          tag_name: ${{ github.ref_name }}

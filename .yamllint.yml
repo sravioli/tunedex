@@ -1,0 +1,14 @@
+---
+# Shared yamllint configuration.
+extends: default
+
+ignore: [.venv]
+
+rules:
+  line-length: disable
+  document-start: disable
+  # "on:" in workflows is a key, not a boolean.
+  truthy:
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
