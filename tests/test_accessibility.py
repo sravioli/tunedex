@@ -855,7 +855,7 @@ def test_the_inbox_shows_the_folders():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="([\w-]+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff", "share-acoustid"], ["playlist", "listenbrainz", "concert", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff", "share-acoustid", "share-musicbrainz"], ["playlist", "listenbrainz", "concert", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 

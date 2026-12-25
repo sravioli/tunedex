@@ -511,7 +511,7 @@ ALONE = {
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
     "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
-    "server": 2, "share acoustid": 2, "share acoustid --yes": 2, "share nowhere": 2,
+    "server": 2, "share acoustid": 2, "share musicbrainz --yes": 2, "share acoustid --yes": 2, "share nowhere": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,
 }
 

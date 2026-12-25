@@ -42,6 +42,7 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
 | [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
 | [`tunedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs             |
+| [`tunedex share musicbrainz`](#share)                         | Add your albums to your collection at MusicBrainz        |
 | [`tunedex server`](#server)                                   | Tell your music server to look for new files             |
 
 ## Common options
@@ -396,8 +397,8 @@ itself after each change of the library.
 
 ### share
 
-`tunedex share acoustid` sends the [fingerprints of your songs](services.md#acoustid) to AcoustID. It says how many first, and
-asks.
+`tunedex share acoustid` sends the [fingerprints of your songs](services.md#acoustid) to AcoustID. `tunedex share musicbrainz`
+adds your albums to [your collection](services.md#your-collection-at-musicbrainz). Both say how many first, and ask.
 
 ## In scripts
 

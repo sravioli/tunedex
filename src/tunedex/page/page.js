@@ -700,6 +700,7 @@ const KEYS = {
   acoustid_key: ['AcoustID key', 'You can then no longer share fingerprints.'],
   setlist_key: ['setlist.fm key', 'You can then no longer make playlists of concerts.'],
   discogs_token: ['Discogs token', 'You can then no longer ask Discogs for a match.'],
+  musicbrainz_token: ['MusicBrainz token', 'You can then no longer add your albums to your collection.'],
   translator_key: ['translator key', 'You can then no longer translate lyrics.'],
   server_key: ['key of the music server', 'The server may then refuse to look for new files.'],
 };
@@ -717,7 +718,9 @@ const otherServices = () => part('Other services', 'Each one is asked only for w
   + secret('set-translator_key', 'Microsoft Translator key', state.settings.values.translator_key, 'It is saved. Type a new one to replace it.', 'For “Translate” beside the lyrics of the song that plays. The service gets the lyrics when you press it.')
   + field('set-translate_to', 'Translate to', 'The code of a language, such as en, it or pt-BR.', 'placeholder="Not set" autocomplete="off"')
   + secret('set-discogs_token', 'Discogs token', state.settings.values.discogs_token, 'It is saved. Type a new one to replace it.', 'From discogs.com/settings/developers. Only for “Ask Discogs too” when you choose a match.')
-  + forgetKeys('acoustid_key', 'setlist_key', 'translator_key', 'discogs_token'));
+  + field('set-musicbrainz_user', 'MusicBrainz name', 'For “Share” in Library, under Maintenance.', 'placeholder="Not set" autocomplete="off"')
+  + secret('set-musicbrainz_token', 'MusicBrainz token', state.settings.values.musicbrainz_token, 'It is saved. Type a new one to replace it.', 'From musicbrainz.org/account/applications. Not your password.')
+  + forgetKeys('acoustid_key', 'setlist_key', 'translator_key', 'discogs_token', 'musicbrainz_token'));
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
@@ -773,10 +776,12 @@ const maintenance = () => section('Checks', 'What is wrong, missing or double', 
   ...(hasKey() ? [tool('clear', 'Clear imported downloads', 'Moves the Soulseek downloads whose songs are all in the library to the trash, and takes them off the list of slskd. Other files in your source folders, such as torrents, stay.', [['dry-run', 'Only say what would go']], 'Clear')] : []),
   tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.' + lastOf('diff'), [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
   + section('Share', 'Only when you press the button', [
-  tool('share-acoustid', 'Fingerprints for AcoustID', `Sends the fingerprint, the length and the MusicBrainz ID of your songs, so that others can recognize theirs. Each song only once. Your files stay as they are.${state.settings.values.acoustid_key ? '' : ' Add your AcoustID key in Settings first.'}`, [], 'Send')])
+  tool('share-acoustid', 'Fingerprints for AcoustID', `Sends the fingerprint, the length and the MusicBrainz ID of your songs, so that others can recognize theirs. Each song only once. Your files stay as they are.${state.settings.values.acoustid_key ? '' : ' Add your AcoustID key in Settings first.'}`, [], 'Send'),
+  tool('share-musicbrainz', 'Your collection at MusicBrainz', `Adds the albums of your library to your collection there. It takes none out.${state.settings.values.musicbrainz_user && state.settings.values.musicbrainz_token ? '' : ' Add your MusicBrainz name and token in Settings first.'}`, [], 'Send')])
   + files(ofLibrary, 'Backups, and lists of albums and of missing songs');
 const SHARES = { // What the page says before it sends something.
   'share-acoustid': () => ['Send the fingerprints to AcoustID?', `Up to ${plural(state.albums.filter(a => a.release).reduce((n, a) => n + a.tracks, 0), 'song')}, without those that it has from you already. They belong to your account there.`],
+  'share-musicbrainz': () => ['Add your albums to your collection at MusicBrainz?', `${plural(state.albums.filter(a => a.release).length, 'album')}. Those that are in it already stay. Your collection may be public: you choose that there.`],
 };
 const playlistTools = () => section('New playlists', '', [
   tool('playlist', 'Check a playlist from Spotify', 'Shows which of its songs are in your library, to hear them, download the others or make the playlist. Export it at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here. <a class="inline" href="#playlists/checked">See the last one</a>', [], 'Choose file'),

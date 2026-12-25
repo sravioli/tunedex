@@ -126,7 +126,7 @@ TOOLS = {
     "server": ((), {}),
     "share": ((), {}),
 }
-SHARED = ("acoustid",)  # Where `tunedex share` can send something.
+SHARED = ("acoustid", "musicbrainz")  # Where `tunedex share` can send something.
 ALBUM_LIST = "albums.csv"  # What "Save the list" writes.
 
 

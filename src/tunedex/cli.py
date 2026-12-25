@@ -897,15 +897,15 @@ def auto_command(
     return auto.run(sources, root, importer.Options(auto=True), organizer_data_dir())
 
 
-@command("share", "Give AcoustID what you know")
+@command("share", "Give AcoustID or MusicBrainz what you have")
 def share_command(
-    where: Annotated[Literal["acoustid"], typer.Argument(metavar="WHERE", help="acoustid: the fingerprints of your songs")],
+    where: Annotated[Literal["acoustid", "musicbrainz"], typer.Argument(metavar="WHERE", help="acoustid: the fingerprints of your songs. musicbrainz: your albums, for your collection there")],
     library: LibraryOption = None, yes: Yes = False,
 ) -> int:
-    """Says how many first, and asks. AcoustID gets only songs whose MusicBrainz recording is known, each one once. Your files stay as they are."""
+    """Says how many first, and asks. Only songs and albums that MusicBrainz knows are sent. Your files stay as they are."""
     root, library_db = imported_library(library)
     with wrong_use():
-        return others.share_acoustid(root, library_db, yes)
+        return (others.share_acoustid if where == "acoustid" else others.share_musicbrainz)(root, library_db, yes)
 
 
 Listed = Annotated[bool, typer.Option("--hidden", help="List only the hidden ones")]

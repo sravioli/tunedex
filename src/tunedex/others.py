@@ -22,8 +22,11 @@ from pathlib import Path
 
 import acoustid
 import beets
+import beets.exceptions
 import requests
+from beetsplug._utils.musicbrainz import UnauthorizedMBError
 from beetsplug.chroma import API_KEY
+from beetsplug.mbcollection import MusicBrainzCollectionPlugin
 
 from . import ask, records
 from .config import Failed, check_server, configured_library, organizer_library_db, user_setting, write_whole
@@ -255,6 +258,42 @@ def share_acoustid(library: Path, library_db: Path, yes: bool) -> int:
         records.progress("song", None, start + len(some), len(songs))
     print(f"{count} song(s) sent." + (f" {unread} have no fingerprint: is fpcalc installed?" if unread else ""))
     return int(count + unread < len(songs) or not count)
+
+
+# ---- The collection at MusicBrainz
+
+def share_musicbrainz(library: Path, library_db: Path, yes: bool) -> int:
+    """Add the albums of the library to the first collection of releases that the person has there. None is taken out."""
+    user, token = user_setting("musicbrainz_user"), user_setting("musicbrainz_token")
+    if not user or not token:
+        raise ValueError("MusicBrainz wants your name and a token, from https://musicbrainz.org/account/applications. "
+                         "Save them with: tunedex config musicbrainz_user=NAME musicbrainz_token=-")
+    releases = sorted({album.mb_albumid for album in open_library(library, library_db).albums() if UUID.fullmatch(album.mb_albumid or "")})
+    if not releases:
+        print("No album of the library is from MusicBrainz.")
+        return 0
+    print(f"{len(releases)} album(s) for your collection at MusicBrainz. It gets their IDs, with your name and token. Those that are in it stay.")
+    if not yes:
+        ask.confirm("Send them?", "use --yes to send them", "Nothing sent.")
+    # beets knows only this login, and MusicBrainz ends it in August 2027. The token stands for the password.
+    beets.config["musicbrainz"].set({"user": user, "pass": token})
+    count = 0
+    try:
+        collection = MusicBrainzCollectionPlugin().collection
+        for some in collection.get_id_chunks(releases):
+            collection.add_releases(some)
+            records.data(sent=(count := count + len(some)))
+            records.progress("album", None, count, len(releases))
+    except beets.exceptions.UserError as exc:
+        raise Failed("you have no collection of releases at MusicBrainz yet. Make one at https://musicbrainz.org/collection/create") from exc
+    except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
+        code = getattr(getattr(exc, "response", None), "status_code", 0)
+        text = "MusicBrainz does not take the name and the token" if code in (401, 403) or isinstance(exc, UnauthorizedMBError) else "MusicBrainz did not answer as it should. Try again later"
+        records.problem("service", text=text)
+        print(text, file=sys.stderr)
+        return 1
+    print(f"{count} album(s) sent.")
+    return 0
 
 
 # ---- A concert

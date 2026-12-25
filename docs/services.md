@@ -13,6 +13,7 @@ except for that of your own music server.
 | setlist.fm | Your key, and the ID of one concert | Only with `tunedex playlist --concert` or its button |
 | Microsoft Translator | Your key, and the lyrics of one song | Only with "Translate" in the player |
 | Bandcamp, Discogs | The artist and the name of one album, or its link; Discogs also your token | Only with `tunedex album matches --also`, "Ask Bandcamp too", "Ask Discogs too", or if you import such a link |
+| MusicBrainz, with your account | Your name and token, and the IDs of your albums | Only with `tunedex share musicbrainz` or its button |
 
 [Discover](discover.md#what-these-features-send) lists what the features there send.
 
@@ -97,3 +98,18 @@ tunedex reads only pages at `bandcamp.com`, not those of artists with an address
 
 Automatic imports use MusicBrainz only. For an album from Bandcamp or Discogs, tunedex cannot find missing songs, get the
 tags again, show the booklet or share fingerprints. If MusicBrainz gets the album later, use "Wrong match?" to change it.
+
+## Your collection at MusicBrainz
+
+`tunedex share musicbrainz`, or "Share" in Maintenance, adds the albums of your library to your collection at MusicBrainz:
+the first one that you have there for releases. It never takes albums out. Your collection may be public, which you choose
+there.
+
+Make a token at <https://musicbrainz.org/account/applications>, then:
+
+```sh
+tunedex config musicbrainz_user=NAME musicbrainz_token=-
+tunedex share musicbrainz
+```
+
+MusicBrainz ends this kind of login in August 2027. Until beets knows the new one, this will stop then.

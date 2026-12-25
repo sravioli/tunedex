@@ -131,7 +131,7 @@
 
 **Goal**: other programs and services, each only if set or asked. **Independent test**: row 9 of `quickstart.md`. Each task from T074 on has its own command, page part ("Music server", "Open in player", "Show back cover and booklet", "Albums you lack", "Share", "From a concert", "Other services"), documents and commit.
 
-- [ ] T072 [US9] Test in `tests/test_others.py` with a stand-in for each service: what is sent, an answer, an error, no answer (for a music server a note, and the code stays 0); no key on the page, in a log, in a backup or in a command line; nothing is sent without a setting or a press (FR-002, FR-003, SC-004)
+- [X] T072 [US9] Test in `tests/test_others.py` with a stand-in for each service: what is sent, an answer, an error, no answer (for a music server a note, and the code stays 0); no key on the page, in a log, in a backup or in a command line; nothing is sent without a setting or a press (FR-002, FR-003, SC-004)
 - [X] T073 [US9] In `src/tunedex/config.py`: `Setting.server`, `Setting.server_url`, `Setting.server_user`, `Setting.server_key`, `Setting.player`, `Setting.acoustid_key`, `Setting.setlist_key`, `Setting.translator_key`, `Setting.translate_to`, `Setting.discogs_token`, `Setting.musicbrainz_user` and `Setting.musicbrainz_token` of `data-model.md`; tests in `tests/test_config.py`, also that the page cannot set `player`
 - [X] T074 [US9] The five music servers: `src/tunedex/others.py`, once at the end of each command that changed the library, from `src/tunedex/cli.py`, `tunedex server`, "Music server" in Settings of `src/tunedex/page/page.js` (needs T072, T073)
 - [X] T075 [US9] "Open in player": `POST /api/open` in `src/tunedex/ui.py`, which takes the number of an album only; tests in `tests/test_page.py` (needs T073)
@@ -141,7 +141,7 @@
 - [X] T079 [US9] `playlist --concert` in `src/tunedex/others.py`, `src/tunedex/playlist.py` and `src/tunedex/cli.py` (needs T072, T073)
 - [X] T080 [US9] Translation in the player: `POST /api/translate` in `src/tunedex/ui.py`, `src/tunedex/others.py`; never in a file (needs T072, T073)
 - [X] T081 [US9] Bandcamp and Discogs: the two packages in `pyproject.toml` with the reason in the commit, `--also` in `src/tunedex/matches.py`, never in `make_config` for `--auto`; the import of a chosen one, `--release` with its link, in `src/tunedex/cli.py` and `src/tunedex/importer.py`; what such an album cannot do, on the page; tests in `tests/test_matches.py` (needs T024, T073)
-- [ ] T082 [US9] `share musicbrainz` with the token in `src/tunedex/others.py`: first look whether beets has another login by now, as this one ends in August 2027 (needs T072, T073)
+- [X] T082 [US9] `share musicbrainz` with the token in `src/tunedex/others.py`: first look whether beets has another login by now, as this one ends in August 2027 (needs T072, T073)
 
 ## Phase 12: Polish
 

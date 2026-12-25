@@ -46,6 +46,8 @@ slskd" tries its address and key before you save.
 | `translator_key`    | Your key of Microsoft Translator, for [translated lyrics](services.md#translated-lyrics).                                                                                  |
 | `translate_to`      | The code of the language to translate to, such as `en`, `it` or `pt-BR`.                                                                                                   |
 | `discogs_token`     | Your token of [Discogs](services.md#bandcamp-and-discogs), to look for matches there too.                                                                                  |
+| `musicbrainz_user`  | Your name at MusicBrainz, for [your collection there](services.md#your-collection-at-musicbrainz).                                                                         |
+| `musicbrainz_token` | A token from your account there. Not your password.                                                                                                                        |
 
 Options that you type override the settings.
 

@@ -41,6 +41,8 @@ class Service:
                 self.send_response(code)
                 if code == 302:
                     self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+                if code == 401:
+                    self.send_header("WWW-Authenticate", 'Digest realm="x", nonce="abc", qop="auth", algorithm=MD5')
                 self.send_header("Content-Length", str(len(text)))
                 self.end_headers()
                 self.wfile.write(text)
@@ -360,3 +362,53 @@ def test_a_translation(place, service, monkeypatch):
     with pytest.raises(ValueError, match="too long"):
         others.translate(["a" * 60_000])
     assert before == {path: path.read_bytes() for path in place.tmp.rglob("*") if path.is_file()}  # Never in a file.
+
+
+# ---- The collection at MusicBrainz
+
+@pytest.fixture
+def collections(place, service, monkeypatch):
+    """201 albums from MusicBrainz more, one from Bandcamp and one of nobody. MusicBrainz is the stand-in."""
+    library = Library(str(place.db), directory=str(place.root))
+    for album in library.albums():
+        album.mb_albumid = ""
+        album.store()
+    for at in range(203):
+        library.add_album([Item(title="x", album=str(at), mb_albumid=[f"{at:08}{RECORDING[8:]}", "https://a.bandcamp.com/album/b", ""][max(0, at - 200)])])
+    from beetsplug.mbcollection import MusicBrainzUserAPI
+    monkeypatch.setattr(MusicBrainzUserAPI, "api_root", service.url + "/ws/2")
+    monkeypatch.setattr("urllib3.util.retry.Retry.sleep", lambda *_: None)
+    config.save_user_settings({"musicbrainz_user": "me", "musicbrainz_token": KEY})
+
+    def answer(request):
+        if "Authorization" not in request.headers:
+            return 401, b""
+        return 200, json.dumps({"collections": [{"id": "E", "entity-type": "event"}, {"id": "C", "entity-type": "release", "release-count": 0}]}).encode()
+    service.answer = answer
+    return place
+
+
+def test_the_albums_go_to_the_collection(run, collections, service):
+    before = collections.db.read_bytes()
+    code, records, text = run("share", "musicbrainz", "--yes")
+    assert code == 0 and records[-1]["data"] == {"sent": 201}, text
+    sent = [one for one in service.got if one.method == "PUT" and "Authorization" in one.headers]
+    ids = [one for request in sent for one in request.path.partition("/ws/2/collection/C/releases/")[2].partition("?")[0].split("%3B")]
+    assert len(sent) == 2 and len(set(ids)) == 201 and all(others.UUID.fullmatch(one) for one in ids)
+    assert all(one.headers["Authorization"].startswith('Digest username="me"') for one in sent)
+    assert all(KEY not in one.path + str(one.headers) for one in service.got) and KEY not in json.dumps(records) + text and collections.db.read_bytes() == before
+
+
+def test_the_collection_cannot_be_had(run, collections, service):
+    assert run("share", "musicbrainz")[0] == 2 and not service.got  # Nobody can answer.
+    for answer, said in (((401, b""), "does not take"), ((500, b""), "as it should"), ((200, b"no"), "as it should")):
+        service.answer = answer
+        code, records, text = run("share", "musicbrainz", "--yes")
+        assert code == 1 and said in records[-2]["text"] and records[-1]["data"] == {"sent": 0} and KEY not in json.dumps(records) + text, answer
+    service.answer = (200, b'{"collections": []}')
+    code, records, _ = run("share", "musicbrainz", "--yes")
+    assert code == 1 and "no collection of releases" in records[-1]["error"]
+    service.got.clear()
+    config.save_user_settings({"musicbrainz_token": ""})
+    code, _, err = run("share", "musicbrainz", "--yes")
+    assert code == 2 and "musicbrainz_token" in err and not service.got
