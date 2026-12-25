@@ -94,6 +94,10 @@ def make_config(
         plugin_names.append("quality_upgrade")
     if not preview:
         plugin_names += [
+            # more_tags: writers, producers, performers and other credits, which beets does not read.
+            "more_tags",
+            # mbsync: `beet mbsync` brings the tags of albums that are in the library up to date.
+            "mbsync",
             # scrub drops every tag beets does not manage (e.g. copyright: PMEDIA),
             # keeping embedded art, before beets writes its own tags.
             # clean_stop: replaygain would swallow Ctrl+C. keep_lyrics: tunedex looks for lyrics after the import
@@ -222,6 +226,8 @@ musicbrainz:
   search_limit: 10
   # Genres come from MusicBrainz: Last.fm now refuses beets' shared API key.
   genres: yes
+  # The IDs of the release at other services, where MusicBrainz links to it. beetsplug/more_tags.py writes them to the files.
+  external_ids: {{discogs: yes, bandcamp: yes, spotify: yes, deezer: yes, tidal: yes}}
 
 # Digital rips: rank digital/CD releases above vinyl or cassette editions.
 match:

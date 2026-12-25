@@ -77,6 +77,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `backup` | `file` |
 | `diff` | `only_first`, `only_second`, `missing`, `better` |
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |
+| `tags` | `songs` (how many have other tags now) |
 | `auto`, `album better` | As `import`, as `download` |
 
 The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a

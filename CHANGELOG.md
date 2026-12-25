@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- More tags from MusicBrainz: producers, engineers, mixers, conductors and performers (with what they play), the writer as composer
+  if no composer is named, and the IDs of the release at Discogs, Bandcamp, Spotify, Deezer and Tidal. Imports write them by themselves.
+- `tunedex tags`: get the tags of the albums that you have from MusicBrainz again, all or one. The page has it in Library, under
+  Maintenance, and in the "More" menu of an album.
 - `tunedex new`: the albums, EPs and singles that your artists brought out in the last 90 days, or have announced, and that you lack. A single whose song you have already is not in it.
   `tunedex auto` and the page look once a day, and a notification tells what is new. `tunedex status` counts them.
 - `tunedex discover`: artists that people hear together with yours, from ListenBrainz, each with the reason. Nothing is sent before

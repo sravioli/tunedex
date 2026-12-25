@@ -52,6 +52,7 @@ An old form in the first column that differs from the second one prints the new 
 | `replaced` | `--restore PATH` or `--delete PATH`, `--yes` |
 | `backup` | `--output FILE` or `--restore FILE` |
 | `lyrics` | `--force`, `--jobs` |
+| `tags` | `FOLDER` |
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
 | `discover` | `--hide ID`, `--show ID`, `--hidden`, `--save ID`, `--unsave ID` or `--saved` |
@@ -71,7 +72,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
 | `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
-| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
+| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `tags`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |

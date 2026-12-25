@@ -93,6 +93,7 @@ TOOLS = {
     "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
     "dedupe": (("no-fingerprint",), {"keep": VERSIONS, "prefer": PREFERENCES}),
     "lyrics": (("force",), {}),
+    "tags": (("dry-run",), {}),
     "diff": ((), {}),
     "playlist": (("yes",), {}),
     "remove": ((), {}),
@@ -776,6 +777,8 @@ class Site:
                 ([], [folder for folder in folders if folder not in against]), (["--force"], against)) if some))
         if tool == "lyrics" and body.get("lyrics-jobs"):
             options.append(f"--jobs={int(body['lyrics-jobs'])}")
+        if tool == "tags" and body.get("folder"):
+            options.append(self.library_folder(str(body["folder"])))
         if tool == "missing":
             if body.get("m3u") is True:
                 options.append(f"--output={self.outputs / 'missing.m3u8'}")
