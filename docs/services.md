@@ -11,6 +11,7 @@ except for that of your own music server.
 | Cover Art Archive | The ID of one release. Your browser gets the pictures | Only with "Show back cover and booklet" |
 | AcoustID | Your key, and the fingerprint, the length and the MusicBrainz ID of your songs | Only with `tunedex share acoustid` or its button |
 | setlist.fm | Your key, and the ID of one concert | Only with `tunedex playlist --concert` or its button |
+| Microsoft Translator | Your key, and the lyrics of one song | Only with "Translate" in the player |
 
 [Discover](discover.md#what-these-features-send) lists what the features there send.
 
@@ -67,4 +68,15 @@ Get your key at <https://acoustid.org/api-key>, then:
 ```sh
 tunedex config acoustid_key=-
 tunedex share acoustid
+```
+
+## Translated lyrics
+
+With a key of Microsoft Translator, the lyrics in the player have the button "Translate". It shows a translation under each
+line. tunedex never writes it to a file.
+
+Make a Translator resource in Azure with the region "Global", because keys of other regions do not work here. Then:
+
+```sh
+tunedex config translate_to=en translator_key=-
 ```

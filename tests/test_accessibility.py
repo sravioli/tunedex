@@ -758,6 +758,21 @@ def test_the_lyrics_belong_to_the_song_that_plays():
     assert shown == [False, True, False] and shut[:2] == closed[:2] == [True, False] and preview == [True, False, True]
 
 
+def test_a_translation_is_under_its_line():
+    code = PLAYER + """
+        const paths = [], panel = at('lyrics'); let answer = {lines: ['Erste <i>', '', 'Letzte']};
+        panel.querySelector = () => ({focus() {}, disabled: false});
+        call = async (path, body) => { paths.push([path, body]); if (path !== '/api/translate') return {lines: [{at: 1, parts: [[null, 'First']]}, {at: 2, parts: []}, {at: 3, parts: [[null, 'Last']]}]}; if (!answer) throw Error('off'); return answer; };
+        play('album 1', songsIn(first)); await showLyrics(); const without = panel.innerHTML; await translateLyrics(); const none = paths.length;
+        Object.assign(state.settings.values, {translator_key: true, translate_to: 'de'}); await showLyrics(); const plain = panel.innerHTML, before = paths.length;
+        await translateLyrics(); const under = panel.innerHTML; await translateLyrics(); const back = panel.innerHTML; answer = null; await translateLyrics();
+        return [without, plain, under, back, panel.innerHTML, paths.slice(before)];"""
+    without, plain, both, back, failed, asked = page(code)
+    assert "data-translate" not in without and "Translate" in Names(plain).found and "<small>" not in plain
+    assert "<small>Erste &#60;i&#62;</small>" in both and both.count("<small>") == 2 and "Hide the translation" in Names(both).found
+    assert back == plain == failed and asked[0] == ["/api/translate", {"id": "11"}] and len(asked) == 2
+
+
 def test_the_buttons_of_the_player_have_names():
     html = (ui.PAGE / "index.html").read_text()
     player = re.search(r'<section id="player".*?</section>', html, re.DOTALL)[0]

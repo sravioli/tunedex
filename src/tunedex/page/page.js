@@ -694,6 +694,7 @@ const KEYS = {
   genius_token: ['Genius token', 'Genius is then no longer a source of lyrics.'],
   acoustid_key: ['AcoustID key', 'You can then no longer share fingerprints.'],
   setlist_key: ['setlist.fm key', 'You can then no longer make playlists of concerts.'],
+  translator_key: ['translator key', 'You can then no longer translate lyrics.'],
   server_key: ['key of the music server', 'The server may then refuse to look for new files.'],
 };
 const isKey = name => typeof state.settings.values[name] === 'boolean'; // Of a secret, the page only knows whether it is set.
@@ -707,7 +708,9 @@ const servers = () => { const {server, server_key: key} = state.settings.values;
 const otherServices = () => part('Other services', 'Each one is asked only for what is said here.', choice('set-artist_pictures', 'Pictures of artists', [['', 'None'], ['yes', 'In the library']], 'tunedex asks MusicBrainz and Wikidata once for each of your artists. Your browser gets the pictures from Wikimedia.')
   + secret('set-acoustid_key', 'AcoustID key', state.settings.values.acoustid_key, 'It is saved. Type a new one to replace it.', 'Your own key, from acoustid.org/api-key. Only for “Share” in Library, under Maintenance.')
   + secret('set-setlist_key', 'setlist.fm key', state.settings.values.setlist_key, 'It is saved. Type a new one to replace it.', 'From setlist.fm/settings/api. Only for “From a concert” in Playlists.')
-  + forgetKeys('acoustid_key', 'setlist_key'));
+  + secret('set-translator_key', 'Microsoft Translator key', state.settings.values.translator_key, 'It is saved. Type a new one to replace it.', 'For “Translate” beside the lyrics of the song that plays. The service gets the lyrics when you press it.')
+  + field('set-translate_to', 'Translate to', 'The code of a language, such as en, it or pt-BR.', 'placeholder="Not set" autocomplete="off"')
+  + forgetKeys('acoustid_key', 'setlist_key', 'translator_key'));
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
@@ -1294,24 +1297,41 @@ function showVolume() {
 
 // The lyrics of the song that plays, in place of the page. `lyrics`: null while they are closed; `at`: the line that is sung; `shown`: the line that was scrolled to. `reading`: when the person last moved in them.
 let lyrics = null, frame = 0, reading = 0;
-const lyricsOf = lines => !lines.length ? '<p class="muted">This file has no lyrics. “Get lyrics” in <a href="#library/maintenance">Maintenance</a> looks for them.</p>' : lines.map(({at, parts}) => {
-  const words = parts.map(([from, text]) => `<span${from === null ? '' : ` data-from="${from}"`}>${e(text)}</span>`).join('');
+const lyricsOf = (lines, translated = []) => !lines.length ? '<p class="muted">This file has no lyrics. “Get lyrics” in <a href="#library/maintenance">Maintenance</a> looks for them.</p>' : lines.map(({at, parts}, i) => {
+  const words = parts.map(([from, text]) => `<span${from === null ? '' : ` data-from="${from}"`}>${e(text)}</span>`).join('') + (translated[i] ? `<small>${e(translated[i])}</small>` : '');
   return at === null ? `<p>${words || '&nbsp;'}</p>` : `<button type="button" data-line="${at}" ${words ? '' : 'aria-label="No words"'}>${words || '<span>♪</span>'}</button>`;
 }).join('');
 const lineAt = (lines, now) => lines.findLastIndex(({at}) => at !== null && at <= now);
 async function showLyrics() {
   const song = player.songs[player.at], mine = lyrics = {lines: null, at: -1}, panel = $('lyrics');
-  const show = html => { panel.innerHTML = `<h2 class="sr-only">Lyrics of ${e(by(song.title, song.artist))}</h2><div class="${mine.lines?.some(line => line.at !== null) ? 'timed' : ''}">${html}</div>`; };
+  const {translator_key: key, translate_to: to} = state.settings.values, words = () => key && to && mine.lines?.some(line => line.parts.length) ? button(mine.translated ? 'Hide the translation' : 'Translate', 'outline', 'data-translate') : '';
+  const show = html => { panel.innerHTML = `<h2 class="sr-only">Lyrics of ${e(by(song.title, song.artist))}</h2>${words()}<div class="${mine.lines?.some(line => line.at !== null) ? 'timed' : ''}">${html}</div>`; };
   panel.hidden = false; $('view').inert = true; reading = 0;
   $('player-lyrics').setAttribute('aria-pressed', true);
   show('<p class="muted">Reading the lyrics…</p>');
   let lines = [], problem = '';
   try { ({lines} = await call(song.url.replace('/audio', '/api/lyrics'))); } catch (error) { problem = error.message; }
   if (lyrics !== mine) return;
-  mine.lines = lines;
+  mine.lines = lines; mine.url = song.url;
+  mine.redraw = () => { show(lyricsOf(lines, mine.translated)); mine.at = mine.shown = -1; followLyrics(); };
   show(problem ? `<p class="muted">The lyrics cannot be read: ${e(problem)}</p>` : lyricsOf(lines));
   panel.scrollTop = 0;
   followLyrics();
+}
+// Only after a press: the service gets the words, and counts them.
+async function translateLyrics() {
+  const mine = lyrics, b = $('lyrics').querySelector('[data-translate]');
+  if (!mine?.redraw) return;
+  if (mine.translated) delete mine.translated;
+  else {
+    b.disabled = true;
+    say('Translating…');
+    try { mine.translated = (await call('/api/translate', Object.fromEntries(new URL(mine.url, 'http://127.0.0.1').searchParams))).lines; } catch (error) { b.disabled = false; return fail(error.message); }
+    if (lyrics !== mine) return;
+    say('Translated');
+  }
+  mine.redraw();
+  $('lyrics').querySelector('[data-translate]')?.focus({preventScroll: true});
 }
 function hideLyrics() {
   if (!lyrics) return;
@@ -1522,6 +1542,7 @@ document.addEventListener('click', async event => {
   else if ('songbefore' in d) songBefore();
   else if ('toggleplay' in d) togglePlay();
   else if ('mute' in d) $('audio').muted = !$('audio').muted;
+  else if ('translate' in d) translateLyrics();
   else if ('lyrics' in d) lyrics ? hideLyrics() : showLyrics();
   else if (d.line) { reading = 0; $('audio').currentTime = Number(d.line); }
   else if ('closeplayer' in d) closePlayer();

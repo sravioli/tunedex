@@ -329,3 +329,34 @@ def test_a_concert_that_cannot_be_had(run, setlists, service, monkeypatch):
     config.save_user_settings({"setlist_key": ""})
     code, _, err = run("playlist", "--concert", LINK)
     assert code == 2 and "setlist_key" in err and sorted(setlists.root.rglob("*")) == before
+
+
+# ---- A translation
+
+def test_a_translation(place, service, monkeypatch):
+    monkeypatch.setattr(others, "TRANSLATOR", service.url + "/translate")
+    others._translated.cache_clear()
+    service.answer = lambda request: (200, json.dumps([{"translations": [{"text": one["Text"].upper(), "to": "it"}]} for one in json.loads(request.body)]).encode())
+    for missing in ({"translator_key": KEY}, {"translator_key": "", "translate_to": "it"}):
+        config.save_user_settings(missing)
+        with pytest.raises(ValueError, match="Settings"):
+            others.translate(["Hello"])
+    assert not service.got
+    config.save_user_settings({"translator_key": KEY, "translate_to": "it"})
+    before = {path: path.read_bytes() for path in place.tmp.rglob("*") if path.is_file()}
+    lines = ["Hello | you", "", "La", " La ", "Bye"]
+    assert others.translate(lines) == others.translate(lines) == ["HELLO | YOU", "", "LA", "LA", "BYE"]
+    [request] = service.got  # The same words are asked for once.
+    assert request.path == "/translate?api-version=3.0&to=it" and request.headers["Ocp-Apim-Subscription-Key"] == KEY and json.loads(request.body) == [{"Text": "Hello | you"}, {"Text": "La"}, {"Text": "Bye"}]
+    assert others.translate(["", " "]) == ["", ""] and len(service.got) == 1
+    for answer, said in (((401, b""), "key"), ((500, KEY.encode()), "500"), ((200, b"no"), "as it should"), ((200, b"[]"), "as it should"), ((200, b'{"a": 1}'), "as it should")):
+        service.answer = answer
+        with pytest.raises(config.Failed, match=said) as failed:
+            others.translate(["New"])
+        assert KEY not in str(failed.value)
+    monkeypatch.setattr(others, "TRANSLATOR", "http://127.0.0.1:9/")
+    with pytest.raises(config.Failed, match="did not answer"):
+        others.translate(["New"])
+    with pytest.raises(ValueError, match="too long"):
+        others.translate(["a" * 60_000])
+    assert before == {path: path.read_bytes() for path in place.tmp.rglob("*") if path.is_file()}  # Never in a file.

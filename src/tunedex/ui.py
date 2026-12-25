@@ -1422,6 +1422,10 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     site.mark(body)
                 elif self.path == "/api/open":
                     others.open_album(site.library, site.library_db, int(body["album"]))
+                elif self.path == "/api/translate":
+                    if (lines := site.lyrics({name: str(value) for name, value in body.items()})) is None:
+                        raise ValueError("this song is not there")
+                    return self.json({"lines": others.translate(["".join(text for _, text in line["parts"]) for line in lines])})
                 elif self.path == "/api/scans":
                     return self.json({"scans": site.scans(int(body["album"]))})
                 elif self.path == "/api/artists":

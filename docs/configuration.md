@@ -43,6 +43,8 @@ slskd" tries its address and key before you save.
 | `artist_pictures`   | `yes`: show [pictures of the artists](services.md#pictures) in Library.                                                                                                    |
 | `acoustid_key`      | Your own API key of [AcoustID](services.md#acoustid), for `tunedex share acoustid`.                                                                                        |
 | `setlist_key`       | Your key of setlist.fm, for [playlists of concerts](playlists.md#playlists-of-concerts).                                                                                   |
+| `translator_key`    | Your key of Microsoft Translator, for [translated lyrics](services.md#translated-lyrics).                                                                                  |
+| `translate_to`      | The code of the language to translate to, such as `en`, `it` or `pt-BR`.                                                                                                   |
 
 Options that you type override the settings.
 

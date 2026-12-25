@@ -130,6 +130,7 @@ files.
 With the player you can check songs by ear. The space bar plays and pauses.
 
 "Lyrics" shows the words as they are sung, so you hear at once if they are wrong or late. Press a line to go there.
+"Translate" shows [a translation](services.md#translated-lyrics) under each line, if you have set a key for it.
 
 ## How the page is made
 

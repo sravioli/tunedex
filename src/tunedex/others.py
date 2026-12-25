@@ -17,6 +17,7 @@ import xml.etree.ElementTree
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 import acoustid
@@ -283,3 +284,40 @@ def concert(link: str) -> tuple[str, list[Wanted]]:
         raise Failed("setlist.fm did not answer. Is this computer online?") from exc
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise Failed("setlist.fm did not answer as it should") from exc
+
+
+# ---- A translation of the lyrics
+
+TRANSLATOR = "https://api.cognitive.microsofttranslator.com/translate"
+
+
+def translate(lines: list[str]) -> list[str]:
+    """The lines in the language of the settings, as many as before. It gets the lyrics and the key. The answer is in no file."""
+    key, language = user_setting("translator_key"), user_setting("translate_to")
+    if not key or not language:
+        raise ValueError("add the key and the language for translations in Settings first")
+    texts = tuple(dict.fromkeys(line.strip() for line in lines if line.strip()))
+    if len(texts) > 1000 or sum(map(len, texts)) > 50_000:  # What it takes at once.
+        raise ValueError("these lyrics are too long to translate")
+    found = dict(zip(texts, _translated(texts, language, key), strict=True)) if texts else {}
+    return [found.get(line.strip(), "") for line in lines]
+
+
+@lru_cache(maxsize=100)  # For the person who plays a song again: each letter counts at the service.
+def _translated(texts: tuple[str, ...], language: str, key: str) -> list[str]:
+    """Not with beets: it sends all lines as one text, and the marks between them may get lost."""
+    try:
+        answer = requests.post(TRANSLATOR, params={"api-version": "3.0", "to": language}, headers={"Ocp-Apim-Subscription-Key": key},
+                               json=[{"Text": text} for text in texts], timeout=PATIENCE, allow_redirects=False)
+        if answer.status_code != 200:
+            raise Failed("the translator does not take the key" if answer.status_code in (401, 403) else f"the translator answered {answer.status_code}")
+        found = [one["translations"][0]["text"] for one in answer.json()]
+    except requests.JSONDecodeError as exc:
+        raise Failed("the translator did not answer as it should") from exc
+    except requests.RequestException as exc:
+        raise Failed("the translator did not answer. Is this computer online?") from exc
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise exc if isinstance(exc, Failed) else Failed("the translator did not answer as it should") from exc
+    if len(found) != len(texts):
+        raise Failed("the translator did not answer as it should")
+    return found
