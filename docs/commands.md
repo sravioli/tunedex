@@ -6,45 +6,45 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 
 `tunedex -h` lists the commands, and `tunedex COMMAND -h` lists the options of one command.
 
-| Command                                                       | Effect                                                   |
-| ------------------------------------------------------------- | -------------------------------------------------------- |
-| [`tunedex`](#without-a-command)                               | Open the page                                            |
-| [`tunedex setup`](#setup)                                     | Set up the folders and the services                      |
-| [`tunedex status`](#status)                                   | Show what needs attention                                |
-| [`tunedex import SOURCE`](#import)                            | Import SOURCE into your library                          |
-| [`tunedex check`](#check)                                     | Look for problems in your library                        |
-| [`tunedex download`](#download)                               | Get the missing songs from Soulseek                      |
-| [`tunedex auto`](#auto)                                       | Import new folders without you                           |
-| [`tunedex ui`](#ui)                                           | Open the page, with options                              |
-| [`tunedex album better FOLDER`](#album-better)                | Get a better copy of an album from Soulseek              |
-| [`tunedex album info FOLDER`](#album-info)                    | Show the credits, facts and tags of an album             |
-| [`tunedex album matches FOLDER...`](#album-matches)           | List the MusicBrainz releases that fit an album          |
-| [`tunedex album rematch FOLDER --release ID`](#album-rematch) | Tag an album again, as another release                   |
-| [`tunedex album edit FOLDER NAME=VALUE...`](#album-edit)      | Change tags by hand                                      |
-| [`tunedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                   |
-| [`tunedex album remove FOLDER`](#album-remove)                | Remove an album                                          |
-| [`tunedex inbox`](#inbox)                                     | List the folders that wait for an import                 |
+| Command                                                       | Effect                                                    |
+| ------------------------------------------------------------- | --------------------------------------------------------- |
+| [`tunedex`](#without-a-command)                               | Open the page                                             |
+| [`tunedex setup`](#setup)                                     | Set up the folders and the services                       |
+| [`tunedex status`](#status)                                   | Show what needs attention                                 |
+| [`tunedex import SOURCE`](#import)                            | Import SOURCE into your library                           |
+| [`tunedex check`](#check)                                     | Look for problems in your library                         |
+| [`tunedex download`](#download)                               | Get the missing songs from Soulseek                       |
+| [`tunedex auto`](#auto)                                       | Import new folders without you                            |
+| [`tunedex ui`](#ui)                                           | Open the page, with options                               |
+| [`tunedex album better FOLDER`](#album-better)                | Get a better copy of an album from Soulseek               |
+| [`tunedex album info FOLDER`](#album-info)                    | Show the credits, facts and tags of an album              |
+| [`tunedex album matches FOLDER...`](#album-matches)           | List the MusicBrainz releases that fit an album           |
+| [`tunedex album rematch FOLDER --release ID`](#album-rematch) | Tag an album again, as another release                    |
+| [`tunedex album edit FOLDER NAME=VALUE...`](#album-edit)      | Change tags by hand                                       |
+| [`tunedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                    |
+| [`tunedex album remove FOLDER`](#album-remove)                | Remove an album                                           |
+| [`tunedex inbox`](#inbox)                                     | List the folders that wait for an import                  |
 | [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist, or all you lack |
-| [`tunedex new`](#new)                                         | List the new releases of your artists                    |
-| [`tunedex discover`](#discover)                               | Suggest artists that fit yours                           |
-| [`tunedex hi-res`](#hi-res)                                   | List the albums under 24-bit                             |
-| [`tunedex dedupe`](#dedupe)                                   | Remove duplicate albums                                  |
-| [`tunedex replaced`](#replaced)                               | List, restore or delete the files that left your library |
-| [`tunedex lyrics`](#lyrics)                                   | Look for better lyrics                                   |
-| [`tunedex tags [FOLDER]`](#tags)                              | Get the tags from MusicBrainz again                      |
-| [`tunedex covers`](#covers)                                   | Look for the covers that albums lack                     |
-| [`tunedex mark PATH...`](#mark)                               | Give songs or albums stars or a heart                    |
-| [`tunedex diff OTHER`](#diff)                                 | Compare your library with another folder                 |
-| [`tunedex playlist [CSV]`](#playlist)                         | Make a playlist                                          |
-| [`tunedex phone`](#phone)                                     | Keep a smaller copy of your library for the phone        |
-| [`tunedex backup`](#backup)                                   | Save or restore the data about your library              |
-| [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                              |
-| [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
-| [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
-| [`tunedex listens`](#listens)                                 | Read how often you played each song                      |
-| [`tunedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs             |
-| [`tunedex share musicbrainz`](#share)                         | Add your albums to your collection at MusicBrainz        |
-| [`tunedex server`](#server)                                   | Tell your music server to look for new files             |
+| [`tunedex new`](#new)                                         | List the new releases of your artists                     |
+| [`tunedex discover`](#discover)                               | Suggest artists that fit yours                            |
+| [`tunedex hi-res`](#hi-res)                                   | List the albums under 24-bit                              |
+| [`tunedex dedupe`](#dedupe)                                   | Remove duplicate albums                                   |
+| [`tunedex replaced`](#replaced)                               | List, restore or delete the files that left your library  |
+| [`tunedex lyrics`](#lyrics)                                   | Look for better lyrics                                    |
+| [`tunedex tags [FOLDER]`](#tags)                              | Get the tags from MusicBrainz again                       |
+| [`tunedex covers`](#covers)                                   | Look for the covers that albums lack                      |
+| [`tunedex mark PATH...`](#mark)                               | Give songs or albums stars or a heart                     |
+| [`tunedex diff OTHER`](#diff)                                 | Compare your library with another folder                  |
+| [`tunedex playlist [CSV]`](#playlist)                         | Make a playlist                                           |
+| [`tunedex phone`](#phone)                                     | Keep a smaller copy of your library for the phone         |
+| [`tunedex backup`](#backup)                                   | Save or restore the data about your library               |
+| [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                               |
+| [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                         |
+| [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                             |
+| [`tunedex listens`](#listens)                                 | Read how often you played each song                       |
+| [`tunedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs              |
+| [`tunedex share musicbrainz`](#share)                         | Add your albums to your collection at MusicBrainz         |
+| [`tunedex server`](#server)                                   | Tell your music server to look for new files              |
 
 ## Common options
 
@@ -205,10 +205,10 @@ Tags, names and moves the album in FOLDER again, as the MusicBrainz release that
 Changes tags of the album in FOLDER by hand, for example `tunedex album edit FOLDER year=1999 "genres=Rock; Metal"`. See
 [Correct by hand](library.md#correct-by-hand).
 
-| Option         | Effect                                                                                       |
-| -------------- | -------------------------------------------------------------------------------------------- |
-| `--song N`     | Change only song N, or `2-5` for song 5 of disc 2. `title`, `track` and `disc` need it.      |
-| `--reset NAME` | Take the change of this tag back. You can repeat it.                                         |
+| Option         | Effect                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `--song N`     | Change only song N, or `2-5` for song 5 of disc 2. `title`, `track` and `disc` need it. |
+| `--reset NAME` | Take the change of this tag back. You can repeat it.                                    |
 
 The names are `title`, `artist`, `albumartist`, `album`, `year`, `genres`, `track` and `disc`.
 
@@ -216,10 +216,10 @@ The names are `title`, `artist`, `albumartist`, `album`, `year`, `genres`, `trac
 
 Lists the covers that the Cover Art Archive, iTunes, Amazon, AlbumArt.org and Deezer have for the album in FOLDER.
 
-| Option                | Effect                                                    |
-| --------------------- | --------------------------------------------------------- |
-| `--take N`            | Take cover N of the last list.                            |
-| `--from FILE-OR-LINK` | Take your own: a file, or a link that starts with https.  |
+| Option                | Effect                                                   |
+| --------------------- | -------------------------------------------------------- |
+| `--take N`            | Take cover N of the last list.                           |
+| `--from FILE-OR-LINK` | Take your own: a file, or a link that starts with https. |
 
 The new cover goes into the songs too. The old one goes to the `.replaced` folder.
 
@@ -330,10 +330,10 @@ Looks for a cover for each album without one, or with one under 1000 pixels.
 
 Gives songs, or all songs in a folder, stars or a heart. tunedex keeps them; the files stay as they are.
 
-| Option                         | Effect                                   |
-| ------------------------------ | ---------------------------------------- |
-| `--rating N`                   | 1 to 5 stars. 0 takes them away.         |
-| `--favorite`, `--no-favorite`  | Make it a favorite, or take that back.   |
+| Option                        | Effect                                 |
+| ----------------------------- | -------------------------------------- |
+| `--rating N`                  | 1 to 5 stars. 0 takes them away.       |
+| `--favorite`, `--no-favorite` | Make it a favorite, or take that back. |
 
 ### diff
 
@@ -351,7 +351,7 @@ with Exportify.
 | `--listenbrainz` | Make the playlists that [ListenBrainz](playlists.md#playlists-from-listenbrainz) has for you. |
 | `--mix MINUTES`  | Make [a mix](playlists.md#a-mix) of that length.                                              |
 | `--rule QUERY`   | For `--mix`: only songs that fit this [search](#search).                                      |
-| `--concert LINK` | Make a playlist of the songs of [a concert](playlists.md#playlists-of-concerts).               |
+| `--concert LINK` | Make a playlist of the songs of [a concert](playlists.md#playlists-of-concerts).              |
 
 ### phone
 
@@ -388,10 +388,10 @@ tunedex search "genres:rock" --albums --output rock.csv
 If a field does not exist, tunedex says so, and names the one that you perhaps meant. Before a search that begins with
 `-`, write `--`.
 
-| Option              | Effect                                 |
-| ------------------- | -------------------------------------- |
-| `--albums`          | List the albums of the songs that fit. |
-| `--output FILE.csv` | Also write the list to a file.         |
+| Option              | Effect                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `--albums`          | List the albums of the songs that fit.                                                  |
+| `--output FILE.csv` | Also write the list to a file.                                                          |
 | `--save NAME`       | Make a [playlist that follows the search](playlists.md#playlists-that-follow-a-search). |
 
 `tunedex search "" --albums --output albums.csv` saves the list of all your albums.

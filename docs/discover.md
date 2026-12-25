@@ -27,9 +27,9 @@ the answers for 30 days. If MusicBrainz does not answer for some artists, tunede
 
 ## What these features send
 
-| Service      | What it gets                                                                 | When                                                      |
-| ------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Service      | What it gets                                                                 | When                                                                |
+| ------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | MusicBrainz  | The IDs of your artists                                                      | Once a day, and with `tunedex new`, "Look now" or "Albums you lack" |
-| ListenBrainz | The IDs of up to 50 of your artists, and of those that people hear with them | Only with `tunedex discover` or the button                |
-| ListenBrainz | Your name there                                                              | Only with `tunedex playlist --listenbrainz` or its button |
-| Deezer       | The ID of one artist. Your browser gets the preview from there               | Only with "Listen"                                        |
+| ListenBrainz | The IDs of up to 50 of your artists, and of those that people hear with them | Only with `tunedex discover` or the button                          |
+| ListenBrainz | Your name there                                                              | Only with `tunedex playlist --listenbrainz` or its button           |
+| Deezer       | The ID of one artist. Your browser gets the preview from there               | Only with "Listen"                                                  |

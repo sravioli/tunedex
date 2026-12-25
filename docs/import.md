@@ -22,24 +22,24 @@ the `.replaced` folder of the library, and [you can put it back](library.md#undo
 
 ## Options
 
-| Option          | Effect                                                                         |
-| --------------- | ------------------------------------------------------------------------------ |
-| `--auto`        | Apply sure matches without prompts, and skip the other albums (see below).     |
-| `--dry-run`     | Show the matches and the output paths. Change nothing.                         |
-| `--fingerprint` | Also match by audio fingerprint (AcoustID). This is slower.                    |
-| `--force`       | Import albums again that are already in your library (see below).              |
-| `--damaged`     | Also import folders with damaged songs (see below).                            |
-| `--by-tags`     | Sort the songs of a folder by the album in their tags (see below).             |
-| `--move`        | Move the files instead of copying them.                                        |
-| `--partial`     | Accept folders that hold only some songs of each album (see below).            |
-| `--only FOLDER` | Import only this album folder of SOURCE. Repeat the option for more folders.   |
-| `--also DIR`    | Import another source folder together with SOURCE. Repeat the option for more. |
+| Option          | Effect                                                                                                                                            |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--auto`        | Apply sure matches without prompts, and skip the other albums (see below).                                                                        |
+| `--dry-run`     | Show the matches and the output paths. Change nothing.                                                                                            |
+| `--fingerprint` | Also match by audio fingerprint (AcoustID). This is slower.                                                                                       |
+| `--force`       | Import albums again that are already in your library (see below).                                                                                 |
+| `--damaged`     | Also import folders with damaged songs (see below).                                                                                               |
+| `--by-tags`     | Sort the songs of a folder by the album in their tags (see below).                                                                                |
+| `--move`        | Move the files instead of copying them.                                                                                                           |
+| `--partial`     | Accept folders that hold only some songs of each album (see below).                                                                               |
+| `--only FOLDER` | Import only this album folder of SOURCE. Repeat the option for more folders.                                                                      |
+| `--also DIR`    | Import another source folder together with SOURCE. Repeat the option for more.                                                                    |
 | `--release ID`  | Import the folder as this MusicBrainz release, without asking (see below). Also a link of [Bandcamp or Discogs](services.md#bandcamp-and-discogs) |
-| `--as-is`       | Keep the tags of the files, without a MusicBrainz match.                       |
-| `--no-lyrics`   | Do not get lyrics.                                                             |
-| `--no-check`    | Do not check the new songs after the import. The check decodes each one.       |
-| `--notify`      | Show the result as a desktop notification.                                     |
-| `--jobs N`      | Look up the lyrics of N songs at the same time (default: 4).                   |
+| `--as-is`       | Keep the tags of the files, without a MusicBrainz match.                                                                                          |
+| `--no-lyrics`   | Do not get lyrics.                                                                                                                                |
+| `--no-check`    | Do not check the new songs after the import. The check decodes each one.                                                                          |
+| `--notify`      | Show the result as a desktop notification.                                                                                                        |
+| `--jobs N`      | Look up the lyrics of N songs at the same time (default: 4).                                                                                      |
 
 Some options do more than the table says:
 
