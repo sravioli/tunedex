@@ -5,6 +5,7 @@ Every change runs a command of [commands.md](commands.md) through `POST /api/run
 | Request | Answer |
 |---|---|
 | `GET /api/album?id=` | Credits, facts, links, tags, other versions, marks. Not in `/api/state`, which is asked for often |
+| `POST /api/matches` | Was a list. Now `matches` and `song_list`, as in the record, so that copying needs no second request |
 | `GET /api/search?q=` | `songs` and `albums` (IDs), or `error` with `meant` |
 | `GET /api/stats?q=` | As `stats` |
 | `POST /api/covers` | Candidates of one album, each with a number |

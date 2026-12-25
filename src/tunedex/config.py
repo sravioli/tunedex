@@ -353,10 +353,10 @@ def user_sources() -> list[Path]:
 
 
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", "clear_downloads", *SECRETS)
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", *SECRETS)
 PREFERENCES = ("deluxe", "standard")
 QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
-CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no")}
+CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no"), "prefer_original": ("yes", "no")}
 
 
 def write_whole(path: Path, text: str | bytes, mode: int | None = None) -> None:
@@ -481,6 +481,10 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
     if re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", str(given.get("listenbrainz_user") or "").strip()):
         raise ValueError("listenbrainz_user is your name there, not your token. tunedex needs no token")
     values = dict(given)
+    if countries := given.get("prefer_country"):
+        values["prefer_country"] = countries = re.sub(r"\s", "", countries).upper()
+        if not re.fullmatch(r"[A-Z]{2}(,[A-Z]{2})*", countries):
+            raise ValueError("prefer_country must be codes of countries with two letters, the best first, such as GB,XE (XE is Europe, XW is worldwide)")
     for name in ("library", "old", "phone"):
         if name in values:
             values[name] = _folder(values[name])

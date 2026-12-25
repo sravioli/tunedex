@@ -994,8 +994,8 @@ class Site:
             kept = soulseek.songs_of(path, self.items()) if path.exists() else []  # Without those that arrived.
             write_whole(path, missing_text(path, list({song_id(song): song for song in kept + songs}.values())))
 
-    def matches(self, body: dict) -> list[dict]:
-        """The releases that fit the folders, for the match picker."""
+    def matches(self, body: dict) -> dict:
+        """The releases that fit the folders, for the match picker, and the song list for MusicBrainz."""
         folders = [str(folder) for folder in body["folders"]]
         if body.get("library") is True:
             folders = [self.library_folder(folder) for folder in folders]
@@ -1011,7 +1011,7 @@ class Site:
                 try:
                     if self.newest is not mine:  # Since the look above.
                         search.terminate()
-                    found = result_of(search)["matches"]
+                    found = result_of(search)
                 except ValueError:
                     if self.newest is mine:
                         raise

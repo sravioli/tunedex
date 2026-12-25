@@ -382,27 +382,35 @@ const chosenGroups = () => disco.groups.filter(g => disco.chosen.has(g.id) && g.
 // Neither in the library, nor in the Inbox, nor on their way.
 const lackingGroups = kind => disco.groups.filter(g => g.kind === kind && !g.mark && !requested(g.id) && !['active', 'checking'].includes(downloads[g.id]?.state));
 
+// What cost a release or a song points: the names in `distance_weights` of beets.
+const REASONS = {data_source: 'source of the tags', artist: 'artist', album: 'album name', media: 'kind of medium', mediums: 'number of discs', year: 'year', country: 'country', label: 'label', catalognum: 'catalogue number', albumdisambig: 'edition',
+  album_id: 'release that the tags name', tracks: 'songs', missing_tracks: 'missing songs', unmatched_tracks: 'songs that are not on it', track_title: 'title', track_artist: 'artist of the song', track_index: 'number of the song', track_length: 'length',
+  track_id: 'recording that the tags name', medium: 'number of the disc'};
+// Why a release is before others with nearly the same score.
+const HINTS = {barcode: 'the folder names its barcode', catalognum: 'the folder names its catalogue number', year: 'the folder names its year', country: 'the folder names its country', prefer_country: 'you prefer its country', prefer_original: 'you prefer the first edition'};
+const reasonsOf = x => [x.reasons.length ? `Points lost: ${x.reasons.map(r => `${REASONS[r.name] || r.name} ${r.share}`).join(', ')}` : '', x.hint.length ? `Higher in the list because ${x.hint.map(h => HINTS[h] || h).join(', ')}` : ''].filter(Boolean).map(line => `<br>${e(line)}`).join('');
 // The releases that MusicBrainz offers for a folder of the Inbox, or for an album of the library.
 function releases({back: [from, href], title, about, take, extra, aside, first = '', current}) {
   const m = match, where = d => d.filter(Boolean).map(v => /^X?[A-Z]{2}$/.test(v) ? country(v) : v === 'Digital Media' ? 'Digital' : v);
   const picture = x => `https://coverartarchive.org/release/${encodeURIComponent(x.release)}/front-250`;
   const edition = x => [x.album, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(', '); // Several have the same title.
   const open = (x, best) => {
-    const songs = [...x.tracks.map(t => [t.number, t.title, [t.file === t.title ? 'Same title' : `Your file: ${t.file}`, Math.abs(t.seconds) > 5 ? `${Math.abs(t.seconds)} s ${t.seconds > 0 ? 'longer' : 'shorter'}` : ''].filter(Boolean).join(', '), Math.abs(t.seconds) > 5]),
+    const differs = Object.fromEntries(x.song_reasons.map(s => [s.number, s.reasons.filter(r => !['track_title', 'track_length'].includes(r.name)).map(r => REASONS[r.name] || r.name).join(', ')])); // The row says those two already.
+    const songs = [...x.tracks.map(t => [t.number, t.title, [t.file === t.title ? 'Same title' : `Your file: ${t.file}`, Math.abs(t.seconds) > 5 ? `${Math.abs(t.seconds)} s ${t.seconds > 0 ? 'longer' : 'shorter'}` : '', differs[t.number] ? `differs in: ${differs[t.number]}` : ''].filter(Boolean).join(', '), Math.abs(t.seconds) > 5]),
       ...x.missing.map(t => [...t.match(/^([\d-]+)\. (.*)$/s)?.slice(1) ?? ['', t], 'You don’t have it', true])].sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, {numeric: true}));
     const flaws = [x.missing.length ? `${plural(x.missing.length, 'song')} missing` : '', x.extra.length ? `${x.extra.length} of your songs ${x.extra.length === 1 ? 'is' : 'are'} not on it` : ''].filter(Boolean);
     return `<article class="release"><div>${art(picture(x))}<div class="text"><h2>${e(x.album)}</h2><span class="muted">${e([x.artist, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(' · '))}</span>
-      <span class="${flaws.length ? 'warn' : ''}">${e([`${Math.round(x.score)}% match`, ...flaws].join(', '))}</span></div>
+      <span class="${flaws.length ? 'warn' : ''}">${e([`${Math.round(x.score)}% match`, ...flaws].join(', '))}</span><span class="muted">${reasonsOf(x).replace('<br>', '')}</span></div>
       ${named(e(edition(x)), (best ? '' : button('Close', 'ghost', `data-compare="${e(x.release)}"`)) + (/^https:\/\//.test(x.url) ? link('MusicBrainz', x.url, 'ghost') : '') + take(x, best ? 'primary' : 'outline'))}</div>
       <table class="songs names">${columns('Number', 'Title', 'Your file')}<tbody>${[...songs, ...x.extra.map(t => ['', t, upper(extra), true])].map(([number, title, about, bad]) => `<tr><td>${e(number)}</td><td>${e(title)}</td><td class="${bad ? 'warn' : ''}">${e(about)}</td></tr>`).join('')}</tbody></table></article>`;
   };
   const found = m.list.filter(x => x.release !== current);
   const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? '<p class="muted">Searching MusicBrainz…</p>' : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
-    : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
+    : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')) + reasonsOf(x), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
   return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${current === undefined ? '' : waitNote()}
     <div class="columns match"><div class="section">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
     ${field('match-artist', 'Artist')}${field('match-album', 'Album')}${field('match-release', 'or MusicBrainz link', '', 'placeholder="https://musicbrainz.org/…"')}
-    <button class="btn" data-variant="outline" ${m.loading ? 'disabled' : ''}>Search again</button><hr>${aside}</form></div>`;
+    <button class="btn" data-variant="outline" ${m.loading ? 'disabled' : ''}>Search again</button>${m.songs ? `<hr><b>MusicBrainz lacks it?</b><p class="muted">Anyone with an account can add a release. Paste the song list into the track parser there, one disc at a time.</p>${button('Copy the song list', 'outline', `data-copy="${e(m.songs)}" data-said="The song list is copied"`)}${link('Add it to MusicBrainz', 'https://musicbrainz.org/release/add')}` : ''}<hr>${aside}</form></div>`;
 }
 
 function attention() {
@@ -607,6 +615,8 @@ function general() {
       + byItself())}
     ${part('What to keep', 'Used when a song or album exists in several versions.', choice('set-keep', 'Version of a song', [['', 'No preference'], ['explicit', 'Explicit (album version)'], ['clean', 'Clean'], ['radio', 'Radio edit']], 'For missing songs and duplicate albums.')
       + choice('set-prefer', 'Edition of an album', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.'))}
+    ${part('Preferred editions', 'The order in “Choose a match” when releases fit nearly the same. Imports without your choice do not use it.', field('set-prefer_country', 'Countries', 'Codes with two letters, the best first. XE is Europe, XW is worldwide.', 'placeholder="GB,XE" autocomplete="off"')
+      + choice('set-prefer_original', 'First edition', [['', 'No preference'], ['yes', 'Before later ones']], 'The release of the year in which the album came out.'))}
     ${part('Phone', 'A smaller copy of the library. “Copy for the phone” in Library, under Maintenance, makes it.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
       + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.'))}
     ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, slskdCheck())
@@ -985,11 +995,11 @@ async function startMatch(folders, artist, album, library = false) {
   await loadMatches(folders, library);
 }
 async function loadMatches(folders, library) {
-  const mine = match = {folder: folders[0], folders, library, loading: true, error: '', list: [], open: new Set()};
+  const mine = match = {folder: folders[0], folders, library, loading: true, error: '', list: [], songs: '', open: new Set()};
   const wanted = {folders, library, artist: form['match-artist'], album: form['match-album'], release: form['match-release']};
   await null; // Called while drawing: that comes first.
   draw();
-  try { mine.list = await call('/api/matches', wanted); } catch (error) { mine.error = error.message; }
+  try { ({matches: mine.list, song_list: mine.songs} = await call('/api/matches', wanted)); } catch (error) { mine.error = error.message; }
   mine.loading = false;
   if (match === mine) { $('live').textContent = mine.error || `${plural(mine.list.length, 'release')} found`; draw(); }
 }

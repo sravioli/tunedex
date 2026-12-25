@@ -741,14 +741,15 @@ def matches_command(
     artist: Annotated[str, typer.Option("--artist", show_default=False, help="Search for this artist, not the one in the files")] = "",
     album: Annotated[str, typer.Option("--album", show_default=False, help="Search for this album name")] = "",
     release: Annotated[str, typer.Option("--release", metavar="ID", show_default=False, help="Look only at this MusicBrainz release (ID or link)")] = "",
+    song_list: Annotated[bool, typer.Option("--song-list", help="Only print the songs, in the form that the track parser of MusicBrainz reads. To add a release that is not there")] = False,
 ) -> int:
-    """List the releases with how well they fit, and which songs they lack or have more. Changes nothing."""
+    """List the releases with how well they fit, what cost them points, and which songs they lack or have more. Changes nothing."""
     root = library_folder(library, new=True)
     with wrong_use():
         for folder in folders:
             if not folder.expanduser().is_dir():
                 raise ValueError(f"no such directory: {folder}")
-        return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release)
+        return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release, song_list)
 
 
 @command("inbox", "List the album folders of the sources that wait to be imported", form=marked("inbox", "hide", "show", "trash", "clear"))

@@ -75,7 +75,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `check` | `--new-audio`, `--fine FILE`, `--not-fine FILE` |
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
-| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
+| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release`, `--song-list` |
 | `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `tags`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |

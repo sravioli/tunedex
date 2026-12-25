@@ -226,6 +226,15 @@ def test_the_name_at_listenbrainz(person):
     assert code == 2 and "token" in err and "1c9f1380" not in err and config.user_setting("listenbrainz_user") == "some one"
 
 
+def test_the_preferred_editions(person):
+    code, out, _ = person("prefer_country= gb, XE", "prefer_original=yes")
+    assert code == 0 and "prefer_country = GB,XE" in out and config.user_setting("prefer_original") == "yes"
+    for wrong in ("prefer_country=England", "prefer_country=GB,", "prefer_country=G1", "prefer_original=maybe"):
+        code, _, err = person(wrong)
+        assert code == 2 and err and config.user_setting("prefer_country") == "GB,XE", wrong
+    assert person("prefer_country=", "prefer_original=")[0] == 0 and config.user_setting("prefer_country") == ""
+
+
 def test_the_phone_folder(tmp_path, person):
     for name in ("lib/x", "in/x", "phone", "old"):
         (tmp_path / name).mkdir(parents=True)

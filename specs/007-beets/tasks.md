@@ -51,12 +51,12 @@
 
 **Goal**: a score that explains itself, and a way on when MusicBrainz lacks the album. **Independent test**: row 3 of `quickstart.md`.
 
-- [ ] T022 [US3] Test in `tests/test_matches.py`: reasons with their shares, the largest first, and those of songs; facts of a folder name and of text files (number, barcode, country, year), a huge or binary text file; order changes only within 2 points, the score never; the song list for MusicBrainz; the settings for an import are the same as before (FR-005)
-- [ ] T023 [US3] `Setting.prefer_country` and `Setting.prefer_original` of `data-model.md` in `src/tunedex/config.py`, with tests in `tests/test_config.py`
-- [ ] T024 [US3] `reasons`, `song_reasons`, `hint` and the order in `src/tunedex/matches.py` (needs T022, T023)
-- [ ] T025 [US3] `--song-list` in `src/tunedex/cli.py`, and the new fields of `matches` in `src/tunedex/records.py`; `differs` stays (needs T024)
-- [ ] T026 [US3] `src/tunedex/page/page.js` and `src/tunedex/ui.py`: words for each name in `distance_weights` of beets, tested in `tests/test_accessibility.py` against that list; "Copy the song list" and the link; "Preferred editions" in Settings (needs T025)
-- [ ] T027 [US3] Documents (those named at the top), all tests, commit (needs T026)
+- [X] T022 [US3] Test in `tests/test_matches.py`: reasons with their shares, the largest first, and those of songs; facts of a folder name and of text files (number, barcode, country, year), a huge or binary text file; order changes only within 2 points, the score never; the song list for MusicBrainz; the settings for an import are the same as before (FR-005)
+- [X] T023 [US3] `Setting.prefer_country` and `Setting.prefer_original` of `data-model.md` in `src/tunedex/config.py`, with tests in `tests/test_config.py`
+- [X] T024 [US3] `reasons`, `song_reasons`, `hint` and the order in `src/tunedex/matches.py` (needs T022, T023)
+- [X] T025 [US3] `--song-list` in `src/tunedex/cli.py`, and the new fields of `matches` in `src/tunedex/records.py`; `differs` stays (needs T024)
+- [X] T026 [US3] `src/tunedex/page/page.js` and `src/tunedex/ui.py`: words for each name in `distance_weights` of beets, tested in `tests/test_accessibility.py` against that list; "Copy the song list" and the link; "Preferred editions" in Settings (needs T025)
+- [X] T027 [US3] Documents (those named at the top), all tests, commit (needs T026)
 
 ## Phase 6: User Story 4 - Find by any field, and keep the search (P2)
 

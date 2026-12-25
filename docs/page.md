@@ -62,7 +62,9 @@ The Inbox lists the folders to import. "Play" lets you hear a folder first.
 
 - "Import" works like `tunedex import --auto`: it takes sure matches only.
 - "Choose a match" is for the other albums. It shows the MusicBrainz releases with their songs. It is the page's form of
-  `tunedex import --skipped`, and also lists the albums that imports from other folders skipped.
+  `tunedex import --skipped`, and also lists the albums that imports from other folders skipped. Each release says what
+  cost it points, and why it is higher in the list than one with [nearly the same score](commands.md#album-matches). If
+  MusicBrainz lacks the album, "Copy the song list" and "Add it to MusicBrainz" help you to add it.
 - "Import options" has the options of [`tunedex import`](import.md). They count for the next import only.
 - "Remove from the list" hides a folder for good, also from the [automatic import](import.md#automatic-import).
 - "Delete the files" moves a folder to the trash.
