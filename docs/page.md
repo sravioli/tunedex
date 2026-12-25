@@ -44,6 +44,12 @@ Here you can:
 - make [the copy for the phone](phone.md)
 - compare your library with another folder
 - [clear the imported downloads](soulseek.md#clear-the-imported-downloads)
+- find covers for the albums that lack one
+- see the tags that another program changed in your files, and take them over
+
+The page of an album lets you [correct it by hand](library.md#correct-by-hand). In its "More" menu, "Edit" changes its
+tags or those of a song, and "Change cover" shows other covers. The menu with the stars, at the title and at each song,
+also has the heart. "Most stars first" sorts the albums.
 
 ## Inbox
 

@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import urllib.parse
@@ -259,6 +260,18 @@ asciify_paths: no
 # beets' defaults, plus the CD pregap ("hidden track one audio") that rippers save as track 0.
 ignore: [".*", "*~", "System Volume Information", "lost+found", "*(HTOA)*"]
 '''
+
+
+def load_beets(settings: str) -> None:
+    """Load beets with these settings (`make_config`) and its plugins into this process, for what no beets command does.
+    beets keeps both in globals, so only one set of plugins fits in a process."""
+    from beets import config, plugins
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yaml") as file:
+        file.write(settings)
+        file.flush()
+        config.set_file(file.name)
+        config["import"]["timid"].get()  # Read the file while it exists.
+    plugins.load_plugins()
 
 
 def organizer_data_dir() -> Path:

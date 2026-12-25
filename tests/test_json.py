@@ -62,7 +62,7 @@ def test_the_table_is_that_of_the_contract():
         for form in re.findall(r"`([^`]+)`", forms):
             listed[form] = {key for key in re.findall(r"`([^`]+)`", keys) if key.isidentifier()} - {"new"}
     assert listed.keys() <= records.DATA.keys()
-    listed["replaced"], listed["replaced --restore"], listed["replaced --delete"] = {"files"}, {"restored"}, {"deleted"}
+    listed["replaced"], listed["replaced --restore"], listed["replaced --delete"] = {"files", "covers"}, {"restored"}, {"deleted"}
     listed["auto"], listed["album better"] = listed["import"], listed["download"]
     for form, keys in records.DATA.items():
         if form.endswith((" --hide", " --show", " --save", " --unsave", " --fine", " --not-fine")):
@@ -216,7 +216,7 @@ def test_dedupe_remove_and_replaced(tmp_path, tunedex, monkeypatch):
     result, *_ = tunedex("album", "remove", small, "--yes")
     assert (result["command"], result["data"]) == ("album remove", {"removed": [small], "dry_run": False})
     result, *_ = tunedex("replaced", "--delete", file, "--yes")
-    assert result["data"] == {"deleted": [file], "dry_run": False} and tunedex("replaced")[0]["data"] == {"files": []}
+    assert result["data"] == {"deleted": [file], "dry_run": False} and tunedex("replaced")[0]["data"] == {"files": [], "covers": []}
 
     def full(*_):
         raise OSError("No space left")

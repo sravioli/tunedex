@@ -21,6 +21,7 @@ from beets.library import Album, Item, Library, ReadError
 from beets.util import prune_dirs
 
 from .config import write_whole
+from .fields import marks, original
 from .playlist import title_key
 from .scan import audio_files
 from .spectrum import Verdicts
@@ -70,8 +71,8 @@ def _move(source: Path, target: Path) -> None:
         raise
 
 
-def keep(source: Path, library: Path, folder: Path, *, vinyl: bool = False) -> Path:
-    """Move a library file to `folder`, and return where it is now."""
+def keep(source: Path, library: Path, folder: Path, item: Item | None = None, **more) -> Path:
+    """Move a library file to `folder`, and return where it is now. `item`: its song, if it is one. `more`: for the record."""
     relative = source.relative_to(library) if source.is_relative_to(library) else Path(source.name)
     target = folder / relative
     stem, number = target.stem, 1
@@ -86,7 +87,7 @@ def keep(source: Path, library: Path, folder: Path, *, vinyl: bool = False) -> P
         entry = verdicts.take(source)
         verdicts.save()
         write_record(folder, read_record(folder) | {
-            str(target.relative_to(folder)): {"path": str(relative), "vinyl": vinyl, "verdict": entry}})
+            str(target.relative_to(folder)): {"path": str(relative), "vinyl": bool(item and item.get("vinyl")), "verdict": entry} | ({"marks": given} if item and (given := marks(item)) else {}) | more})
     except OSError:  # A full disk: the caller does not know yet that the file has moved.
         _move(target, source)
         raise
@@ -111,6 +112,21 @@ def files(folder: Path) -> dict[Path, Item]:
     return found
 
 
+def covers(folder: Path) -> list[Path]:
+    """The covers in `folder`, the last one that was replaced at the end."""
+    return [path for name, entry in read_record(folder).items() if entry.get("cover") and (path := folder / name).is_file()]
+
+
+def put_back(folder: Path, kept: Path, target: Path) -> None:
+    """Move a file out of `folder` to `target`, and forget it."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _move(kept, target)
+    record = read_record(folder)
+    record.pop(str(kept.relative_to(folder)), None)
+    write_record(folder, record)
+    _prune(kept.parent, folder)
+
+
 class Tracks:
     """The tracks of a library, to find the one that took the place of a replaced file."""
 
@@ -119,7 +135,9 @@ class Tracks:
         self.album_at: dict[Path, int] = {}
         self.album_of: dict[str, int] = {}
         for item in items:
-            self.by_song.setdefault(self.song(item), []).append(item)
+            # Other copies have the title from before a change by hand.
+            for song in {self.song(item), (original(item, "disc") or 1, original(item, "track"), title_key(original(item, "title")))}:
+                self.by_song.setdefault(song, []).append(item)
             if item.album_id:
                 self.album_at[item.filepath.parent] = item.album_id
                 if item.mb_albumid:
@@ -183,7 +201,7 @@ def remove(library: Library, root: Path, folder: Path, album: Album) -> None:
     try:
         for item in songs:
             if (source := item.filepath).exists():
-                aside = keep(source, root, folder, vinyl=bool(item.get("vinyl")))
+                aside = keep(source, root, folder, item)
                 undo.append((aside, source))
                 kept.append((source, read_record(folder)[str(aside.relative_to(folder))]["verdict"]))
         with _all_or_nothing(library):
@@ -191,9 +209,9 @@ def remove(library: Library, root: Path, folder: Path, album: Album) -> None:
     except BaseException:
         _undo(folder, record, undo, kept)
         raise
-    with suppress(OSError):  # Only leftovers.
-        if cover and cover.is_relative_to(root):
-            cover.unlink(missing_ok=True)
+    with suppress(OSError):  # It stays there then.
+        if cover and cover.is_relative_to(root) and cover.is_file():
+            keep(cover, root, folder, cover=True, album=album.mb_albumid or "")
     for parent in {item.filepath.parent for item in songs}:
         prune_dirs(os.fsencode(parent), os.fsencode(root), clutter=config["clutter"].as_str_seq())
 
@@ -230,7 +248,7 @@ def restore(library: Library, root: Path, folder: Path, paths: list[Path], dry_r
         for path, _, target, now in moves:
             if now is not None and now.filepath.exists():
                 source = now.filepath
-                aside = keep(source, root, folder, vinyl=bool(now.get("vinyl")))
+                aside = keep(source, root, folder, now)
                 undo.append((aside, source))
                 kept.append((source, read_record(folder)[str(aside.relative_to(folder))]["verdict"]))
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -274,6 +292,8 @@ def _update_library(library: Library, moves: list, record: dict, folder: Path, t
                 item["vinyl"] = "yes"
             elif "vinyl" in item:
                 del item["vinyl"]
+            if now is None:  # A new song in the database. One that is there has its own marks.
+                item.update(record.get(str(path.relative_to(folder)), {}).get("marks", {}))
             if now is not None:
                 item.store()
                 albums.add(item.album_id)

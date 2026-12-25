@@ -24,6 +24,7 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
+from PIL import Image
 from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac, noise
@@ -1159,3 +1160,57 @@ def test_the_phone_tools(person, monkeypatch):
         site.start_tool(body)
     assert [command for command, in ran] == [["phone", site.named], ["phone", site.named, "--push", "--dry-run", "--yes"], ["phone", site.named, "--push", "--yes"], ["playlist", site.named, "--smart"]]
     assert site.settings()["values"]["phone"] == str(person / "phone")
+
+
+# ---- Correct by hand (007, story 5)
+
+def test_stars_and_changes_in_the_state(songs, person):
+    library = Library(str(songs.site.library_db), directory=str(songs.site.library))
+    with served(songs.site) as ask:
+        assert ask("/api/mark", {"song": 1, "rating": 4})[0] == 200 and ask("/api/mark", {"song": 1, "favorite": True})[0] == 200
+        item = library.get_item(1)
+        item["edited"] = json.dumps({"title": {"to": "1", "was": "Uno"}})
+        item.store()
+        album = songs.site.state()["albums"][0]
+        assert [(song["rating"], song["favorite"], song["edited"]) for song in album["songs"]] == [(4, True, ["title"]), (0, False, []), (0, False, [])]
+        assert (album["rating"], album["favorite"]) == (0, False)
+        for wrong in ({"song": 99, "rating": 1}, {"song": 1, "rating": 6}, {"song": 1}, {"album": "x", "rating": 1}, {"song": 1, "rating": "--library=/"}):
+            assert ask("/api/mark", wrong)[0] == 400, wrong
+        assert ask("/api/mark", {"song": 1, "favorite": False})[0] == 200
+        assert songs.site.state()["albums"][0]["songs"][0]["favorite"] is False
+        songs.site.job.running = True
+        assert ask("/api/mark", {"song": 1, "rating": 1})[0] == 409
+
+
+def test_what_an_edit_may_name(songs, person):
+    folder = str(person / "lib/Alb")
+    with served(songs.site) as ask:
+        for wrong in ({"folder": folder, "values": {"--library": "x"}}, {"folder": folder, "values": {"path": "x"}}, {"folder": folder, "reset": ["comments"]}, {"folder": str(person / "in"), "values": {"album": "x"}}):
+            assert ask("/api/run", {"tool": "edit", **wrong})[0] == 400, wrong
+        assert ask("/api/run", {"tool": "cover", "folder": folder, "take": "../1"})[0] == 400
+        assert ask("/api/covers", {"folder": str(person / "in")})[0] == 400
+
+
+def test_the_pictures_to_choose_from(songs, person):
+    from tunedex import covers
+    place = covers.found_dir(songs.site.library_db)
+    place.mkdir()
+    Image.new("RGB", (900, 900), "blue").save(place / "1.png")
+    (place / "covers.json").write_text(json.dumps({"folder": "x", "covers": [{"number": 1, "file": "1.png"}, {"number": 2, "file": "2.jpg"}]}))
+    with served(songs.site) as ask:
+        status, found, headers = fetch(ask, "/cover?candidate=1")
+        assert (status, headers["Content-Type"], found[:2]) == (200, "image/jpeg", b"\xff\xd8")
+        for wrong in ("2", "3", "x", "", "../1", "https://example.org/x.jpg"):
+            assert fetch(ask, f"/cover?candidate={wrong}")[0] == 404, wrong
+
+
+def test_replaced_covers_are_listed(songs, person):
+    cover = person / "lib/Alb/cover.jpg"
+    Image.new("RGB", (90, 90), "blue").save(cover)
+    kept = replaced.keep(cover, person / "lib", replaced.replaced_dir(songs.site.library_db), cover=True, album="")
+    [row] = [row for row in songs.site.replaced() if row["folder"] == "Alb"]
+    assert row["album"] == "Alb" and [(file["path"], file["title"], file["cover"], file["now_id"]) for file in row["files"]] == [("Alb/cover.jpg", "Cover", True, None)]
+    with served(songs.site) as ask:
+        assert ask("/api/run", {"tool": "replaced", "action": "delete", "paths": ["Alb/cover.jpg"]})[0] == 200
+        songs.site.job.thread.join(30)
+    assert not songs.site.job.failed and not kept.exists()

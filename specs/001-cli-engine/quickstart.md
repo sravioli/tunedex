@@ -34,7 +34,7 @@ Both libraries, databases and records must be the same afterwards.
 
 ## Stage 3: structure and start
 
-- `uv run tunedex --help` shows the groups in at most 40 lines.
+- `uv run tunedex --help` shows the groups in at most 50 lines.
 - Each old form in [contracts/commands.md](./contracts/commands.md) prints its new form, with code 2.
 - `uv run tunedex import $T/in --library $T/lib --auto --notify` works.
 - `uv run tunedex status` answers in under 2 seconds with 1,000 made-up albums (a test makes them).

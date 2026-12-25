@@ -22,7 +22,7 @@ Exit codes, `--json`, `--yes` and `--dry-run` as in [001](../../001-cli-engine/c
 | `server` | Tells the server to look; says if it does not answer | `answered` |
 | `share acoustid`, `share musicbrainz` | Says how many first, and asks | `sent` |
 | `phone` | Follows `phone_rule`. Without a song that fits it ends with code 1 before it changes anything | as now |
-| `replaced` | Also lists covers, and `--restore` puts them back | `files`: covers have `cover: true` |
+| `replaced` | Also lists covers, and `--restore` puts them back | `covers`, a list beside `files` |
 
 No new problems, as a command with problems never ends with 0 (001). `leftover files` and `sound changed without tunedex` are warnings of `check`, `damaged` is a reason in `skipped`. What went wrong beside work that was done is in `notes` of any result: `[{"kind", "text"}]`, with the kinds `playlist` (cannot be written), `rule` (no longer right) and `server` (does not answer). It changes neither outcome nor code. The page has a text for each.
 

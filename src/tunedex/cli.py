@@ -26,10 +26,12 @@ from . import (
     auto,
     backup,
     config,
+    covers,
     dedupe,
     diff,
     discography,
     discover,
+    edit,
     hires,
     importer,
     inbox,
@@ -128,7 +130,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "diff", "playlist", "phone", "backup", "config"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config"),
 }
 
 
@@ -142,7 +144,7 @@ app = typer.Typer(
     help="Import music into a clean beets library. Without a command, open the page.",
     epilog="Exit codes: 0 it worked; 1 it failed, found problems, or you said no; 2 wrong use, nothing was done; 130 stopped.")
 album_app = typer.Typer(no_args_is_help=True)
-app.add_typer(album_app, name="album", rich_help_panel="One album", help="Work with one album: better, matches, rematch, remove")
+app.add_typer(album_app, name="album", rich_help_panel="One album", help="Work with one album: better, matches, rematch, edit, cover, remove")
 
 
 def show_version(wanted: bool) -> None:
@@ -251,6 +253,7 @@ def one_of(**options) -> None:
 AlbumFolder = Annotated[Path, typer.Argument(metavar="FOLDER", help="The album's folder in the library")]
 LibraryOption = Annotated[Path | None, typer.Option("--library", metavar="DIR", help="The library (default: `library` in the settings)")]
 Yes = Annotated[bool, typer.Option("--yes", "-y", help="Do not ask")]
+CHANGES = f"What to change: {', '.join(edit.FIELDS)}. Several genres: genres='Rock; Metal'"
 OnlySay = Annotated[bool, typer.Option("--dry-run", "-n", help="Only say what would change")]
 Version = Literal[VERSIONS]
 # The services limit how often one may ask (iTunes Search: about 20 requests a minute), so few.
@@ -532,6 +535,56 @@ def rematch_command(
         return album_commands.rematch(root, library_db, organizer_data_dir(), folder, release, lyrics_jobs, dry_run)
 
 
+@command("album edit", "Change the tags of an album or a song by hand")
+def edit_command(
+    folder: AlbumFolder,
+    values: Annotated[list[str], typer.Argument(metavar="NAME=VALUE", show_default=False, help=CHANGES)] = [],  # noqa: B006
+    library: LibraryOption = None,
+    song: Annotated[str, typer.Option("--song", metavar="N", show_default=False, help="Only song N, or DISC-N: 5, or 2-5")] = "",
+    reset: Annotated[list[str], typer.Option("--reset", metavar="NAME", help="Take the change of this one back (repeatable)")] = [],  # noqa: B006
+    dry_run: OnlySay = False,
+) -> int:
+    """The files, the folder and the playlists follow. A change lasts: new tags from MusicBrainz, a rematch and a better copy
+    leave it."""
+    root, library_db = imported_library(library)
+    with wrong_use():
+        return edit.change(root, library_db, organizer_data_dir(), folder, values, song, reset, dry_run)
+
+
+@command("album cover", "List the covers that there are for an album, and take one")
+def cover_command(
+    folder: AlbumFolder, library: LibraryOption = None,
+    take: Annotated[int | None, typer.Option("--take", metavar="N", show_default=False, help="Take cover N of the last list")] = None,
+    given: Annotated[str | None, typer.Option("--from", metavar="FILE-OR-LINK", show_default=False, help="Take your own: a file, or a link with https")] = None,
+) -> int:
+    """The new cover goes into the songs too. The old one goes to the .replaced folder, and `tunedex replaced --restore` puts it back."""
+    if take is not None and given is not None:
+        raise WrongUse("--take and --from do not go together.")
+    root, library_db = imported_library(library)
+    with wrong_use():
+        return covers.run(root, library_db, organizer_data_dir(), folder, take, given)
+
+
+@command("covers", "Look for the covers that albums lack")
+def covers_command(library: LibraryOption = None) -> int:
+    """For each album without a cover, or with one under 1000 pixels. An old cover goes to the .replaced folder."""
+    root, library_db = imported_library(library)
+    return covers.missing(root, library_db, organizer_data_dir())
+
+
+@command("mark", "Give songs or albums stars or a heart")
+def mark_command(
+    paths: Annotated[list[Path], typer.Argument(metavar="PATH", help="A song, or a folder with all its songs")],
+    library: LibraryOption = None,
+    rating: Annotated[int | None, typer.Option("--rating", min=0, max=5, show_default=False, help="1 to 5 stars; 0 takes them away")] = None,
+    favorite: Annotated[bool | None, typer.Option("--favorite/--no-favorite", show_default=False, help="A favorite, or none")] = None,
+) -> int:
+    """tunedex keeps them, not the files. They last when a better copy replaces the song."""
+    root, library_db = imported_library(library)
+    with wrong_use():
+        return edit.mark(root, library_db, organizer_data_dir(), paths, rating, favorite)
+
+
 @command("replaced", "List, restore or delete the files that better copies replaced",
          form=lambda options: "replaced --restore" if options["restore"] else "replaced --delete" if options["delete"] else "replaced")
 def replaced_command(
@@ -589,14 +642,20 @@ def lyrics_command(
     return int(not lyrics_pass(config_path, sorted(audio_files(root)), lyrics_jobs, force, sync_db=sync_db, dry_run=dry_run))
 
 
-@command("tags", "Get the tags of the library from MusicBrainz again")
+@command("tags", "Get the tags of the library from MusicBrainz again", form=marked("tags", "from_files"))
 def tags_command(
     folder: Annotated[Path | None, typer.Argument(metavar="[FOLDER]", help="Only the album in this folder of the library")] = None,
-    library: LibraryOption = None, dry_run: OnlySay = False,
+    library: LibraryOption = None,
+    from_files: Annotated[bool, typer.Option("--from-files", help="List the tags that another program changed in the files; with --yes, take them over")] = False,
+    yes: Yes = False, dry_run: OnlySay = False,
 ) -> int:
-    """Brings the tags of the albums that have a MusicBrainz match up to date: names, dates, genres, credits and IDs. Replaces
-    changes that were made by hand. Lyrics, covers and the places of the files stay."""
+    """Brings the tags of the albums that have a MusicBrainz match up to date: names, dates, genres, credits and IDs. What you
+    changed with `tunedex album edit` stays. Lyrics, covers and the places of the files stay too."""
+    if from_files and folder:
+        raise WrongUse("--from-files looks at the whole library: leave the folder out.")
     root, library_db = imported_library(library)
+    if from_files:
+        return edit.from_files(root, library_db, organizer_data_dir(), yes and not dry_run)
     with wrong_use():
         return album_commands.update_tags(root, library_db, organizer_data_dir(), folder, dry_run)
 

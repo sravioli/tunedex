@@ -355,10 +355,9 @@ def run_check(data_dir: Path, library: Path, tracks: list[Path] | None = None, *
     if tracks is None:
         result = max(result, database_mismatches(config_path, library))
     if result == 1:
-        print("\nFixes: missing ReplayGain or cover art:\n"
+        print("\nFixes: missing cover art: tunedex covers\n"
+              "Missing ReplayGain:\n"
               f"  BEETSDIR={data_dir} beet -c {config_path} replaygain\n"
-              f"  BEETSDIR={data_dir} beet -c {config_path} fetchart && "
-              f"BEETSDIR={data_dir} beet -c {config_path} embedart\n"
               f"Files not in the database: import them again; entries without files:\n"
               f"  BEETSDIR={data_dir} beet -c {config_path} update")
     return result

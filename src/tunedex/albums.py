@@ -15,6 +15,7 @@ from beets.library import Album, Library
 from . import ask, follow, playlist, records, replaced
 from .check import run_check
 from .config import BEET, Failed, make_config, run_beets, write_config
+from .fields import open_library
 from .importer import level_albums, lock_library, preview_albums
 from .lyrics import lyrics_pass
 
@@ -103,10 +104,12 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
         # The import keeps the cover it has, which may be that of the other release.
         cover = run_beets([*BEET, "-c", run_config.name, "fetchart", "-f", f"id:{new.id}"])
 
+    from .edit import set_again  # It needs this module.
+    by_hand = set_again(root, library_db)
     items = list(new.items())
     follow.moved(root, library_db, follow.changes(before, items))
     config_path = write_config(root, library_db)
-    late = {"the match": code == 0, "the cover": cover == 0, "the loudness": level_albums(config_path, library, {new.id})}
+    late = {"the match": code == 0, "the cover": cover == 0, "the changes by hand": by_hand, "the loudness": level_albums(config_path, library, {new.id})}
     for step in (step for step, worked in late.items() if not worked):
         records.problem("step failed", items[0].filepath.parent, f"beets reported an error: {step}")
     records.data(album={"artist": new.albumartist, "album": new.album, "folder": str(items[0].filepath.parent)})
@@ -147,6 +150,12 @@ def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | Non
         with said.open("w") as errors:
             code = run_beets([*BEET, "-c", str(config_path), "mbsync", "-M", *(["-W"] if dry_run else []), *query], stderr=errors)
         lines = said.read_text(errors="replace").splitlines()
+        from .edit import restore_edits, set_again  # It needs this module.
+        by_hand = True
+        if dry_run:
+            restore_edits(open_library(root, database))
+        else:
+            by_hand = set_again(root, database)
         after = songs(database)
     print(*lines, sep="\n", file=sys.stderr)
     # beets ends with 0 after these, too.
@@ -158,6 +167,8 @@ def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | Non
         records.problem("step failed", None, line)
     if code:
         records.problem("step failed", None, f"beets reported an error (exit code {code})")
+    if not by_hand:
+        records.problem("step failed", None, "some changes by hand could not be set again")
     changed = sum(before.get(song) != tags for song, tags in after.items())
     records.data(songs=changed)
     if not dry_run:
@@ -165,7 +176,7 @@ def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | Non
     print(f"\n{'Would change' if dry_run else 'Changed'} the tags of {changed} song(s).")
     if unanswered:
         print(f"MusicBrainz did not give the release of {len(unanswered)} album(s), try again later:", *(f"  {name}" for name in unanswered), sep="\n")
-    return int(bool(code or unanswered or unwritten))
+    return int(bool(code or unanswered or unwritten or not by_hand))
 
 
 def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[Path], delete: list[Path], yes: bool,
@@ -177,7 +188,7 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         found: set[Path] = set()
         for path in paths:
             path = Path(os.path.abspath(folder / path.expanduser()))  # Also relative to the folder.
-            inside = {file for file in replaced.audio_files(folder) if file == path or path in file.parents}
+            inside = {file for file in (*replaced.audio_files(folder), *replaced.covers(folder)) if file == path or path in file.parents}
             if not inside:
                 raise ValueError(f"no replaced files in {path}")
             found |= inside
@@ -192,16 +203,26 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
             albums.setdefault(path.parent.relative_to(folder), []).append(f"    {path.name} ({item.format} {item.bitdepth}/{item.samplerate})")
         for album, names in albums.items():
             print(f"  {album}", *names, sep="\n")
-        print(f"\n{sum(map(len, albums.values()))} file(s) in {folder}. --restore puts them back, --delete removes them for good.")
+        for path in replaced.covers(folder):
+            records.data(covers=[str(path.relative_to(folder))])
+            print(f"  {path.relative_to(folder)} (cover)")
+        print(f"\n{sum(map(len, albums.values()))} song(s) in {folder}. --restore puts them back, --delete removes them for good.")
         return 0
 
     lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
     paths = chosen(delete or restore)
+    pictures = [path for path in replaced.covers(folder) if path in paths]
+    if restore:  # Of a whole folder only the cover that it had last: an album has one.
+        named = {Path(os.path.abspath(folder / path.expanduser())) for path in restore}
+        last = {path.parent: path for path in pictures}
+        pictures = [path for path in pictures if path in named or path == last[path.parent] and named.isdisjoint(pictures)]
+    songs = [path for path in paths if path not in replaced.covers(folder)]
+    paths = [*songs, *pictures]
     names = [str(path.relative_to(folder)) for path in paths]
     records.data(dry_run=dry_run)
     if dry_run:
         if restore:
-            replaced.restore(Library(str(library_db), directory=str(root)), root, folder, paths, dry_run=True)
+            replaced.restore(Library(str(library_db), directory=str(root)), root, folder, songs, dry_run=True)
         records.data(**{"deleted" if delete else "restored": names})
         print(f"Would {'delete for good' if delete else 'restore'} ({len(paths)}):", *(f"  {name}" for name in names), sep="\n")
         return 0
@@ -213,11 +234,19 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         print(f"Deleted {len(paths)} file(s).")
         return 0
     library = Library(str(library_db), directory=str(root))
-    changed = replaced.restore(library, root, folder, paths)
+    changed = replaced.restore(library, root, folder, songs) if songs else set()
     follow.moved(root, library_db)
-    records.data(restored=names)
     worked = level_albums(write_config(root, library_db), library, changed)
     if not worked:
         records.problem("step failed", None, "beets reported an error: the loudness of the albums")
-    print(f"Restored {len(paths)} file(s). The copies that had taken their place are in {folder} now.")
+    from .edit import set_again  # It needs this module.
+    worked &= set_again(root, library_db)  # The old copy may have the tags from before a change by hand.
+    if pictures:
+        from .covers import restore as restore_cover  # It needs this module.
+        for path in pictures:
+            if not restore_cover(root, library_db, path):
+                names.remove(str(path.relative_to(folder)))
+                worked = False
+    records.data(restored=names)
+    print(f"Restored {len(names)} file(s). The copies that had taken their place are in {folder} now.")
     return int(not worked)

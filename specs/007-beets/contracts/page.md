@@ -8,6 +8,7 @@ Every change runs a command of [commands.md](commands.md) through `POST /api/run
 | `GET /api/search?q=` | `songs` and `albums` (IDs), or `error` with `meant` |
 | `GET /api/stats?q=` | As `stats` |
 | `POST /api/covers` | Candidates of one album, each with a number |
+| `POST /api/mark` | `{"song": ID}` or `{"album": ID}` with `rating` or `favorite`. Refused while a task runs |
 | `GET /cover?candidate=` | The small picture of one of these. No other address is ever fetched |
 | `POST /api/translate` | Lines of a song |
 | `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command |

@@ -10,7 +10,7 @@ New ones; those of `more_tags` move to this place too. None goes into a file, ex
 |---|---|---|
 | `rating` | whole number, 1 to 5 | Stars. An album has the value of all its songs, if they agree |
 | `favorite` | yes or absent | |
-| `edited` | JSON: `{field: {"to", "was"}}` | Changed by hand. Fields: `title`, `artist`, `albumartist`, `album`, `year`, `genres`, `track`, `disc`. `was` is the value before the first change |
+| `edited` | JSON: `{field: {"to", "was"}}` | Changed by hand. Fields: `title`, `artist`, `albumartist`, `album`, `year`, `genres`, `track`, `disc`. `was` is the value before the first change, or the one that MusicBrainz gave since: "Take back" gives that. Tags that say the same (`artists`, `original_year`) are in it too |
 | `plays` | whole number | From the record of plays. Absent: not known. 0: known, never played |
 | `last_played` | date | |
 | `artist_country` | two letters | From MusicBrainz |

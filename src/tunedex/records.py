@@ -51,6 +51,10 @@ DATA = {
     "album matches": {"matches": []},
     "album remove": {"removed": [], "dry_run": False},
     "album rematch": {"album": None, "dry_run": False},
+    "album edit": {"changed": [], "folder": None, "dry_run": False},
+    "album cover": {"covers": [], "cover": None},
+    "covers": {"changed": [], "not_found": []},
+    "mark": {"songs": []},
     "dedupe": {"albums": [], "removed": [], "dry_run": False},
     "inbox": {"folders": []},
     "inbox --hide": _CHANGED,
@@ -58,7 +62,7 @@ DATA = {
     "inbox --trash": {"removed": [], "dry_run": False},
     "inbox --clear": {"removed": [], "dry_run": False},
     "config": {"settings": {}},
-    "replaced": {"files": []},
+    "replaced": {"files": [], "covers": []},
     "replaced --restore": {"restored": [], "dry_run": False},
     "replaced --delete": {"deleted": [], "dry_run": False},
     "hi-res": {"albums": []},
@@ -83,6 +87,7 @@ DATA = {
     "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},
     "lyrics": {"word": 0, "line": 0, "plain": 0, "none": 0, "kept": 0, "dry_run": False},
     "tags": {"songs": 0, "dry_run": False},
+    "tags --from-files": {"changed": []},
 }
 
 secrets: set[str] = set()  # The keys that were read from the settings: never in a record.

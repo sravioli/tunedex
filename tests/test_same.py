@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from beets.library import Item, Library
+from PIL import Image
 from test_tunedex import noise
 
 from tunedex import backup, cli, config, discography, discover, hires, ui
@@ -60,6 +61,15 @@ ACTIONS = {
     "run tags": ({}, ["tags"]),
     "run tags, dry-run": ({"dry-run": True}, ["tags", "--dry-run"]),
     "run tags, album": ({"folder": "{lib}/Art/Alb"}, ["tags", "{lib}/Art/Alb"]),
+    "run covers": ({}, ["covers"]),
+    "run changed": ({}, ["tags", "--from-files"]),
+    "run changed, yes": ({"yes": True}, ["tags", "--from-files", "--yes"]),
+    "run edit": ({"folder": "{lib}/Art/Alb", "values": {"year": "1999", "genres": "Rock; Metal"}}, ["album", "edit", "{lib}/Art/Alb", "year=1999", "genres=Rock; Metal"]),
+    "run edit, song": ({"folder": "{lib}/Art/Deluxe", "song": "1-2", "values": {"title": "New"}}, ["album", "edit", "{lib}/Art/Deluxe", "--song", "1-2", "title=New"]),
+    "run cover": ({"folder": "{lib}/Art/Alb", "from": "{files}/mine.png"}, ["album", "cover", "{lib}/Art/Alb", "--from", "{files}/mine.png"]),
+    "covers": ({"folder": "{lib}/Art/Alb"}, ["album", "cover", "{lib}/Art/Alb"]),
+    "mark": ({"album": 1, "rating": 4}, ["mark", "{lib}/Art/Alb", "--rating", "4"]),
+    "mark, heart": ({"album": 1, "favorite": True}, ["mark", "{lib}/Art/Alb", "--favorite"]),
     "run diff": ({"other": "{more}"}, ["diff", "{more}"]),
     "run playlist": ({"filename": "Mine.csv", "content": "{csv}"}, ["playlist", "{files}/Mine.csv"]),
     "run playlist, named": ({"filename": "Mine.csv", "content": "{csv}", "name": "Other"}, ["playlist", "{files}/Mine.csv", "--name", "Other"]),
@@ -141,6 +151,7 @@ def world(tmp_path, monkeypatch):
     csv = '"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Lost","Art","Alb","1000"\n'
     config.missing_list(db).write_text(csv)
     (files / "Mine.csv").write_text(csv)
+    Image.new("RGB", (1000, 1000), "blue").save(files / "mine.png")
     config.verdicts_path(db).write_text(json.dumps({
         str(root / "Art/Alb/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": False, "limit": 0},
         str(root / "Art/Deluxe/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": True, "limit": 0}}))
@@ -239,6 +250,7 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
+                           "covers", "run covers", "run changed", "run changed, yes") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

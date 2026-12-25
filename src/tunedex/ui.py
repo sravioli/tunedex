@@ -26,13 +26,14 @@ from importlib.metadata import version
 from pathlib import Path
 
 from beets import config
+from beets.dbcore.query import MatchQuery
 from beets.library import Library
 from mediafile import MediaFile, UnreadableFileError
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, discography, discover, inbox, records, setup, soulseek, strays
+from . import auto, discography, discover, edit, inbox, records, setup, soulseek, strays
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -53,13 +54,14 @@ from .config import (
     verdicts_path,
     write_whole,
 )
+from .covers import found_dir, read_found
 from .dedupe import quality_of, quality_text
 from .hires import qobuz_search_url, recorded_no_hires
 from .importer import album_names
 from .lyrics.formats import timed_lines
 from .lyrics.tags import read_text
 from .playlist import as_wanted, missing_text, playlist_name, read_exportify, search_words, song_id
-from .replaced import Tracks, files, original_path, read_record, replaced_dir
+from .replaced import Tracks, covers, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, is_video
 from .spectrum import SECONDS, Verdicts, start_of
 from .text import VERSIONS
@@ -98,6 +100,10 @@ TOOLS = {
     "tags": (("dry-run",), {}),
     "diff": ((), {}),
     "playlist": (("yes",), {}),
+    "covers": ((), {}),
+    "changed": (("yes",), {}),
+    "edit": ((), {}),
+    "cover": ((), {}),
     "remove": ((), {}),
     "rematch": ((), {}),
     "replaced": ((), {}),
@@ -451,7 +457,9 @@ class Site:
         albums, suspects, unchecked = [], [], 0
         songs_of: dict[int, list] = {}
         with library.transaction() as database:  # As strays.library_albums: only what the page shows.
-            vinyl = {row["entity_id"] for row in database.query("SELECT entity_id FROM item_attributes WHERE key = 'vinyl' AND value != ''")}
+            own: dict[int, dict] = {}
+            for row in database.query("SELECT entity_id, key, value FROM item_attributes WHERE key IN ('vinyl', 'rating', 'favorite', 'edited') AND value != ''"):
+                own.setdefault(row["entity_id"], {})[row["key"]] = row["value"]
             for row in database.query("SELECT id, album_id, path, disc, track, title, artist, length, bitdepth, samplerate, format, media "
                                       "FROM items ORDER BY disc, track, id"):
                 songs_of.setdefault(row["album_id"], []).append(row)
@@ -466,7 +474,9 @@ class Site:
                 kinds.append(kind := (item["bitdepth"] or 0, item["samplerate"] or 0, item["format"] or ""))
                 songs.append({"id": item["id"], "disc": item["disc"] or 1, "number": item["track"] or 0, "title": title, "seconds": item["length"] or 0,
                               "artist": artist if artist != artist_here else "", "quality": quality_of([kind]),
-                              "notes": entry["notes"] if entry and not entry["ok"] else []})
+                              "notes": entry["notes"] if entry and not entry["ok"] else [],
+                              "rating": int(own.get(item["id"], {}).get("rating", 0)), "favorite": own.get(item["id"], {}).get("favorite", "0") != "0",
+                              "edited": list(json.loads(own.get(item["id"], {}).get("edited", "{}")))})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
                     suspects.append({"path": path, "item": item["id"], "album_id": album.id, "id": song_id(soulseek.suspect_song(library.get_item(item["id"]))),
@@ -478,7 +488,8 @@ class Site:
                 "id": album.id, "folder": os.path.dirname(os.path.join(self.library, os.fsdecode(items[0]["path"]))) if items else "",
                 "release": album.mb_albumid or "", "artistId": album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_of(kinds),
-                "vinyl": any(item["id"] in vinyl for item in items),
+                "vinyl": any("vinyl" in own.get(item["id"], {}) for item in items),
+                "rating": songs[0]["rating"] if len({song["rating"] for song in songs}) == 1 else 0, "favorite": bool(songs) and all(song["favorite"] for song in songs),
                 "holes": inbox.hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((bits for bits, _, _ in kinds), default=0),
                 "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []),
@@ -526,8 +537,8 @@ class Site:
     def replaced(self) -> list[dict]:
         """The replaced files, per album folder, with what the library has in their place."""
         folder = replaced_dir(self.library_db)
-        found = files(folder)
-        if not found or not self.library_db.exists():
+        found, pictures = files(folder), covers(folder)
+        if not (found or pictures) or not self.library_db.exists():
             return []
         record, tracks = read_record(folder), Tracks(self.items())
         albums: dict[Path, dict] = {}
@@ -545,6 +556,18 @@ class Site:
                                    "now_id": now.id if now else None})
             album["size"] += stat.st_size
             album["when"] = max(album["when"], stat.st_ctime)  # When it was moved here.
+        library = self.open_library() if pictures else None
+        for path in pictures:
+            entry = record[str(path.relative_to(folder))]
+            of = next(iter(library.albums([MatchQuery("mb_albumid", entry["album"])])), None) if library and entry.get("album") else None
+            with suppress(FileNotFoundError):
+                stat = path.stat()
+                album = albums.setdefault(path.parent, {
+                    "folder": str(path.parent.relative_to(folder)), "artist": of.albumartist if of else "",
+                    "album": of.album if of else path.parent.name, "files": [], "size": 0, "when": 0})
+                album["files"].append({"path": str(path.relative_to(folder)), "title": "Cover", "quality": "", "size": stat.st_size, "now": "", "now_id": None, "cover": True})
+                album["size"] += stat.st_size
+                album["when"] = max(album["when"], stat.st_ctime)
         return sorted(albums.values(), key=lambda album: -album["when"])
 
     def wanted(self) -> list[dict]:
@@ -847,6 +870,18 @@ class Site:
             if body.get("m3u") is True:
                 options.append(f"--output={self.outputs / 'missing.m3u8'}")
             return self.run_commands(tool, ["download", "--list", self.named, *options])
+        if tool == "edit":
+            values, reset = dict(body.get("values") or {}), list(body.get("reset") or [])
+            if not {*values, *reset} <= set(edit.FIELDS):
+                raise ValueError("not a tag that can be changed")
+            options = [f"--song={body['song']}"] if body.get("song") else []
+            return self.run_commands(tool, ["album", tool, self.library_folder(str(body["folder"])), self.named, *options,
+                                            *(f"--reset={name}" for name in reset), *(f"{name}={value}" for name, value in values.items())])
+        if tool == "cover":
+            option = f"--from={body['from']}" if body.get("from") else f"--take={int(body['take'])}"
+            return self.run_commands(tool, ["album", tool, self.library_folder(str(body["folder"])), self.named, option])
+        if tool == "changed":
+            return self.run_commands(tool, ["tags", self.named, "--from-files", *options])
         if tool in ("remove", "rematch", "better"):
             command = ["album", tool, self.library_folder(str(body["folder"])), self.named]
             command += [f"--release={body['release']}"] if tool == "rematch" else ["--yes"] if tool == "remove" else []
@@ -854,7 +889,7 @@ class Site:
         if tool == "replaced":
             folder, action = replaced_dir(self.library_db), body["action"]
             paths = [str(path) for path in body["paths"]]
-            known = {str(path.relative_to(folder)) for path in files(folder)}
+            known = {str(path.relative_to(folder)) for path in (*files(folder), *covers(folder))}
             if action not in ("restore", "delete") or not paths or not set(paths) <= known:
                 raise ValueError("not a replaced file")
             return self.run_commands(action, [tool, self.named, "--yes", *(f"--{action}={path}" for path in paths)])
@@ -1064,6 +1099,29 @@ class Site:
         source = art if art and Path(art).is_file() else os.fsdecode(item.path) if item else ""
         return thumbnail(source, Path(source).stat().st_mtime) if source and Path(source).is_file() else None
 
+    def covers(self, folder: str) -> list[dict]:
+        """The covers that the sources have for an album, for "Change cover"."""
+        with self.matches_lock:
+            return call("album", "cover", self.library_folder(folder), self.named)["covers"]
+
+    def candidate(self, number: int) -> bytes | None:
+        """The small picture of one of them, as it was saved. Nothing is fetched."""
+        file = next((cover["file"] for cover in read_found(self.library_db)["covers"] if cover["number"] == number), None)
+        path = file and found_dir(self.library_db) / file
+        return thumbnail(str(path), path.stat().st_mtime) if path and path.is_file() else None
+
+    def mark(self, body: dict) -> None:
+        """Stars or a heart for a song or an album, by its ID."""
+        if self.job.running:  # The command would wait for it, and the page with it.
+            raise Busy
+        library = self.open_library()
+        of = library and (library.get_item(int(body["song"])) if "song" in body else library.get_album(int(body["album"])))
+        item = of if "song" in body else of and next(iter(of.items()), None)
+        if not item:
+            raise ValueError("not in the library")
+        value = f"--rating={int(body['rating'])}" if "rating" in body else "--favorite" if body["favorite"] is True else "--no-favorite"
+        call("mark", self.named, str(item.filepath if "song" in body else item.filepath.parent), value)
+
     def waiting_folder(self, name: str) -> Path | None:
         """A folder of a source, or one that an import skipped. No other folder."""
         folder = Path(name).resolve()
@@ -1260,6 +1318,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 image = None
                 if url.path == "/cover" and query.get("id", "").isdecimal():
                     image, kind = site.cover(int(query["id"])), "image/jpeg"
+                elif url.path == "/cover" and query.get("candidate", "").isdecimal():
+                    image, kind = site.candidate(int(query["candidate"])), "image/jpeg"
                 elif url.path == "/cover" and query.get("folder"):
                     image, kind = site.folder_cover(query["folder"]), "image/jpeg"
                 elif url.path == "/spectrum":
@@ -1290,6 +1350,10 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     site.job.stop_now() if body.get("now") is True else site.job.stop(body.get("request"))
                 elif self.path == "/api/matches":
                     return self.json(site.matches(body))
+                elif self.path == "/api/covers":
+                    return self.json(site.covers(str(body["folder"])))
+                elif self.path == "/api/mark":
+                    site.mark(body)
                 elif self.path == "/api/artists":
                     return self.json(discography.find_artists(str(body["name"])))
                 elif self.path == "/api/discography":

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from beets.dbcore import types
@@ -27,6 +28,22 @@ ALBUM_TYPES = {
     "art_source": types.STRING,
     "extras": types.STRING,  # JSON: the names of the files in its folder that came along.
 }
+
+MARKS = ("rating", "favorite", "edited")  # What a person gave a song. It lasts as long as the song is here, in whatever file.
+
+
+def edits(item: Item) -> dict[str, dict]:
+    """The fields that a person changed by hand: {field: {"to", "was"}}."""
+    return json.loads(item.get("edited") or "{}")
+
+
+def original(item: Item, field: str):
+    """The value of a field without the change by hand: other copies of the song have that one."""
+    return edits(item).get(field, {}).get("was", item.get(field))
+
+
+def marks(item: Item) -> dict:
+    return {name: item[name] for name in MARKS if item.get(name)}
 
 
 def open_library(library: Path, library_db: Path) -> Library:

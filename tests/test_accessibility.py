@@ -80,13 +80,13 @@ def test_the_focus_is_not_behind_the_bar_of_a_phone():
 # ---- Names
 
 def song(title, number=1, notes=()):
-    return {"id": 10 + number, "disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes)}
+    return {"id": 10 + number, "disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes), "rating": 0, "favorite": False, "edited": []}
 
 
 def album(number, title, **more):
     return {"id": number, "folder": f"/lib/Muse/{title}", "release": ID.format(number), "artistId": ID.format(9), "artist": "Muse", "album": title, "year": 1999,
             "tracks": 2, "quality": "16/44.1", "vinyl": False, "holes": ["3"], "fakes": 1, "bits": 16, "songs": [song("Uno", 1, ["stops at 16.0 kHz"]), song("Two", 2)],
-            "genres": ["rock"], "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "search": "https://www.qobuz.com/search?q=muse"} | more
+            "genres": ["rock"], "rating": 0, "favorite": False, "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "search": "https://www.qobuz.com/search?q=muse"} | more
 
 
 def suspect(number, on, ok=False):
@@ -590,7 +590,7 @@ def test_the_play_button_of_a_song_is_at_its_number():
     html = page("return pages.album('1');")
     first = re.search(r"<tbody><tr>(<td.*?</td>)", html, re.DOTALL)[1]
     assert 'data-at="0"' in first and Names(first).found == ["Play: Uno"] and "<span>1</span>" in first
-    assert html.count("<th ") == 5 and "Missing" in html
+    assert html.count("<th ") == 6 and "Missing" in html
 
 
 def test_a_cover_names_two_qualities():
@@ -712,7 +712,7 @@ def test_the_inbox_shows_the_folders():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
@@ -727,3 +727,47 @@ def test_each_link_of_the_page_leads_somewhere():
     script = (ui.PAGE / "page.js").read_text()
     assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz"}
     assert not re.search(r"\bin Tools\b|Open Tools", script)
+
+
+# ---- Correct by hand (007, story 5)
+
+def test_the_marks_of_a_song():
+    songs = [song("Uno", 1) | {"rating": 3, "favorite": True}, song("Two", 2)]
+    html = page("return pages.album('1');", albums=[album(1, "Showbiz", songs=songs)], job=STATE["job"] | {"running": False})
+    names = Names(html).found
+    assert "★★★♥3 stars, favorite: Uno" in names and "☆No stars: Two" in names and "☆No stars: Showbiz" in names
+    assert '{"song":11,"rating":5}' in unescape(html) and '{"song":11,"favorite":false}' in unescape(html) and '{"album":1,"rating":4}' in unescape(html)
+    assert '{"song":11,"rating":3}' not in unescape(html)  # It has them.
+
+
+def test_the_albums_with_the_most_stars_come_first():
+    albums = [album(1, "Low"), album(2, "High", songs=[song("Uno") | {"rating": 4}, song("Two", 2)]), album(3, "Middle", songs=[song("Uno") | {"rating": 2}])]
+    html = page("form.group = 'stars'; return pages.library('');", albums=albums)
+    assert html.index("High") < html.index("Middle") < html.index("Low")
+
+
+def test_the_edit_of_an_album_and_a_song():
+    albums = [album(1, "Show<i>biz", songs=[song("U<i>no", 1) | {"edited": ["title", "year"]}, song("Two", 2)])]
+    code = """job.running = false; const sent = []; run = async body => { sent.push(body); }; $('edit').close = () => {}; $('edit').showModal = () => {};
+      openEdit(1); const whole = $('edit').innerHTML;
+      openEdit(1); editing.song = '11'; drawEdit(); const one = $('edit').innerHTML;
+      form['edit-title'] = 'Uno'; await sendEdit({values: {title: 'Uno'}}); await sendEdit({reset: ['title']}); return {whole, one, sent, before: editing.before};"""
+    found = page(code, albums=albums)
+    assert "<i>" not in found["whole"] and "<i>" not in found["one"]
+    assert "Take back: Year" in Names(found["whole"]).found and "Take back: Title" in Names(found["one"]).found and "Take back: Artist" not in Names(found["one"]).found
+    assert found["sent"] == [{"tool": "edit", "folder": "/lib/Muse/Show<i>biz", "song": "1-1", "values": {"title": "Uno"}},
+                             {"tool": "edit", "folder": "/lib/Muse/Show<i>biz", "song": "1-1", "reset": ["title"]}]
+
+
+def test_the_covers_to_choose_from():
+    html = page("""job.running = false; choosingCover = {id: 1, error: '', list: [{number: 1, source: '<i>Shop', width: 3000, height: 3000, link: 'x'}, {number: 2, source: 'Else', width: 600, height: 600, link: 'y'}]};
+      drawCovers(); return $('covers').innerHTML;""")
+    names = Names(html).found
+    assert "Use this: cover 1, from <i>Shop" in names and "Use this: cover 2, from Else" in names and "<i>" not in html
+    assert "/cover?candidate=2" in html
+
+
+def test_a_replaced_cover_cannot_be_played():
+    kept = old(1, "Showbiz") | {"files": [{"path": "r1/cover.jpg", "title": "Cover", "quality": "", "size": 1e5, "now": "", "now_id": None, "cover": True}]}
+    names = Names(page("return pages.inbox('replaced');", replaced=[kept])).found
+    assert any(name.startswith("Restore") for name in names) and not any(name.startswith(("Play", "Compare")) for name in names)

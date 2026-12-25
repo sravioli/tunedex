@@ -282,7 +282,7 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **SC-002**: For every such action, the page and the terminal give the same result on identical copies of a
   test library.
 - **SC-003**: The first screen of the help shows at most 8 everyday commands, and the whole command list
-  fits in 40 lines.
+  fits in 50 lines (40 until [007](../007-beets/spec.md) added its commands).
 - **SC-004**: A new user gets from no settings to a first import with 2 commands, without editing a file.
 - **SC-005**: `tunedex status` answers in under 2 seconds for a library of 1,000 albums.
 - **SC-006**: No command waits for input when it runs without a terminal.

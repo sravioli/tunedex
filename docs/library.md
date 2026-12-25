@@ -68,12 +68,24 @@ the next one:
 `--all` also lists the recorded albums. To record an album without the list, use `--hide "ARTIST - ALBUM"`. To list a
 recorded album again, use `--show "ARTIST - ALBUM"` or delete its line in `no-hires.txt`.
 
+## Correct by hand
+
+`tunedex album edit FOLDER` changes tags of an album or a song. The files, the folder and the playlists follow, and the
+phone copy does at its next run. If another file has the new name already, tunedex changes nothing.
+
+Your change stays when you get the tags again, choose another match, import a better copy or use `--force`, and when you
+remove the album and put it back. To take it back, use `--reset NAME`: you get the value from before, or a newer one from
+MusicBrainz. Stars and favorites (`tunedex mark`) last in the same way.
+
+`tunedex album cover FOLDER` lists other covers, and takes the one that you choose. A better copy of a whole album looks
+for its cover again.
+
 ## Undo
 
 tunedex does not delete the files that leave your library. They go to the `.replaced` folder of the library,
 `~/.local/share/tunedex/beets-*.replaced`. tunedex never empties this folder by itself.
 
-- `tunedex replaced` lists the files.
+- `tunedex replaced` lists the files, with the covers that you replaced.
 - `tunedex replaced --restore PATH` puts a file or folder of the list back.
 - `tunedex replaced --delete PATH` deletes it for good.
 

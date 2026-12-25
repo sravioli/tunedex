@@ -63,7 +63,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `dedupe` | `albums` (folder, kept folder, reasons, lost titles, songs), `removed` |
 | `inbox` | `folders` (path, state) |
 | `discography` | `albums` (ID, title, kind, date, mark); if the name is not clear, `artists` |
-| `replaced` | `files`, `restored` or `deleted` |
+| `replaced` | `files`, `covers` (both lists of paths), `restored` or `deleted` |
 | `hi-res` | `albums` (artist, album, search link) |
 | `config` | `settings`, secrets only as true or false |
 | `new` | `releases` (ID, title, kind, date, artist, announced, mark) |
@@ -78,6 +78,11 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `diff` | `only_first`, `only_second` (name, tracks, quality), `missing` (name, and the titles that the first and the second one lack), `better` (name, the quality of both, and which one is the best) |
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |
 | `tags` | `songs` (how many have other tags now) |
+| `tags --from-files` | `changed` (path, fields: name, from, to) |
+| `album edit` | `changed` (song, fields: name, from, to), `folder` (where the album is now) |
+| `album cover` | `covers` (number, source, width, height, link) or `cover` (the file) |
+| `covers` | `changed`, `not_found` (folders) |
+| `mark` | `songs` (files) |
 | `auto`, `album better` | As `import`, as `download` |
 
 The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a

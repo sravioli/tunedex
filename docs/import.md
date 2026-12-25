@@ -79,7 +79,8 @@ tunedex does not write the BPM, key and mood, because the free sources only esti
 
 On the page, use "Get tags" in Library, under Maintenance. For one album, use "Get tags again" in its "More" menu.
 
-The new tags replace those that you changed by hand, but lyrics, covers and folders stay as they are. A song that is
+What you [changed with tunedex](library.md#correct-by-hand) stays, and so do lyrics, covers and folders. Changes that you made with
+another program are replaced, unless tunedex took them over (`tunedex tags --from-files --yes`). A song that is
 tagged as another edition than its album gets the tags of the album's edition.
 
 ## Lyrics

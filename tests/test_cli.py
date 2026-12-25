@@ -327,7 +327,7 @@ COMMANDS = commands_of(typer.main.get_command(cli.app))
 
 
 def options_of(command) -> set[str]:
-    return {option for param in command.params if param.param_type_name == "option" for option in param.opts}
+    return {option for param in command.params if param.param_type_name == "option" for option in (*param.opts, *param.secondary_opts)}
 
 
 def test_each_command_has_the_options_of_the_contract():
@@ -362,7 +362,7 @@ def test_the_help(monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "80")
     assert run(monkeypatch, "-h") == 0
     text = capsys.readouterr().out
-    assert len(text.rstrip().splitlines()) <= 40 and "Exit codes" in text  # SC-003
+    assert len(text.rstrip().splitlines()) <= 50 and "Exit codes" in text  # SC-003
     everyday, album, library = (text.index(f" {name} ─") for name in ("Everyday", "One album", "Library"))
     assert everyday < album < library
     shown = [re.findall(r"^│ ([a-z-]+) ", part, re.MULTILINE) for part in (text[everyday:album], text[album:library], text[library:])]
@@ -486,6 +486,9 @@ ALONE = {
     "album better {lib}/Art/Alb": 2, "album matches {in}/New": 1, "album rematch {lib}/Art/Alb": 2, "album rematch {lib}/Art/Alb --release {ID}": 1,
     "album rematch {lib}/Art/Alb --release {ID} --dry-run": 1, "album remove {lib}/Art/Alb": 2, "album remove {lib}/Art/Alb --yes": 0,
     "album remove {lib}/Art/Alb --dry-run": 0, "album remove {lib}/gone --yes": 2,
+    "album edit {lib}/Art/Alb": 2, "album edit {lib}/Art/Alb genres=Jazz --dry-run": 0, "album edit {lib}/Art/Alb genres=Jazz": 0,
+    "album cover {lib}/Art/Alb --take 1": 2, "album cover {lib}/Art/Alb --from gone.jpg": 2, "covers": 0, "mark {lib}/Art/Alb --rating 5": 0, "mark {lib}/Art/Alb": 2,
+    "tags --from-files": 0, "tags --from-files --yes": 0, "tags {lib}/Art/Alb --from-files": 2,
     "inbox": 0, "inbox --hide {in}/New": 0, "inbox --show {in}/Hidden": 0, "inbox --trash {in}/New": 2, "inbox --trash {in}/New --yes": 0,
     "inbox --trash {in}/New --dry-run": 0, "inbox --clear": 2, "inbox --clear --dry-run": 1,
     "discography Muse": 1, "discography {ID} --download {ID}": 1,

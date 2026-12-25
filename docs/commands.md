@@ -19,6 +19,8 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex album better FOLDER`](#album-better)                | Get a better copy of an album from Soulseek              |
 | [`tunedex album matches FOLDER...`](#album-matches)           | List the MusicBrainz releases that fit an album          |
 | [`tunedex album rematch FOLDER --release ID`](#album-rematch) | Tag an album again, as another release                   |
+| [`tunedex album edit FOLDER NAME=VALUE...`](#album-edit)      | Change tags by hand                                      |
+| [`tunedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                   |
 | [`tunedex album remove FOLDER`](#album-remove)                | Remove an album                                          |
 | [`tunedex inbox`](#inbox)                                     | List the folders that wait for an import                 |
 | [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist                 |
@@ -29,6 +31,8 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex replaced`](#replaced)                               | List, restore or delete the files that left your library |
 | [`tunedex lyrics`](#lyrics)                                   | Look for better lyrics                                   |
 | [`tunedex tags [FOLDER]`](#tags)                              | Get the tags from MusicBrainz again                      |
+| [`tunedex covers`](#covers)                                   | Look for the covers that albums lack                     |
+| [`tunedex mark PATH...`](#mark)                               | Give songs or albums stars or a heart                    |
 | [`tunedex diff OTHER`](#diff)                                 | Compare your library with another folder                 |
 | [`tunedex playlist [CSV]`](#playlist)                         | Make a playlist                                          |
 | [`tunedex phone`](#phone)                                     | Keep a smaller copy of your library for the phone        |
@@ -160,6 +164,29 @@ which songs only the release has. To search by something other than the tags, us
 Tags, names and moves the album in FOLDER again, as the MusicBrainz release that `--release ID` names. See
 [An album with the wrong match](library.md#an-album-with-the-wrong-match).
 
+### album edit
+
+Changes tags of the album in FOLDER by hand, for example `tunedex album edit FOLDER year=1999 "genres=Rock; Metal"`. See
+[Correct by hand](library.md#correct-by-hand).
+
+| Option         | Effect                                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `--song N`     | Change only song N, or `2-5` for song 5 of disc 2. `title`, `track` and `disc` need it.      |
+| `--reset NAME` | Take the change of this tag back. You can repeat it.                                         |
+
+The names are `title`, `artist`, `albumartist`, `album`, `year`, `genres`, `track` and `disc`.
+
+### album cover
+
+Lists the covers that the Cover Art Archive, iTunes, Amazon, AlbumArt.org and Deezer have for the album in FOLDER.
+
+| Option                | Effect                                                    |
+| --------------------- | --------------------------------------------------------- |
+| `--take N`            | Take cover N of the last list.                            |
+| `--from FILE-OR-LINK` | Take your own: a file, or a link that starts with https.  |
+
+The new cover goes into the songs too. The old one goes to the `.replaced` folder.
+
 ### album remove
 
 Asks first, then removes the album in FOLDER. Its files go to the `.replaced` folder, and
@@ -251,6 +278,22 @@ checks the songs that have a time for each word.
 ### tags
 
 Gets the [tags](import.md#tags) of your library from MusicBrainz again, or with FOLDER those of one album.
+
+`--from-files` does the opposite: it lists the tags that another program changed in the files. With `--yes`, tunedex
+takes them over.
+
+### covers
+
+Looks for a cover for each album without one, or with one under 1000 pixels.
+
+### mark
+
+Gives songs, or all songs in a folder, stars or a heart. tunedex keeps them; the files stay as they are.
+
+| Option                         | Effect                                   |
+| ------------------------------ | ---------------------------------------- |
+| `--rating N`                   | 1 to 5 stars. 0 takes them away.         |
+| `--favorite`, `--no-favorite`  | Make it a favorite, or take that back.   |
 
 ### diff
 

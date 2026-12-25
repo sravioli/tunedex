@@ -41,6 +41,8 @@ from beets import config
 from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
+from tunedex.fields import MARKS, edits, original
+from tunedex.playlist import title_key
 from tunedex.replaced import keep
 from tunedex.spectrum import Verdicts
 from tunedex.strays import Track, other_songs
@@ -66,6 +68,27 @@ def is_other_album(task, album) -> bool:
         return group != album_group
     return other_songs(*([Track(item.disc or 1, item.track, 0, item.title) for item in items]
                          for items in (task.imported_items(), album.items())))
+
+
+def renamed(task, lib) -> list:
+    """The albums that had the artist and name of this one until a person changed them (tunedex/edit.py)."""
+    info = task.chosen_info()
+    wanted = [str(info.get(field) or "").casefold() for field in ("albumartist" if "albumartist" in info else "artist", "album")]
+    ids = {item.album_id for item in lib.items() if {"album", "albumartist"} & edits(item).keys()
+           and [str(original(item, field) or "").casefold() for field in ("albumartist", "album")] == wanted}
+    paths = {item.path for item in task.items}
+    return [album for album in map(lib.get_album, ids - {None}) if not {item.path for item in album.items()} <= paths]
+
+
+def hand_on(old_items, new_items) -> None:
+    """Give the marks, changes by hand and plays of the old copies to the new ones."""
+    for old in old_items:
+        given = {name: old[name] for name in (*MARKS, "plays", "last_played") if old.get(name) is not None}
+        same = [new for new in new_items if title_key(new.title) == title_key(original(old, "title"))]
+        same = [new for new in same if (new.disc or 1, new.track) == (original(old, "disc") or 1, original(old, "track"))] or same[:1]
+        if given and same:
+            same[0].update(given)
+            same[0].store()
 
 
 def quality(item) -> tuple[int, int, int, int]:
@@ -99,7 +122,9 @@ class QualityUpgradePlugin(BeetsPlugin):
         def find_duplicates(task, lib):
             if target:
                 return [album] if (album := lib.get_album(target)) else []
-            found = [album for album in beets_find_duplicates(task, lib) if not is_other_album(task, album)]
+            found = beets_find_duplicates(task, lib)
+            found += [album for album in renamed(task, lib) if album.id not in {one.id for one in found}]
+            found = [album for album in found if not is_other_album(task, album)]
             if self.keep_all:
                 recent = [album for album in found if album.id in self.added]
                 if task.duplicate_action is tasks.DuplicateAction.REMOVE:  # beets asks again, to delete them.
@@ -119,6 +144,7 @@ class QualityUpgradePlugin(BeetsPlugin):
         """beets picks the superseded items of an album of the same run before their files are copied:
         their paths are those of the source by then, and the user's own files would be moved away."""
         add, remove = tasks.ImportTask.add, tasks.ImportTask._remove_upgrade_duplicates
+        remove_duplicates = tasks.ImportTask.remove_duplicates
         finalize, manipulate = tasks.ImportTask.finalize, tasks.ImportTask.manipulate_files
 
         def cut_off(task) -> list:
@@ -143,7 +169,13 @@ class QualityUpgradePlugin(BeetsPlugin):
                 self.superseded.discard(item.path)
                 item.load()
                 self.superseded.add(item.path)
+            hand_on(task._upgrade_superseded, new)
             remove(task, lib)
+
+        def remove_all(task, lib):
+            if task._upgrade_superseded is None:  # --force: whole albums.
+                hand_on([item for album in task.find_duplicates(lib) for item in album.items()], task.imported_items())
+            remove_duplicates(task, lib)
 
         def clear_and_manipulate(task, session, *arguments, **options):
             # Without a stale one too: beets calls an album no duplicate if none of its songs was copied.
@@ -157,6 +189,7 @@ class QualityUpgradePlugin(BeetsPlugin):
             if task.duplicate_action is tasks.DuplicateAction.SKIP and session.config["incremental"]:
                 task.save_history()
         tasks.ImportTask.add, tasks.ImportTask._remove_upgrade_duplicates = add_and_remember, remove_moved
+        tasks.ImportTask.remove_duplicates = remove_all
         tasks.ImportTask.finalize, tasks.ImportTask.manipulate_files = finalize_and_record, clear_and_manipulate
 
     def clear_cut_off(self, new, lib) -> None:
@@ -165,7 +198,7 @@ class QualityUpgradePlugin(BeetsPlugin):
         for item in new:
             path = Path(os.fsdecode(item.destination()))
             if path.is_file() and os.fsencode(path) not in known:
-                keep(path, Path(config["directory"].as_filename()), Path(self.config["replaced_dir"].as_str()).expanduser(), vinyl=False)
+                keep(path, Path(config["directory"].as_filename()), Path(self.config["replaced_dir"].as_str()).expanduser())
 
     def mark_vinyl(self, session, task) -> None:
         for item in task.items:
@@ -182,12 +215,15 @@ class QualityUpgradePlugin(BeetsPlugin):
             lossless, *numbers = quality(item)
             return (lossless, not fake, not item.get("vinyl"), *numbers)
 
+        def dup_key(item) -> tuple:  # A new copy has the tags from before a change by hand.
+            return tasks._item_dup_key({key: original(item, key) for key in keys}, keys)
+
         # An album may have two songs of the same title ("Intro"): then the track number tells them apart.
-        counts = [Counter(tasks._item_dup_key(item, keys) for item in items) for items in (new_items, old_items)]
+        counts = [Counter(map(dup_key, items)) for items in (new_items, old_items)]
 
         def song(item) -> tuple:
-            key = tasks._item_dup_key(item, keys)
-            return (key, item.disc or 1, item.track) if max(count[key] for count in counts) > 1 else (key,)
+            key = dup_key(item)
+            return (key, original(item, "disc") or 1, original(item, "track")) if max(count[key] for count in counts) > 1 else (key,)
 
         by_key: dict[tuple, list] = {}
         for item in old_items:
@@ -217,6 +253,5 @@ class QualityUpgradePlugin(BeetsPlugin):
         folder = self.config["replaced_dir"].as_str()
         if not folder or not source.exists() or not in_library(item):  # beets deletes nothing outside the library.
             return
-        target = keep(source, Path(config["directory"].as_filename()), Path(folder).expanduser(),
-                      vinyl=bool(item.get("vinyl")))
+        target = keep(source, Path(config["directory"].as_filename()), Path(folder).expanduser(), item)
         self._log.info("kept the replaced file in {}", target)

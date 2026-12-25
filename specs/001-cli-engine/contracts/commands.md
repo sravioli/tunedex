@@ -52,7 +52,11 @@ An old form in the first column that differs from the second one prints the new 
 | `replaced` | `--restore PATH` or `--delete PATH`, `--yes` |
 | `backup` | `--output FILE` or `--restore FILE` |
 | `lyrics` | `--force`, `--jobs` |
-| `tags` | `FOLDER` |
+| `tags` | `FOLDER`; `--from-files` and `--yes` ([007](../../007-beets/contracts/commands.md), as the next four) |
+| `album edit` | `--song N`, `--reset NAME`, `--dry-run` |
+| `album cover` | `--take N` or `--from FILE-OR-LINK` |
+| `covers` | None |
+| `mark` | `--rating N`, `--favorite` or `--no-favorite` |
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
 | `discover` | `--hide ID`, `--show ID`, `--hidden`, `--save ID`, `--unsave ID` or `--saved` |
