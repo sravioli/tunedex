@@ -70,4 +70,4 @@ tests/test_phone.py, test_tunedex.py, test_page.py, test_accessibility.py, test_
 **`phone.push()`**: `adb devices` must give one device in the state `device`; list the files there, and read the record if there is one; an error of `adb` ends it. What is new or changed goes, what is not in ours is deleted, if the
 record there names it; a name that is taken by a file which is not in it is a problem. Ask; delete; for each 50 files write their names into the record there, push them, and write the record again.
 
-**Page.** Settings: "Phone folder" and "Phone quality" with the names in words. Tools: "Copy for the phone" with "Preview" and "Send to the phone", and "Smart playlists".
+**Page.** Settings: "Phone folder" and "Phone quality" with the names in words. Library, under Maintenance: "Copy for the phone" with "Preview" and "Send to the phone". Playlists: "Smart playlists".
