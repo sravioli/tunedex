@@ -17,6 +17,12 @@
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+  <symbol id="i-before" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
@@ -28,13 +34,29 @@
   <p class="brand">tunedex</p>
   <nav id="nav" aria-label="Sections"></nav>
   <section id="player" aria-label="Player" hidden>
-    <div><b id="player-song"></b><span class="muted" id="player-about"></span></div>
-    <audio id="audio" controls></audio>
-    <div class="actions"><button type="button" class="btn" data-variant="outline" id="player-switch" data-switch>Switch</button><button type="button" class="btn" data-variant="outline" id="player-next" data-nextsong>Next song</button><button type="button" class="btn" data-variant="ghost" data-closeplayer>Close</button></div>
+    <div class="song"><div id="player-art"></div><div><a id="player-song"></a><span class="muted"><span id="player-artist"></span><a id="player-album"></a></span></div></div>
+    <div class="steer">
+      <div class="keys">
+        <button type="button" class="btn" data-variant="ghost" data-size="icon" id="player-before" data-songbefore aria-label="Previous song"><svg class="icon" aria-hidden="true"><use href="#i-before"/></svg></button>
+        <button type="button" class="btn" data-size="icon" id="player-toggle" data-toggleplay aria-label="Pause"><svg class="icon" aria-hidden="true"><use id="player-icon" href="#i-pause"/></svg></button>
+        <button type="button" class="btn" data-variant="ghost" data-size="icon" id="player-next" data-nextsong aria-label="Next song"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
+      </div>
+      <div class="time"><span id="player-now">0:00</span><input type="range" class="input" id="player-at" min="0" max="0" value="0" style="--slider-value:0%" autocomplete="off" aria-label="Position"><span id="player-long">0:00</span></div>
+    </div>
+    <div class="more-keys">
+      <span class="muted" id="player-about"></span>
+      <button type="button" class="btn" data-variant="outline" id="player-switch" data-switch>Switch</button>
+      <button type="button" class="btn" data-variant="ghost" id="player-lyrics" data-lyrics aria-pressed="false">Lyrics</button>
+      <button type="button" class="btn volume" data-variant="ghost" data-size="icon" id="player-mute" data-mute aria-label="Mute" aria-pressed="false"><svg class="icon" aria-hidden="true"><use id="player-sound" href="#i-sound"/></svg></button>
+      <input type="range" class="input volume" id="player-volume" min="0" max="100" value="100" style="--slider-value:100%" autocomplete="off" aria-label="Volume">
+      <button type="button" class="btn" data-variant="ghost" data-size="icon" data-closeplayer aria-label="Close the player"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <audio id="audio"></audio>
   </section>
   <section id="activity" aria-label="What tunedex is doing" hidden></section>
 </div>
 <main id="view" tabindex="-1"><p class="muted">Reading the library…</p></main>
+<section id="lyrics" aria-label="Lyrics" tabindex="-1" hidden></section>
 <div id="notice" popover="manual"></div>
 <p id="live" class="sr-only" role="status"></p>
 <p id="alarm" class="sr-only" role="alert"></p>

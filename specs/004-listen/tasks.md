@@ -24,4 +24,10 @@
 - [x] T009 `quickstart.md` in Chromium and Firefox, at 360 pixels and with the keyboard, and measure SC-001 and SC-003
 - [x] T010 All tests and `ruff`; commit
 
+## Phase 5: The bar, lyrics and the Inbox
+
+- [x] T011 Test and write `timed_lines` in `src/tunedex/lyrics/formats.py`, `/api/lyrics`, `/api/songs` and the folders that wait in `src/tunedex/ui.py` (FR-010, FR-012)
+- [x] T012 Test and write the bar, the lyrics, "Play" in the Inbox and at the number of a song, and the space bar in `src/tunedex/page/` (FR-010 to FR-013)
+- [x] T013 Chromium at 1280 and 360 pixels, light and dark, with a pointer and the keyboard; all tests; the documents
+
 T001, T002 -> T003 -> T005 -> T007 -> T008 to T010. Story 1 alone can be released.

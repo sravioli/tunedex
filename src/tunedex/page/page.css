@@ -12,21 +12,33 @@ svg.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 .btn[data-tone=danger]{color:var(--destructive)}
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 
-#side{position:sticky;top:0;height:100dvh;overflow:auto;display:flex;flex-direction:column;gap:4px;padding:12px 8px;background:var(--sidebar)}
+html{--bar:0px}html:has(#player:not([hidden])){--bar:89px;scroll-padding-bottom:100px} /* The height of the player. */
+#side{position:sticky;z-index:4;top:0;height:calc(100dvh - var(--bar));overflow:auto;display:flex;flex-direction:column;gap:4px;padding:12px 8px;background:var(--sidebar)}
 .brand{padding:8px;font-size:16px;line-height:24px;font-weight:500}
 #nav{display:grid;gap:4px;flex:1;align-content:start}
 #nav a{display:flex;gap:8px;align-items:center;padding:8px;border-radius:8px}
 #nav a:hover,#nav a[aria-current]{background:var(--sidebar-accent)}
 #nav a[aria-current]{font-weight:500}
 #nav span{flex:1}#nav small{font-size:12px;line-height:16px;font-weight:500}
-#player{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--background);display:grid;gap:8px}
-#player b{font-weight:500;overflow-wrap:anywhere}#player>div:first-child{display:grid}#player audio{width:100%;height:36px}
+#player{position:fixed;inset:auto 0 0;height:var(--bar);padding:0 16px;border-top:1px solid var(--border);background:var(--card);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:center}
+#player .song{display:flex;gap:12px;align-items:center;min-width:0}#player .song>div:last-child{display:grid;min-width:0}#player .song .art{width:56px;border-radius:6px}#player .song .art svg{width:22px;height:22px}
+#player-song,#player .song .muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#player-song{font-weight:500}#player .song a[href]:hover{text-decoration:underline;text-underline-offset:3px}
+#player-album:not(:empty)::before{content:"·";display:inline-block;padding:0 5px}
+#player .steer{display:grid;gap:4px}#player .keys{display:flex;gap:8px;justify-content:center;align-items:center}#player-toggle{border-radius:50%}#player .keys .icon{fill:currentColor}
+#player .time{display:flex;gap:10px;align-items:center;font-size:12px;line-height:16px;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}#player .time span{min-width:34px}#player .time span:first-child{text-align:end}#player-at{flex:1;min-width:0;cursor:pointer}
+#player .more-keys{display:flex;gap:4px;align-items:center;justify-content:flex-end}#player-about{padding-inline-end:6px;white-space:nowrap}#player-volume{width:90px;flex:none;margin:0 6px;cursor:pointer}
+#player-lyrics[aria-pressed=true]{background:var(--accent)}
+#lyrics{position:fixed;z-index:3;inset:0 0 var(--bar) 256px;overflow:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:48px 48px 50vh;background:var(--background);outline:none!important}
+#lyrics>div{display:grid;gap:14px;max-width:900px;justify-items:start;position:static;font-size:20px;line-height:30px}
+#lyrics .timed{font-size:28px;line-height:36px;font-weight:600}
+#lyrics button,#lyrics .timed p{text-align:start;color:var(--muted-foreground);cursor:pointer;overflow-wrap:anywhere;border-radius:6px}#lyrics button:hover{color:var(--foreground)}#lyrics .timed p{cursor:auto}
+#lyrics button[aria-current]{color:var(--foreground)}#lyrics button[aria-current] .later{color:var(--muted-foreground)}#lyrics a{text-decoration:underline;text-underline-offset:3px}
 #activity{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--background);display:grid;gap:4px}
 #activity .what{font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
 #activity .who{font-weight:500;overflow-wrap:anywhere}
 #activity div:last-child{display:flex;gap:8px;padding-top:8px}
 
-main{display:flex;flex-direction:column;gap:24px;padding:32px;width:100%;max-width:1600px;outline:none!important}
+main{display:flex;flex-direction:column;gap:24px;padding:32px 32px calc(32px + var(--bar));width:100%;max-width:1600px;outline:none!important}
 .head{display:flex;flex-wrap:wrap;gap:16px;align-items:center}
 .head>div:first-child{flex:1 1 240px;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
 h1,.head h2{font-size:24px;line-height:32px;font-weight:600}
@@ -118,7 +130,7 @@ dialog::backdrop{background:rgb(0 0 0/.65)}
 .a34{color:light-dark(#1f55b5,#8ab4ff)}.a35{color:light-dark(#8a2a8f,#e39be8)}.a36{color:light-dark(#00697a,#6fd3e0)}
 :root{color-scheme:light}.dark{color-scheme:dark}
 #notice:popover-open{display:flex}
-#notice{gap:12px;align-items:center;position:fixed;inset:auto 24px 24px auto;margin:0;color:var(--foreground);max-width:min(420px,calc(100vw - 32px));padding:14px 16px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.25);overflow-wrap:anywhere}
+#notice{gap:12px;align-items:center;position:fixed;inset:auto 24px calc(24px + var(--bar)) auto;margin:0;color:var(--foreground);max-width:min(420px,calc(100vw - 32px));padding:14px 16px;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0/.25);overflow-wrap:anywhere}
 
 /* Menus: a sheet at the bottom on phones. */
 .menu{position:relative}.menu>summary{list-style:none;cursor:pointer}.menu>summary::-webkit-details-marker{display:none}
@@ -145,7 +157,12 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 .more[open]>summary{list-style-type:disclosure-open}
 .pair{display:flex;flex-wrap:wrap;gap:14px;padding-top:12px}.pair>.field{flex:1 1 200px}
 .sub{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:4px}.sub b{font-weight:500;flex:1}
-.songs.plain td:nth-child(2){width:100%}.songs.heard td:nth-child(5){text-align:end}.songs.heard td:last-child{padding:2px 0}
+.songs.plain td:nth-child(2){width:100%}.songs.heard td:nth-child(5){text-align:end}
+/* The number becomes the play button under the pointer and with the keyboard. Without a pointer it always is one. */
+.number{display:inline-grid;place-items:center end;min-width:28px;margin:-6px 0;padding:6px 0;border-radius:6px;cursor:pointer;color:inherit}.number>*{grid-area:1/1}.number .icon{fill:currentColor;color:var(--foreground);opacity:0}
+.songs tr:hover .number .icon,.number:focus-visible .icon,.number[data-plays] .icon{opacity:1}.songs tr:hover .number>span:first-child,.number:focus-visible>span:first-child,.number[data-plays]>span:first-child{opacity:0}
+.songs tr:has([data-plays]) td:nth-child(2){font-weight:600}
+@media(hover:none){.number .icon{opacity:1}.number>span:first-child{opacity:0}.number{min-width:40px;min-height:40px;margin:-10px 0}}
 .ghosted{background:var(--muted);border-radius:8px;aspect-ratio:1}.line{height:12px;border-radius:6px;background:var(--muted);width:70%}
 
 @media(max-width:1000px){.about{grid-template-columns:minmax(0,1fr);gap:14px}}
@@ -162,8 +179,9 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   #nav{grid-template-columns:repeat(4,1fr);width:100%;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:0;border-top:1px solid var(--border)}
   #nav a{flex-direction:column;gap:4px;padding:8px 4px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
   #nav a[aria-current]{color:var(--foreground)}#nav small,#nav:empty{display:none}
-  #player{width:100%;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:8px 16px;border:0;border-top:1px solid var(--border);border-radius:0;background:var(--card)}
-  #player audio{grid-row:2;grid-column:1/-1}
+  #player{position:static;height:auto;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:8px 16px}
+  #player .song .art{width:44px}#player .steer{grid-row:2;grid-column:1/-1;display:flex;gap:8px}#player .time{flex:1;min-width:0;gap:6px}#player .keys{gap:0}#player .volume,#player-about{display:none}
+  #lyrics{inset:0;padding:24px 16px 60vh}#lyrics .timed{font-size:22px;line-height:30px}
   html:has(#player:not([hidden])){scroll-padding-bottom:270px}html:has(#player:not([hidden])) main{padding-bottom:270px}html:has(#player:not([hidden])) #notice{inset:auto 16px 260px}
   #activity{width:100%;display:flex;gap:12px;align-items:center;padding:8px 16px;border:0;border-radius:0;background:var(--card)}
   #activity>div:first-child{flex:1;min-width:0}#activity .what,#activity .who{display:inline;font-size:14px;line-height:20px;font-weight:500;color:var(--foreground)}

@@ -12,9 +12,11 @@
 - `tunedex playlist --listenbrainz`: the playlists that ListenBrainz makes for you, from the songs of your library, with a list of those that you lack.
 The new setting `listenbrainz_user` is your name there. The page has it in Tools.
 - `tunedex playlist --smart`: playlists of the last 30 days, of the 24-bit songs and of each genre, which each import brings up to date.
-- Page: "Play" for each album, song, suspect song and replaced file. The player stays while you use the page. "Compare" switches between a
+- Page: "Play" for each album, song, suspect song and replaced file, and for the folders in the Inbox, before you import them. The player is a bar with the
+  cover, the song before and after, the position and the volume, and it stays while you use the page. The space bar plays and pauses. "Lyrics" shows the words as they are sung. "Compare" switches between a
   replaced file and the present one at the same position, before you delete the old one for good. The files are played as they are:
   a format that your browser does not know, such as ALAC in many of them, is not converted.
+- An album with songs in two qualities shows both, that of most songs first, such as "16/44.1, 24/96". Before, the higher one was first, and the Library said only "Mixed quality".
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the
   automatic import. It shows while no library is set.
 - `tunedex` and `tunedex ui` open the page without a library too. Before, they ended with code 2. In a terminal, `tunedex`

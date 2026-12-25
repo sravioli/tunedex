@@ -71,7 +71,7 @@ ACTIONS = {
 }
 # Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
 # remembering the artist that was opened. `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`.
-OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "slskd"}
+OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "songs", "slskd"}
 
 
 def test_every_action_has_a_command():

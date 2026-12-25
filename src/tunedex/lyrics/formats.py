@@ -185,3 +185,26 @@ def lrc_timestamp_to_ms(line: str) -> int | None:
     millis = int((fraction or "0").ljust(3, "0")[:3])
     return (int(minutes) * 60 + int(seconds)) * 1000 + millis
 
+
+def timed_lines(lyrics: str) -> list[dict]:
+    """For the page: each line with `at`, its start in seconds, and `parts`, pairs of a start and a text. None: there is no time."""
+    lines: list[dict] = []
+    for line in map(str.strip, lyrics.splitlines()):
+        if re.match(r"\[[A-Za-z]+:", line):  # "[ar:Someone]" is not sung.
+            continue
+        times = []
+        while (start := lrc_timestamp_to_ms(line)) is not None:  # A line that is sung twice may have two.
+            times.append(start / 1000)
+            line = LRC_LINE_RE.sub("", line, count=1).strip()
+        parts, at = [], None
+        for piece in re.split(f"({WORD_TIMESTAMP_RE.pattern})", line):
+            if WORD_TIMESTAMP_RE.fullmatch(piece):
+                at = lrc_timestamp_to_ms(f"[{piece[1:-1]}]") / 1000
+            elif piece.strip():
+                parts.append([at, piece])
+        lines += [{"at": start, "parts": parts} for start in times or [None]]
+    while lines and lines[0] == {"at": None, "parts": []}:
+        lines.pop(0)
+    while lines and lines[-1] == {"at": None, "parts": []}:
+        lines.pop()
+    return sorted(lines, key=lambda line: line["at"]) if all(line["at"] is not None for line in lines) else lines

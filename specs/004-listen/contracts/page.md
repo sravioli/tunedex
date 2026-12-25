@@ -1,6 +1,7 @@
 # Contract: `/audio`
 
 `GET /audio?id=NUMBER`: a song of the library. `GET /audio?replaced=NAME`: a replaced file, by `path` of `state.replaced[].files[]`.
+`GET /audio?folder=FOLDER&file=NAME`: a song of a folder that waits for the import, as `/api/songs` names it.
 The rules of the page count: this computer, this page, 409 without a library.
 
 | Case | Answer |
@@ -22,3 +23,13 @@ All: `Accept-Ranges: bytes`, `Content-Type` by the ending of the file, `X-Conten
 ## Policy
 
 `media-src 'self' https://*.dzcdn.net`.
+
+# Contract: `/api/songs`
+
+`POST {"folders": [FOLDER, …]}` with folders of the Inbox gives `{"songs": [{"title", "artist", "quality", "folder", "file"}, …]}`, by folder, disc and number.
+A file that cannot be read is left out. Another folder: 400.
+
+# Contract: `/api/lyrics`
+
+`GET` with the query of `/audio` gives `{"lines": [{"at": SECONDS or null, "parts": [[SECONDS or null, TEXT], …]}, …]}`, from the tags of the file. No lyrics, or tags that cannot be read: no lines.
+A line without parts is a pause. What `/audio` refuses is 404 here too.
