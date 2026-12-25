@@ -155,9 +155,9 @@ MUSIC = {"looked": 1.7e9, "asked": True, "saved": [{"id": ID.format("7a"), "kind
 HARNESS = """
 const vm = require('node:vm'), {readFileSync} = require('node:fs');
 const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
-const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
+const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, parentElement: {}, getBoundingClientRect: () => ({}), scrollTo() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
 const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
-const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
+const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, matchMedia: () => ({matches: true}), setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
 vm.runInContext('renew = (box, html) => { box.innerHTML = html; }', world); // It needs a real document: test_redraw.py.
 Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))

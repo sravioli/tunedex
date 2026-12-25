@@ -258,7 +258,7 @@ const pages = {
       return [fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped ? '' : 'New album', plural(w.tracks, 'song')].filter(Boolean).join(' · '),
         !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', turn(w)].filter(Boolean).join(' · ');
     };
-    const heard = w => button(player?.key === `folder ${w.folders[0]}` ? 'Stop' : 'Play', 'ghost', `data-hearfolder="${e(w.folders[0])}"`);
+    const heard = w => button(player?.key === `folder ${w.folders[0]}` ? 'Stop' : 'Play', 'ghost', `data-hearfolder="${e(w.folders[0])}" ${waits(`folder ${w.folders[0]}`)}`);
     const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, rowName(w), `${e(status(w))}<br>${e(w.folders.join(', '))}`, heard(w) + actions);
     const pick = (w, variant) => link('Choose a match', `#match/${encodeURIComponent(w.folders[0])}`, variant);
     const take = (some, label, variant, full = '') => button(label, variant, `${full && `aria-label="${e(full)}"`} data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`);
@@ -341,19 +341,20 @@ const songsIn = a => a.songs.map(s => songAt(s.title, s.artist || a.artist, s.qu
 const suspectSong = s => songAt(s.title, s.artist, s.quality, `id=${s.item}`, {id: s.album_id, name: s.album});
 const hear = song => button(plays(song) ? 'Stop' : 'Play', 'outline', `data-hear="${e(JSON.stringify(song))}"`);
 // The number of a song is its play button.
-const hearFrom = (a, song, at, number) => `<button type="button" class="number" data-playalbum="${a.id}" data-at="${at}" ${plays(song) ? 'data-plays' : ''} aria-label="${plays(song) ? 'Stop' : 'Play'}: ${e(song.title)}"><span>${number}</span>${icon(plays(song) ? 'stop' : 'play')}</button>`;
+const hearFrom = (a, song, at, number) => `<button type="button" class="number" data-playalbum="${a.id}" data-at="${at}" ${plays(song) ? 'data-plays' : ''} aria-label="${plays(song) ? 'Stop' : 'Play'}: ${e(song.title)}"><span>${plays(song) ? '<span class="bars"><i></i><i></i><i></i></span>' : number}</span>${icon(plays(song) ? 'stop' : 'play')}</button>`;
 const nowOn = (f, r) => ({id: f.now_id && state.albums.find(a => a.songs.some(s => s.id === f.now_id))?.id, name: r.album}); // Where the file is that took its place.
 const oldSong = (f, r) => songAt(f.title, r.artist, f.quality, `replaced=${encodeURIComponent(f.path)}`, nowOn(f, r));
 const hearOld = (f, r) => hear(oldSong(f, r)) + (f.now_id ? button(player?.key === `compare ${f.path}` ? 'Stop comparing' : 'Compare', 'outline',
   `data-both="${e(JSON.stringify({key: `compare ${f.path}`, songs: [oldSong(f, r), songAt(f.title, r.artist, f.now, `id=${f.now_id}`, nowOn(f, r))]}))}"`) : '');
 
+const waits = key => player?.key === key && !player.songs.length ? 'aria-busy="true"' : ''; // tunedex still looks for the songs.
 // Someone that a list of Discover names.
 const artistOf = id => {
   const r = music?.releases.find(r => r.artist_id === id), a = music && [...music.artists, ...music.saved].find(a => a.id === id);
   return [...(disco?.artists || []), ...recent].find(a => a.id === id) || a && {id, name: a.name, details: a.about ? [a.about] : []}
     || r && {id, name: state.albums.find(a => a.artistId === id)?.artist || r.artist, details: []};
 };
-const listenTo = artist => button(player?.key === `artist ${artist.id}` ? 'Stop' : 'Listen', 'outline', `data-listen="${e(artist.id)}"`);
+const listenTo = artist => button(player?.key === `artist ${artist.id}` ? 'Stop' : 'Listen', 'outline', `data-listen="${e(artist.id)}" ${waits(`artist ${artist.id}`)}`);
 const dated = value => value.length > 7 ? day(new Date(`${value}T12:00`) / 1000) : new Date(`${value}-15T12:00`).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
 const hiding = (kind, id, name) => e(JSON.stringify({kind, id, name}));
 // Discover before a search: what is new from the artists of the library, and who fits them.
@@ -656,8 +657,42 @@ let shown = '', place = '', from = '#library';
 const seen = {};  // How far each page was scrolled.
 // A redraw may replace elements: not while the person presses a button, or has a menu or a list of choices open.
 let pressed = false, choosing = 0, late = false;
-const holding = () => pressed || document.querySelector('#view .menu[open]') || (document.activeElement?.tagName === 'SELECT' && $('view').contains(document.activeElement) && Date.now() < choosing);
+const holding = () => pressed || morphing || document.querySelector('#view .menu[open]') || (document.activeElement?.tagName === 'SELECT' && $('view').contains(document.activeElement) && Date.now() < choosing);
 function release() { if (late && !holding()) { late = false; draw(); } }
+// ---- Motion. It shows what changed. None with reduced motion, and none for what the keyboard does often.
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const move = (el, frames, duration, more) => el && !still() ? el.animate(frames, {duration, easing: 'cubic-bezier(.2,0,0,1)', ...more}).finished.catch(() => {}) : undefined;
+const spot = el => el?.getBoundingClientRect();
+// The mark of the chosen tab or section slides from where it was.
+function glide(now, was, down = false) {
+  const is = spot(now);
+  if (is && was && !typed) move(now, [{transformOrigin: '0 0', transform: down ? `translateY(${was.top - is.top}px)` : `translateX(${was.left - is.left}px) scaleX(${was.width / is.width})`}, {transformOrigin: '0 0', transform: 'none'}], 200, {pseudoElement: '::before'});
+}
+// A row that the person takes off the list closes first. A row of a list only: not a notice on an album.
+async function close(row) {
+  if (row?.matches('.item')) await move(row, [{height: `${row.offsetHeight}px`, overflow: 'clip'}, {height: 0, paddingBlock: 0, marginBottom: '-12px', borderWidth: 0, opacity: 0, overflow: 'clip'}], 180);
+}
+// Between the lists and an album its cover moves, and nothing else. Redraws wait: they would end it.
+let morphing = null;
+async function go(from, to) {
+  const album = address => address.match(/^#album\/\d+$/)?.[0], id = album(from) || album(to);
+  const find = () => [...document.querySelectorAll(`#view .top>.art, #view a[href="${id}"] .art`)].find(el => spot(el).bottom > 0 && spot(el).top < innerHeight);
+  const old = id && !album(from) !== !album(to) && document.startViewTransition && !still() && find();
+  if (!old) return draw();
+  let now, around;
+  old.style.viewTransitionName = 'cover';
+  const mine = morphing = document.startViewTransition(() => {
+    old.removeAttribute('style');
+    draw();
+    now = find();
+    if (!now) return;
+    now.style.viewTransitionName = 'cover';
+    around = [now.closest('.group'), now.closest('.album')].filter(Boolean);
+    for (const el of around) el.style.contentVisibility = 'visible'; // What is new is skipped until its first frame, and has no picture then.
+  });
+  mine.ready.catch(() => {}); // The next one may cut it short.
+  try { await mine.finished; } finally { for (const el of [now, ...around || []]) el?.removeAttribute('style'); if (morphing === mine) { morphing = null; release(); } }
+}
 function draw() {
   if (away) {
     $('activity').hidden = true;
@@ -671,7 +706,8 @@ function draw() {
   const nav = state.setup ? '' : Object.entries(SECTIONS)
     .map(([id, name]) => [id, name, {library: state.albums.length, inbox}[id] || ''])
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
-  if ($('nav').dataset.now !== nav) keepFocus(() => { renew($('nav'), $('nav').dataset.now = nav); });
+  const section = spot($('nav').querySelector('[aria-current]'));
+  if ($('nav').dataset.now !== nav) keepFocus(() => { renew($('nav'), $('nav').dataset.now = nav); if (moved) glide($('nav').querySelector('[aria-current]'), section, true); });
   if (!moved && holding()) { late = true; return; }
   if (moved) {
     seen[place] = scrollY;
@@ -680,12 +716,14 @@ function draw() {
   if (state.setup || page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!['genius_token', 'slskd_key', ...(state.setup ? ['old', 'keep', 'prefer'] : [])].includes(k) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
   form.group ??= 'artist'; form.which ??= 'all'; form['check-unchecked'] ??= true;
   const html = state.setup ? setup() : pages[page](rest);
+  const chosen = () => $('view').querySelector('nav.tabs [aria-current]'), tab = moved ? chosen() : null, bar = tab?.parentElement.ariaLabel, was = spot(tab);
   if (html !== shown || moved) keepFocus(() => {
     const whole = moved || !shown;
     if (whole) $('view').innerHTML = html; else renew($('view'), html);
     shown = html;
     for (const [id, value] of Object.entries(form)) { const input = $(id); if (input?.type === 'checkbox') input.checked = value; else if (input && input.value !== value) input.value = value; }
     if (whole) $('view').querySelectorAll('.tabs [aria-current]').forEach(tab => { tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 40; });
+    if (was && chosen()?.parentElement.ariaLabel === bar) glide(chosen(), was);
   });
   if (moved) {
     const first = !place, deeper = /^#(album|rematch|match)\b/.test(place), top = deeper && seen[location.hash || '#library'] || 0;
@@ -850,6 +888,7 @@ function say(message, undo, bad = false) {
   $(bad ? 'alarm' : 'live').textContent = ''; $(bad ? 'alarm' : 'live').textContent = message;
   box.innerHTML = `${icon(bad ? 'alert' : 'done')}<span class="${bad ? 'bad' : ''}">${e(message)}</span>${undo ? button('Undo', 'outline', 'data-undo') : ''}${bad ? button('Close', 'ghost', 'data-hush') : ''}`;
   box.hidePopover(); box.showPopover(); // On top, also of an open dialog.
+  move(box, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], 180);
   lasting = bad; quiet();
   // What was pressed is gone: Undo would be far away for the keyboard.
   if (undo && typed && [document.body, $('view')].includes(document.activeElement)) box.querySelector('[data-undo]').focus();
@@ -1053,7 +1092,8 @@ function playSong() {
   $('player-artist').textContent = song.artist;
   $('player-album').textContent = album?.name || '';
   for (const id of ['player-song', 'player-album']) if (goal) $(id).href = goal; else $(id).removeAttribute('href');
-  $('player-art').innerHTML = art(album?.cover || goal && cover(album));
+  const picture = art(album?.cover || goal && cover(album));
+  if ($('player-art').dataset.now !== picture) $('player-art').innerHTML = $('player-art').dataset.now = picture; // Songs of one album share it.
   $('player-about').textContent = about;
   $('player-next').disabled = last;
   $('player-switch').hidden = !player.compare;
@@ -1116,7 +1156,7 @@ function showTime() {
 function showPlaying() {
   const paused = $('audio').paused;
   $('player-toggle').setAttribute('aria-label', paused ? 'Play' : 'Pause');
-  $('player-icon').setAttribute('href', paused ? '#i-play' : '#i-pause');
+  document.body.toggleAttribute('data-playing', !paused); // The icon of the button, and the bars of the song.
 }
 function showVolume() {
   const {muted, volume} = $('audio'), silent = muted || !volume;
@@ -1144,7 +1184,7 @@ async function showLyrics() {
   if (lyrics !== mine) return;
   mine.lines = lines;
   show(problem ? `<p class="muted">The lyrics cannot be read: ${e(problem)}</p>` : lyricsOf(lines));
-  panel.scrollTop = 0;
+  panel.scrollTo({top: 0, behavior: 'instant'}); // Not past the lines of the song before.
   followLyrics();
 }
 function hideLyrics() {
@@ -1293,13 +1333,13 @@ document.addEventListener('click', async event => {
   else if ('stop' in d) stop(d.stop && JSON.parse(d.stop));
   else if (d.ask) { $('spectrum').close(); askFor([JSON.parse(d.ask)]); }
   else if ('retryall' in d) askFor(broken().map(retryOf));
-  else if (d.hide) { delete downloads[d.hide]; state.looking = state.looking.filter(l => l.id !== d.hide); draw(); if (await act('/api/hide-download', {id: d.hide})) say('Removed from the list'); }
+  else if (d.hide) { await close(b.closest('.item')); delete downloads[d.hide]; state.looking = state.looking.filter(l => l.id !== d.hide); draw(); if (await act('/api/hide-download', {id: d.hide})) say('Removed from the list'); }
   else if (d.spectrum) openSpectrum(d.spectrum);
   else if ('checkSlskd' in d) hold(b, checkSlskd);
-  else if (d.ok) { $('spectrum').close(); mark(d.ok, true); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
-  else if (d.notok) { mark(d.notok, false); act('/api/ok', {path: d.notok, ok: false}); }
-  else if (d.nohires) { state.noHires.push(d.nohires); draw(); hide('/api/no-hires', {name: d.nohires, recorded: true}, {name: d.nohires, recorded: false}, `“${d.nohires}”`); }
-  else if (d.hires) { state.noHires = state.noHires.filter(name => name !== d.hires); draw(); act('/api/no-hires', {name: d.hires, recorded: false}); }
+  else if (d.ok) { $('spectrum').close(); await close(b.closest('.item')); mark(d.ok, true); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
+  else if (d.notok) { await close(b.closest('.item')); mark(d.notok, false); act('/api/ok', {path: d.notok, ok: false}); }
+  else if (d.nohires) { await close(b.closest('.item')); state.noHires.push(d.nohires); draw(); hide('/api/no-hires', {name: d.nohires, recorded: true}, {name: d.nohires, recorded: false}, `“${d.nohires}”`); }
+  else if (d.hires) { await close(b.closest('.item')); state.noHires = state.noHires.filter(name => name !== d.hires); draw(); act('/api/no-hires', {name: d.hires, recorded: false}); }
   else if (d.tags) await run({tool: 'tags', folder: d.tags}, d.what);
   else if (d.remove) { if (await sure('Remove this album?', `${d.what}. Its files go to Replaced files in the Inbox, so you can restore them.`, 'Remove album') && await run({tool: 'remove', folder: d.remove}, d.what)) location.hash = '#library'; }
   else if ('dedupe' in d) {
@@ -1310,15 +1350,16 @@ document.addEventListener('click', async event => {
   else if (d.import) startImport(JSON.parse(d.import));
   else if (d.hidefolders) {
     const folders = JSON.parse(d.hidefolders), body = hide => ({folders, hide});
+    await close(b.closest('.item'));
     state.waiting = state.waiting.filter(w => !w.folders?.some(f => folders.includes(f))); draw();
     if (await act('/api/hide-folders', body(true))) say('Removed from the list', () => act('/api/hide-folders', body(false)));
   }
-  else if (d.showdownload) { state.hiddenDownloads = state.hiddenDownloads.filter(h => h.id !== d.showdownload); draw(); act('/api/hide-download', {id: d.showdownload, hide: false}); }
+  else if (d.showdownload) { await close(b.closest('.item')); state.hiddenDownloads = state.hiddenDownloads.filter(h => h.id !== d.showdownload); draw(); act('/api/hide-download', {id: d.showdownload, hide: false}); }
   else if (d.again) {
     const name = d.again.split('/').pop();
     if (await sure(`Import “${name}” again?`, 'If the album is in your library, these files take its place, also if they are worse. The old ones go to Replaced files.', 'Import again') && !(await askFor([{tool: 'import', ...options('import'), folders: [d.again], force: true, title: name, art: `/cover?folder=${encodeURIComponent(d.again)}`}])).length) { setImport({}); draw(); }
   }
-  else if (d.showfolder) { state.hidden = state.hidden.filter(h => h.folder !== d.showfolder); draw(); act('/api/hide-folders', {folders: [d.showfolder], hide: false}); }
+  else if (d.showfolder) { await close(b.closest('.item')); state.hidden = state.hidden.filter(h => h.folder !== d.showfolder); draw(); act('/api/hide-folders', {folders: [d.showfolder], hide: false}); }
   else if (d.trash) {
     const folders = JSON.parse(d.trash), names = folders.map(f => f.split('/').pop()).join(', '), w = state.waiting.find(w => w.folders?.includes(folders[0])), many = folders.length > 1;
     if (await sure('Delete the files?', `${w ? `${by(w.album || w.name, w.artist)}: ` : ''}${names}. ${many ? 'These folders go' : 'The folder goes'} to the trash of your computer. Your library stays as it is.`, 'Delete the files', 'danger')
@@ -1353,8 +1394,8 @@ document.addEventListener('click', async event => {
     if (a) (d.at ? plays(songs[d.at]) : player?.key === key) ? closePlayer() : play(key, songs, Number(d.at || 0));
   }
   else if (d.askmusic) askMusic(d.askmusic);
-  else if (d.hidemusic) hideMusic(JSON.parse(d.hidemusic));
-  else if (d.showmusic) hideMusic(JSON.parse(d.showmusic), false);
+  else if (d.hidemusic) { await close(b.closest('.item')); hideMusic(JSON.parse(d.hidemusic)); }
+  else if (d.showmusic) { await close(b.closest('.item')); hideMusic(JSON.parse(d.showmusic), false); }
   else if (d.getnew) { const r = music.releases.find(r => r.id === d.getnew); askFor([{tool: 'discography', artist: r.artist_id, albums: [r.id], title: by(r.title, r.artist), art: front(r.id)}]); }
   else if ('fresh' in d) loadDiscography(disco.artist, true);
   else if (d.group) openSongs(d.group);
@@ -1432,11 +1473,13 @@ document.addEventListener('input', event => {
   // These two exclude each other.
   else if (input.checked && ['check-fast', 'check-unchecked'].includes(input.id)) { const other = input.id === 'check-fast' ? 'check-unchecked' : 'check-fast'; form[other] = false; if ($(other)) $(other).checked = false; }
 });
+const drawn = new Set(); // Pictures that were there once: they do not fade in again.
+document.addEventListener('load', event => { const {tagName, src} = event.target; if (tagName === 'IMG' && !drawn.has(src)) { drawn.add(src); move(event.target, [{opacity: 0}, {opacity: 1}], 200); } }, true);
 document.addEventListener('error', event => {
   if (event.target.tagName === 'IMG' && event.target.closest('.plot')) { event.target.previousElementSibling.textContent = 'The spectrum could not be drawn'; event.target.remove(); }
 }, true);
 document.addEventListener('error', event => { if (event.target.tagName === 'IMG' && event.target.closest('.art')) { lost.add(event.target.getAttribute('src')); event.target.remove(); } }, true);
-addEventListener('hashchange', () => { hideLyrics(); document.querySelectorAll('dialog[open]').forEach(box => box.close()); draw(); loadDownloads(); });
+addEventListener('hashchange', () => { hideLyrics(); document.querySelectorAll('dialog[open]').forEach(box => box.close()); go(place, location.hash || '#library'); loadDownloads(); });
 addEventListener('focus', () => { if (state && !busy()) load(); });
 $('audio').addEventListener('ended', () => { if (!player?.compare) nextSong(); });
 $('audio').addEventListener('error', cannotPlay);
