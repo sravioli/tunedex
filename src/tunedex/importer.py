@@ -608,6 +608,10 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         print("\n".join(f"  {album}" for album in downloading))
     print(f"Full log: {import_log}. Run `tunedex import --skipped` to choose matches for the skipped albums.")
 
-    return finish_new_tracks(options, destination, library_db, config_path, data_dir, import_started,
+    code = finish_new_tracks(options, destination, library_db, config_path, data_dir, import_started,
                              interrupted=interrupted, failed=bool(failures or unanswered))
+    if code != 130 and user_setting("clear_downloads") == "yes" and user_setting("slskd_key"):  # Last: the check says which songs are suspect.
+        from .inbox import clear_after_import  # It needs this module.
+        clear_after_import(destination, library_db, [source.expanduser().resolve() for source in user_sources()])
+    return code
 

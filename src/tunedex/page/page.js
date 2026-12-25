@@ -332,7 +332,7 @@ const hearOld = (f, r) => hear(oldSong(f, r)) + (f.now_id ? button(player?.key =
 
 // Someone that a list of Discover names.
 const artistOf = id => {
-  const r = music?.releases.find(r => r.artist_id === id), a = music?.artists.find(a => a.id === id);
+  const r = music?.releases.find(r => r.artist_id === id), a = music && [...music.artists, ...music.saved].find(a => a.id === id);
   return [...(disco?.artists || []), ...recent].find(a => a.id === id) || a && {id, name: a.name, details: a.about ? [a.about] : []}
     || r && {id, name: state.albums.find(a => a.artistId === id)?.artist || r.artist, details: []};
 };
@@ -350,13 +350,15 @@ function forYou() {
       + button('Show albums', 'outline', `data-artist="${e(r.artist_id)}"`) + button('Hide', 'ghost', `data-hidemusic="${hiding('release', r.id, name)}"`), 'muted', name);
   }).join('');
   const fitting = music.artists.map(a => item('', a.name, e([`You have ${list(a.because)}`, a.about].filter(Boolean).join(' · ')),
-    listenTo(a) + button('Show albums', 'outline', `data-artist="${e(a.id)}"`) + button('Not for me', 'ghost', `data-hidemusic="${hiding('artist', a.id, a.name)}"`))).join('');
+    listenTo(a) + button('Show albums', 'outline', `data-artist="${e(a.id)}"`) + button('Save for later', 'outline', `data-hidemusic="${hiding('saved', a.id, a.name)}"`) + button('Not for me', 'ghost', `data-hidemusic="${hiding('artist', a.id, a.name)}"`))).join('');
   const ask = (path, label, busy, variant) => button(asking === path ? busy : label, variant, `data-askmusic="${path}"`);
   return part('New from your artists', music.looked ? `Checked: ${moment(music.looked)}` : 'Not checked yet', ask('new', 'Look now', 'Looking…', 'outline'),
     news || '<p class="muted">They brought out nothing in the last 90 days that you lack. tunedex looks once a day.</p>')
     + part('Artists you may like', music.asked ? 'What people hear together with your artists, from ListenBrainz' : '', music.asked ? ask('suggest', 'Ask again', 'Asking…', 'outline') : '',
       !music.asked ? `<p class="muted">tunedex can ask ListenBrainz, a free service, what people hear together with your artists. It sends the MusicBrainz IDs of up to 50 of your artists, and nothing else about you or your music.</p><div class="actions">${ask('suggest', 'Find artists', 'Asking…', 'primary')}</div>`
         : fitting || '<p class="muted">ListenBrainz knows no other artist that fits.</p>')
+    + section('Saved for later', 'Artists to come back to', music.saved.map(a => item('', a.name, '',
+      listenTo(a) + button('Show albums', 'outline', `data-artist="${e(a.id)}"`) + button('Remove', 'ghost', `data-showmusic="${hiding('saved', a.id, a.name)}"`))))
     + section('Hidden by you', 'These stay off the lists', music.hidden.map(h => item(null, h.name, h.kind === 'artist' ? 'Artist' : 'Release', button('Show again', 'ghost', `data-showmusic="${hiding(h.kind, h.id, h.name)}"`))));
 }
 
@@ -521,6 +523,7 @@ function general() {
     ${part('Phone', 'A smaller copy of the library. “Copy for the phone” in Library, under Maintenance, makes it.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
       + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.'))}
     ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values)
+      + (slskd ? choice('set-clear_downloads', 'Clear imported downloads', [['', 'Only by hand'], ['yes', 'After each import']], 'Moves Soulseek downloads whose songs are all in the library to the trash, also those of earlier imports, and takes them off the list of slskd. By hand: in Library, under Maintenance.') : '')
       + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Playlists.', 'placeholder="Not set" autocomplete="off"')
       + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
@@ -541,6 +544,7 @@ const maintenance = () => section('Checks', 'What is wrong, missing or double', 
   + section('Copies', 'Of the library, or to compare it with', [
   tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up'),
   tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make'),
+  ...(hasKey() ? [tool('clear', 'Clear imported downloads', 'Moves the Soulseek downloads whose songs are all in the library to the trash, and takes them off the list of slskd. Other files in your source folders, such as torrents, stay.', [['dry-run', 'Only say what would go']], 'Clear')] : []),
   tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
   + files(ofLibrary, 'Backups and lists of missing songs');
 const playlistTools = () => section('New playlists', '', [
@@ -605,7 +609,7 @@ function keepFocus(change) {
   if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
 }
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', playlist: 'Making a playlist',
-  smart: 'Making playlists', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', clear: 'Clearing imported downloads', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';
@@ -877,14 +881,15 @@ async function askMusic(path) {
   draw();
   if (problem) fail(problem); else if (music) $('live').textContent = path === 'new' ? plural(music.releases.length, 'new release') : `${plural(music.artists.length, 'artist')} found`;
 }
+// Also saves an artist for later (kind "saved"): it leaves the suggestions too.
 async function hideMusic(one, off = true) {
-  const key = one.kind === 'release' ? 'releases' : 'artists';
-  if (off) music[key] = music[key].filter(x => x.id !== one.id); else music.hidden = music.hidden.filter(x => x.id !== one.id);
+  const saved = one.kind === 'saved', key = off ? one.kind === 'release' ? 'releases' : 'artists' : saved ? 'saved' : 'hidden';
+  music[key] = music[key].filter(x => x.id !== one.id);
   draw();
   let problem = '';
   try { await call('/api/hide-music', {kind: one.kind, id: one.id, hide: off}); } catch (error) { problem = error.message; }
   await loadMusic();
-  if (problem) fail(problem); else if (off) say(`${one.name} is hidden`, () => hideMusic(one, false));
+  if (problem) fail(problem); else if (off || saved) say(`${one.name} is ${!saved ? 'hidden' : off ? 'saved for later' : 'not saved any more'}`, () => hideMusic(one, !off));
 }
 // One player, for songs of the library, replaced files and previews. It stays while the page is redrawn. The last press counts.
 // `key`: what was started, for its button. `compare`: the two songs are an old file and the present one.
@@ -1248,6 +1253,7 @@ document.addEventListener('submit', async event => {
   else if (f.dataset.tool) {
     const tool = f.dataset.tool;
     if (tool === 'phone' && form['phone-push'] && !form['phone-dry-run'] && !await sure('Send the copy to the phone?', 'Music/tunedex on the phone gets the new and changed files. Files there that left your library are deleted, but only those that tunedex put there.', 'Send')) return;
+    if (tool === 'clear' && !form['clear-dry-run'] && !await sure('Clear the imported downloads?', 'Their folders go to the trash of this computer, and Soulseek users can no longer get the files from there. The songs in your library stay.', 'Clear')) return;
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
     if (tool === 'dedupe') { ticks.clear(); location.hash = '#library/duplicates'; } else openLog();
   }

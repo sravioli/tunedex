@@ -54,7 +54,7 @@ An old form in the first column that differs from the second one prints the new 
 | `lyrics` | `--force`, `--jobs` |
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
-| `discover` | `--hide ID`, `--show ID` or `--hidden` |
+| `discover` | `--hide ID`, `--show ID`, `--hidden`, `--save ID`, `--unsave ID` or `--saved` |
 | `playlist` | `--output`, `--name`, `--yes`; `--smart`; `--listenbrainz` ([003](../../003-discover/contracts/commands.md)) |
 | `phone` | `--push`, `--yes` ([005](../../005-phone/contracts/commands.md)) |
 
@@ -71,9 +71,9 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
 | `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |
-| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `phone`, `inbox --trash` | `--dry-run` |
+| `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
-| `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
+| `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
 
 ## Names
@@ -89,7 +89,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `import` without `--auto`, `--release` or `--as-is` | For the match, also with `--dry-run` | `--auto` |
 | `import --skipped` | For the match | None: `--list` shows the folders, `import FOLDER --release ID` imports one |
 | `download`, for the missing songs that it found | Before it downloads | `--yes`, or `--list` to stop there |
-| `album remove`, `dedupe`, `replaced --delete`, `inbox --trash` | Before it removes | `--yes`, or `--dry-run` |
+| `album remove`, `dedupe`, `replaced --delete`, `inbox --trash`, `inbox --clear` | Before it removes | `--yes`, or `--dry-run` |
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
 | `playlist` without CSV | For the export | A CSV, `--smart` or `--listenbrainz` |
 | `playlist --listenbrainz`, if a playlist of the person has the same name | Before it replaces | `--yes`, or `--dry-run` |

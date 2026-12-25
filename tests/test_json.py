@@ -65,7 +65,7 @@ def test_the_table_is_that_of_the_contract():
     listed["replaced"], listed["replaced --restore"], listed["replaced --delete"] = {"files"}, {"restored"}, {"deleted"}
     listed["auto"], listed["album better"] = listed["import"], listed["download"]
     for form, keys in records.DATA.items():
-        if form.endswith((" --hide", " --show", " --fine", " --not-fine")):
+        if form.endswith((" --hide", " --show", " --save", " --unsave", " --fine", " --not-fine")):
             listed[form] = {"changed"}  # The contract says it once for all of them.
         assert set(keys) - {"dry_run"} == listed[form], form
 

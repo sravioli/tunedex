@@ -4,10 +4,10 @@ All requests keep the rules of the page: only from this computer and this page, 
 
 | Request | Answer |
 |---|---|
-| `GET /api/discover` | `{"looked": time or null, "releases": [...], "asked": true or false, "artists": [...], "hidden": [{"id", "kind", "name"}]}`. Never asks the network |
+| `GET /api/discover` | `{"looked": time or null, "releases": [...], "asked": true or false, "artists": [...], "saved": [{"id", "kind", "name"}], "hidden": [{"id", "kind", "name"}]}`. Never asks the network |
 | `POST /api/new` `{}` | Runs `tunedex new`. 200 `{"ok": true}`, or 400 with the reason; the page then loads `/api/discover` in both cases |
 | `POST /api/suggest` `{}` | Runs `tunedex discover`. As above |
-| `POST /api/hide-music` `{"kind": "release" or "artist", "id": "...", "hide": true or false}` | Runs `new` or `discover` with `--hide` or `--show`. 200, or 400 with the reason |
+| `POST /api/hide-music` `{"kind": "release", "artist" or "saved", "id": "...", "hide": true or false}` | Runs `new` or `discover` with `--hide` or `--show`; for `saved`, `discover` with `--save` or `--unsave`. 200, or 400 with the reason |
 | `POST /api/listen` `{"artist": ID}` | 200 `{"songs": [{"title", "url"}]}`, empty if the artist has no link or Deezer has no preview; 400 with the reason if a service does not answer |
 | `POST /api/run` `{"tool": "listenbrainz", "yes": true or false}` | A task: `tunedex playlist --listenbrainz` |
 

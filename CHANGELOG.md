@@ -7,6 +7,9 @@
 - `tunedex discover`: artists that people hear together with yours, from ListenBrainz, each with the reason. Nothing is sent before
   you ask for it.
 - Page: Discover begins with both lists. "Listen" plays previews from Deezer, "Not for me" and "Hide" take one off for good.
+- "Save for later" on an artist that Discover suggests, or `tunedex discover --save ID`: the artist moves to a list of its own, until you remove it.
+- `tunedex inbox --clear`, or "Clear imported downloads" in Library, under Maintenance: moves the downloads of slskd whose songs are all in the library to the trash,
+  and takes them off slskd's list. The new setting `clear_downloads = "yes"` does it after each import.
 - `tunedex phone`: a smaller copy of the library in a folder, in the quality of the new setting `phone_quality` (Opus 96 to 256, MP3 320, 16-bit
   FLAC or the original files). Later runs make only what is new or has changed. `--push` sends it to an Android phone by USB. The page has it in Library, under Maintenance.
 - `tunedex playlist --listenbrainz`: the playlists that ListenBrainz makes for you, from the songs of your library, with a list of those that you lack.

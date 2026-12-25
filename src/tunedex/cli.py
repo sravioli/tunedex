@@ -680,20 +680,21 @@ def matches_command(
         return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release)
 
 
-@command("inbox", "List the album folders of the sources that wait to be imported", form=marked("inbox", "hide", "show", "trash"))
+@command("inbox", "List the album folders of the sources that wait to be imported", form=marked("inbox", "hide", "show", "trash", "clear"))
 def inbox_command(
     library: LibraryOption = None,
     source: Annotated[list[Path], typer.Option("--source", metavar="DIR", help="Source folder (repeatable; default: `source` in the settings)")] = [],  # noqa: B006
     hide: Annotated[list[Path], typer.Option("--hide", metavar="FOLDER", help="Do not offer this folder for import; its files stay (repeatable)")] = [],  # noqa: B006
     show: Annotated[list[Path], typer.Option("--show", metavar="FOLDER", help="Take --hide back (repeatable)")] = [],  # noqa: B006
     trash: Annotated[list[Path], typer.Option("--trash", metavar="FOLDER", help="Move this folder to the trash of the computer (repeatable)")] = [],  # noqa: B006
+    clear: Annotated[bool, typer.Option("--clear", help="Move the downloads of slskd whose songs are all in the library to the trash, and take them off slskd's list")] = False,
     yes: Yes = False,
-    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="With --trash: only say what would go")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="With --trash or --clear: only say what would go")] = False,
 ) -> int:
     """List them by state: ready to import, without a sure match, still downloading, or hidden."""
-    one_of(hide=hide, show=show, trash=trash)
-    if (yes or dry_run) and not trash:
-        raise WrongUse("--yes and --dry-run are for --trash.")
+    one_of(hide=hide, show=show, trash=trash, clear=clear)
+    if (yes or dry_run) and not (trash or clear):
+        raise WrongUse("--yes and --dry-run are for --trash and --clear.")
     with wrong_use():
         root, sources, _ = check_paths(library_folder(library, new=True), source or user_sources(), None)
         library_db = organizer_library_db(root)
@@ -701,6 +702,8 @@ def inbox_command(
             return inbox.hide(library_db, sources, hide or show, bool(hide))
         if trash:
             return inbox.trash(root, library_db, sources, trash, yes=yes, dry_run=dry_run)
+        if clear:
+            return inbox.clear(root, library_db, sources, yes=yes, dry_run=dry_run)
         return inbox.show_list(root, library_db, sources)
 
 
@@ -767,22 +770,28 @@ def new_command(
     return discover.show_hidden(library_db, "release") if hidden else discover.new(root, library_db, sources, tell)
 
 
-@command("discover", "Suggest artists that fit those of the library", form=marked("discover", "hide", "show", "hidden"))
+@command("discover", "Suggest artists that fit those of the library", form=marked("discover", "hide", "show", "hidden", "save", "unsave", "saved"))
 def discover_command(
     library: LibraryOption = None,
     hide: Annotated[list[str], typer.Option("--hide", metavar="ID", help="Never suggest this artist (repeatable)")] = [],  # noqa: B006
     show: Annotated[list[str], typer.Option("--show", metavar="ID", help="Take --hide back (repeatable)")] = [],  # noqa: B006
     hidden: Listed = False,
+    save: Annotated[list[str], typer.Option("--save", metavar="ID", help="Save this artist for later (repeatable)")] = [],  # noqa: B006
+    unsave: Annotated[list[str], typer.Option("--unsave", metavar="ID", help="Take --save back (repeatable)")] = [],  # noqa: B006
+    saved: Annotated[bool, typer.Option("--saved", help="List only the saved ones")] = False,
 ) -> int:
     """Ask ListenBrainz which artists people hear together with yours. It gets the MusicBrainz IDs of your artists, and nothing else about you."""
-    one_of(hide=hide, show=show, hidden=hidden)
+    one_of(hide=hide, show=show, hidden=hidden, save=save, unsave=unsave, saved=saved)
     root = library_folder(library, new=True)
     library_db = organizer_library_db(root)
     if hide or show:
         with wrong_use():
             return discover.mark(library_db, "artist", hide or show, bool(hide), discover.artist_names(root, library_db))
+    if save or unsave:
+        with wrong_use():
+            return discover.mark(library_db, "saved", save or unsave, bool(save), discover.artist_names(root, library_db))
     with wrong_use():
-        return discover.show_hidden(library_db, "artist") if hidden else discover.discover(root, library_db)
+        return discover.show_hidden(library_db, "saved" if saved else "artist") if hidden or saved else discover.discover(root, library_db)
 
 
 @command("ui", "Follow and run the building of a library in the browser")

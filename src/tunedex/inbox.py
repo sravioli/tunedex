@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 
 from send2trash import send2trash
 
-from . import ask, auto, discography, records, strays
-from .config import Failed
+from . import ask, auto, discography, records, soulseek, strays
+from .config import Failed, verdicts_path
 from .importer import pending_albums, skipped_albums
-from .scan import albums_of, need_sources, still_downloading
+from .playlist import Wanted, title_key
+from .scan import albums_of, audio_files, need_sources, still_downloading
+from .spectrum import Verdicts
 
 
 def skipped(library_db: Path) -> list[Path]:
@@ -161,7 +164,12 @@ def trash(library: Path, library_db: Path, sources: list[Path], folders: list[Pa
         return 0
     if not yes:
         ask.confirm(f"Move {len(paths)} folder(s) to the trash?", "use --yes", "Nothing removed.")
+    records.data(removed=list(map(str, _to_trash(library, library_db, sources, paths))))
+    return 0
 
+
+def _to_trash(library: Path, library_db: Path, sources: list[Path], paths: list[Path]) -> list[Path]:
+    """Returns the folders that are gone."""
     def songs_here() -> set[str]:
         try:
             return {name for name, state in discography.states(library, library_db, sources).items() if state["state"] == "done"}
@@ -177,6 +185,86 @@ def trash(library: Path, library_db: Path, sources: list[Path], folders: list[Pa
             records.problem("not removed", path, f"cannot be moved to the trash: {exc}")
     gone = [path for path in paths if not path.exists()]
     discography.set_hidden(library_db, {albums[path] for path in gone if path in albums} | (before - songs_here()), True)
-    records.data(removed=list(map(str, gone)))
     print(f"Moved to the trash: {len(gone)}.")
-    return 0
+    return gone
+
+
+# ---- The downloads that are imported
+
+def imported_downloads(library: Path, library_db: Path, sources: list[Path], transfers: list[dict]) -> dict[Path, list[dict]]:
+    """The source folders that came from slskd and whose songs are all in the library, each with its entries in slskd's list that can go.
+    That beets has read a folder is not enough: its album may have been removed since, or never taken."""
+    done = [file for file in transfers if "Succeeded" in file["state"]]
+    by_file: dict[tuple[str, int], list[dict]] = {}
+    for file in done:
+        by_file.setdefault((discography.stem_key(file["filename"]), file["size"]), []).append(file)
+    record = discography.read_record(library_db)
+    names = {name for name, _ in by_file} | {discography.stem_key(name) for attempts in record.values() for name in attempts[-1]["songs"]}
+    folders = albums_of(sources)
+    pending = set(pending_albums(folders, library_db)[1])
+    files = {folder: audio_files(folder) for folder in folders if folder not in pending and not still_downloading(folder)
+             and not any(other != folder and other.is_relative_to(folder) for other in (*sources, *folders))}
+    read = [strays.known_folder(folder) for folder, its in files.items() if its and all(discography.stem_key(file.name) in names for file in its)]
+    if not read:
+        return {}
+    albums, coming = discography.downloads_of(read, library_db), discography.arriving(read, library, library_db, sources, patient=True)
+    downloads = discography.Downloads(library, library_db, sources)
+    songs = [song for song in strays.library_songs(library_db, library) if song.filepath.exists()]
+    suspects = soulseek.suspects_of(songs, Verdicts(verdicts_path(library_db)).entries)
+    # What slskd lists is how tunedex knows whom not to ask again: for a suspect song, and for a better copy that the import did not take.
+    refused = {batch for group, attempts in record.items() for attempt in attempts if attempt["better"]
+               and not all(downloads.has(group, attempt, title) for _, _, title, _ in attempt["songs"].values()) for batch in attempt["batches"]}
+    found = {}
+    for folder in read:
+        if folder.path in coming:
+            continue
+        mine = [by_file.get((discography.stem_key(file.name), file.stat().st_size), []) for file in files[folder.path]]
+        entries, group = [file for some in mine for file in some], albums.get(folder.path)
+        attempt = record[group][-1] if group else None
+        if not all(mine) and not (attempt and attempt.get("folders") is not None):
+            continue  # The names alone fit a torrent of the same album too.
+        there = False
+        if attempt:  # By the titles of MusicBrainz, which the import gave to the songs.
+            stems, have = {discography.stem_key(file.name) for file in files[folder.path]}, {title_key(song.title) for song in songs if song.group == group}
+            asked = {name: title for name, (_, _, title, _) in attempt["songs"].items() if discography.stem_key(name) in stems}
+            there = all(title_key(title) in have for title in asked.values())
+            entries += [file for name, file in discography.files_of(attempt, done).items() if name in asked and file not in entries]
+        if not there and folder.artist and folder.name and len(folder.tracks) == len(files[folder.path]):  # Fewer: a video, or a file that cannot be read.
+            there = not soulseek.lacking([Wanted(track.title, [folder.artist], folder.name, track.seconds, "") for track in folder.tracks], songs, other_albums=True)
+        if there:
+            # shortcut: a song that a later check finds suspect may come from the same person again. Record the tried copies if that happens.
+            found[folder.path] = [file for file in entries if file.get("batchId") not in refused
+                                  and not any(soulseek.is_song(song, file["filename"]) for song in suspects)]
+    return found
+
+
+def clear(library: Path, library_db: Path, sources: list[Path], *, yes: bool, dry_run: bool) -> int:
+    """Move the imported downloads to the trash of the system, and take them off the list of slskd."""
+    if not yes and not dry_run:
+        ask.need("use --yes, or --dry-run")
+    slskd = soulseek.connect()
+    found = imported_downloads(library, library_db, sources, slskd.transfers())
+    records.data(dry_run=dry_run)
+    if not found:
+        print("No imported download is left in the source folders.")
+        return 0
+    print(f"{'Would go' if dry_run else 'To go'} to the trash, all their songs are in the library ({len(found)}):", *(f"  {path}" for path in found), sep="\n")
+    if dry_run:
+        records.data(removed=list(map(str, found)))
+        return 0
+    if not yes:
+        ask.confirm(f"Move {len(found)} folder(s) to the trash?", "use --yes", "Nothing removed.")
+    gone = _to_trash(library, library_db, sources, list(found))
+    records.data(removed=list(map(str, gone)))
+    slskd.cancel([file for path in gone for file in found[path]], remove=True)
+    return int(len(gone) < len(found))
+
+
+def clear_after_import(library: Path, library_db: Path, sources: list[Path]) -> None:
+    """The setting `clear_downloads`. The import has worked, whatever happens here."""
+    try:
+        if found := imported_downloads(library, library_db, sources, (slskd := soulseek.connect()).transfers()):
+            print(f"\nClearing the imported downloads ({len(found)}):", *(f"  {path}" for path in found), sep="\n")
+            slskd.cancel([file for path in _to_trash(library, library_db, sources, list(found)) for file in found[path]], remove=True)
+    except (ValueError, OSError) as exc:  # slskd may be off: the next import clears them.
+        print(f"Cannot clear the imported downloads: {exc}", file=sys.stderr)
