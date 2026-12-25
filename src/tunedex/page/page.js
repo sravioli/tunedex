@@ -1,4 +1,5 @@
 'use strict';
+// The rules for icons, buttons, motion and speed: UI-GUIDELINES.md.
 const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
 const e = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

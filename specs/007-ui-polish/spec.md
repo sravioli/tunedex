@@ -8,9 +8,7 @@ The findings come from a scan of every section, measurements with 3000 made-up a
 
 ## Rules
 
-- An icon stands beside its label. One action has one icon on every page (`ACTIONS` in `page.js`). None on headings, tabs, "Close" or "It's fine".
-- Motion shows what changed. 120 to 260 ms, out faster than in, never in the way of a click, and none with reduced motion.
-- A redraw changes only what differs (`renew` in `page.js`). So animations do not start again, and the focus stays.
+They are in [UI-GUIDELINES.md](../../UI-GUIDELINES.md).
 
 ## Built
 
