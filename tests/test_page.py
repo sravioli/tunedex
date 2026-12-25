@@ -645,7 +645,7 @@ def test_other_sites_cannot_read_the_page(person):
     status, html, headers = asks(site, "/")
     policy = dict(part.strip().split(" ", 1) for part in headers["Content-Security-Policy"].split(";"))
     assert policy["default-src"] == "'none'" and policy["script-src"] == policy["style-src"] == "'self'" and policy["frame-ancestors"] == "'none'"
-    assert "https://coverartarchive.org" in policy["img-src"] and "unsafe-inline" in policy["style-src-attr"]
+    assert "https://coverartarchive.org" in policy["img-src"].split() and "unsafe-inline" in policy["style-src-attr"]
     assert status == 200 and not re.search(r"<script(?! src=)|<style| on\w+=", html)
     for path in re.findall(r'(?:src|href)="(/[^"]+)"', html):
         assert asks(site, path)[0] == 200, path

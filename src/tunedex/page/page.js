@@ -1297,7 +1297,12 @@ document.addEventListener('pointerdown', event => {
 }, true);
 for (const name of ['pointerup', 'pointercancel']) document.addEventListener(name, () => setTimeout(() => { pressed = false; release(); }), true); // After the click.
 addEventListener('blur', () => { pressed = false; release(); });
-document.addEventListener('toggle', event => { if (event.target.matches?.('.menu') && !event.target.open) release(); }, true);
+document.addEventListener('toggle', event => {
+  const menu = event.target;
+  if (!menu.matches?.('.menu')) return;
+  if (!menu.open) release();
+  else if (spot(menu.lastElementChild).right > document.documentElement.clientWidth) menu.classList.add('end-side'); // No room on the right.
+}, true);
 document.addEventListener('focusout', event => {
   if (event.target.tagName === 'SELECT') { choosing = 0; setTimeout(release); }
   const menu = event.target.closest('.menu[open]');
