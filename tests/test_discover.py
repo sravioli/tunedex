@@ -648,6 +648,8 @@ def test_the_command_for_playlists_from_listenbrainz(library, made, heard, tuned
     code, data, _, _ = tunedex("playlist", "--listenbrainz")
     assert code == 0 and [(one["name"], one["file"], [song["title"] for song in one["missing"]]) for one in data["playlists"]] == [
         ("Weekly Jams", str(jams), ["Not here"]), ("Weekly Exploration", None, ["Unknown"])]
+    assert [(len(one["found"]), {song["how"] for song in one["found"]} <= {"recording", "title"}, all(song["item"] for song in one["found"])) for one in data["playlists"]] == [
+        (2, True, True), (0, True, True)]
     assert [line for line in jams.read_text().splitlines() if not line.startswith("#")] == ["Muse/Absolution/1.flac", "Muse/Drones/1.flac"]  # In their order.
     assert [path.name for path in heard.glob("*.m3u8")] == ["Weekly Jams.m3u8"]
     assert [song.title for song in playlist.read_exportify(files / "Weekly Exploration - missing.csv")] == ["Unknown"]

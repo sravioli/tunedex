@@ -16,7 +16,8 @@ in a browser). All are built. Add new ones here.
 | 29 Duplicates: which albums are ticked | Not the ones that are incomplete, differ in quality or version, or have songs of their own. They are in the list with the reason | They need a decision |
 | 29 Duplicates: the list | Gone when tunedex stops | It is found again in Maintenance |
 | 40 Inbox: when a folder that found no match was tried | Only when it is tried again | tunedex records one time for all folders |
-| 41 Automatic imports | Only those since this version | Older ones were not recorded |
+| 41 Automatic imports | "Past imports": those since this version, and those started on the page until tunedex stops | Older ones were not recorded. What an import did was only in the log |
+| Maintenance: "Check of the library" and "Comparison"; Playlists: "Playlists from ListenBrainz", each a page like "Duplicate albums" | In the page, without a mockup | Asked for later. The results were only in the log, which the next task replaces |
 | Inbox: "Importing", a bar for each album | In the page, without a mockup | Asked for later; it uses the parts of "On the way" |
 | Inbox, Settings, Duplicates, matches: a line that says why buttons are grey | In the page, without a mockup | tunedex does one task at a time, and that was not evident |
 | Inbox: "Not found yet"; "Buy" with Qobuz and Bandcamp | In the page, without a mockup | Asked for later |

@@ -2332,7 +2332,7 @@ def test_imports_wait_for_their_turn(tmp_path, monkeypatch):
 
     class Command:
         """In place of tunedex itself: runs until it is allowed to end."""
-        pid, stdout, stderr = 0, ('{"type": "result", "outcome": "ok", "error": null}',), ()
+        pid, stdout, stderr = 0, ('{"type": "result", "outcome": "ok", "error": null, "data": {"added": [], "skipped": [], "videos": [], "dry_run": false}}',), ()
 
         def __init__(self, command, **options):
             ran.append([word.rpartition("/")[2] for word in command if word.startswith(("--only=", "--album="))])

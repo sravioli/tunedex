@@ -25,6 +25,8 @@ The new setting `listenbrainz_user` is your name there. The page has it in Playl
   cover, the song before and after, the position and the volume, and it stays while you use the page. The space bar plays and pauses. "Lyrics" shows the words as they are sung. "Compare" switches between a
   replaced file and the present one at the same position, before you delete the old one for good. The files are played as they are:
   a format that your browser does not know, such as ALAC in many of them, is not converted.
+- Page: the check of the library, "Compare with another folder" and the playlists from ListenBrainz show their result as lists, no longer only in the log. The songs that a
+  ListenBrainz playlist lacks have "Download". "Past imports" in the Inbox, before "Automatic imports", also lists what the imports did that you started on the page.
 - Page: Settings holds only the settings. Its tools for the library are in Library, under "Maintenance", with the backups. "Playlists" is a section of its own.
 - An album with songs in two qualities shows both, that of most songs first, such as "16/44.1, 24/96". Before, the higher one was first, and the Library said only "Mixed quality".
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the

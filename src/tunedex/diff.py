@@ -52,7 +52,8 @@ def diff_libraries(a: dict, b: dict, a_name: str, b_name: str) -> list[str]:
         qualities = f"{describe_quality(album_a['quality'])} vs {describe_quality(album_b['quality'])}"
         if album_a["quality"] != album_b["quality"]:
             records.data(better=[{"name": album_a["name"], "first": describe_quality(album_a["quality"]),
-                                  "second": describe_quality(album_b["quality"])}])
+                                  "second": describe_quality(album_b["quality"]),
+                                  "best": "first" if album_a["quality"] > album_b["quality"] else "second"}])
         if album_a["quality"] > album_b["quality"]:
             better_a.append(f"  {album_a['name']}: {qualities}")
         elif album_b["quality"] > album_a["quality"]:

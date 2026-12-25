@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from .config import organizer_library_db
-from .importer import Options, albums_added, not_imported
+from .importer import Options, album_names, albums_added, not_imported
 from .importer import run as run_import
 from .scan import still_downloading
 
@@ -52,7 +52,7 @@ def import_and_notify(sources: list[Path], destination: Path, folders: list[Path
     finally:  # Also when it crashed.
         # `started` is not set if it ended before it imported anything.
         added = albums_added(library_db, destination, options.started) if options.started else []
-        imported = sorted(f"{album['album']} by {album['artist']}" if album["album"] else "A song" for album in added)
+        imported = album_names(added)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))
                    if folder not in known and folder.is_dir() and not still_downloading(folder)]
         failed = code not in (0, 130)  # A stop, as by a shutdown, is no problem.

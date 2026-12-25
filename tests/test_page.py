@@ -27,7 +27,7 @@ from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac, noise
 
-from tunedex import auto, cli, config, discography, discover, importer, records, replaced, setup, ui
+from tunedex import auto, cli, config, discography, discover, importer, playlist, records, replaced, setup, ui
 
 
 @pytest.fixture
@@ -440,6 +440,80 @@ def test_duplicates_with_a_reason_against_them(person):
     assert set(found) == {"Part", "Small"} and found["Small"]["reasons"] == [] and "incomplete (2 of 5" in found["Part"]["reasons"][0]
     assert found["Part"]["kept"]["album"] == "Whole" and found["Part"]["songs"][0]["title"] == "a"
     assert "Also incomplete" not in (ui.PAGE / "page.js").read_text()  # They are always in the list.
+
+
+def test_the_results_stay_for_their_pages(person):
+    site = opened(person)
+    library = Library(str(site.library_db), directory=str(site.library))
+    for album, titles in (("Whole", "abc"), ("Part", "ab")):
+        items = [Item(title=title, album=album, artist="Art", albumartist="Art", track=number, path=os.fsencode(site.library / album / f"{title}.flac"))
+                 for number, title in enumerate(titles, 1)]
+        for item in items:
+            item.filepath.parent.mkdir(exist_ok=True)
+            item.filepath.touch()
+        library.add_album(items)
+    assert site.state()["results"] == {}
+    site.start_tool({"tool": "check", "fast": True})
+    site.job.thread.join(30)
+    found = site.state()["results"]["check"]  # Empty files are a problem: the command ends with 1, and its warnings are there.
+    assert "unreadable" in site.job.state()["problems"] and found["checked"] == 5 and found["when"] > 0
+    assert [warning["text"] for warning in found["warnings"] if "sharing" in warning["kind"]] == ["Art - Part: all its tracks are also in Art - Whole, `tunedex dedupe` can remove it"]
+    (person / "other").mkdir()
+    site.start_tool({"tool": "diff", "other": str(person / "other")})
+    site.job.thread.join(30)
+    results = site.state()["results"]
+    assert results["check"] == found and results["diff"]["other"] == str(person / "other") and results["diff"]["only_second"] == []
+    keep = site.keep_result("check")
+    for outcome in ("failed", "stopped"):  # Not complete.
+        keep({"outcome": outcome, "data": {"checked": 0, "warnings": []}})
+    assert site.state()["results"]["check"] == found
+
+
+def test_a_failed_search_does_not_say_that_there_are_no_duplicates(person, monkeypatch):
+    site, kept = opened(person), []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, found: kept.append(found))
+    site.start_tool({"tool": "dedupe"})
+    kept[0]({"outcome": "failed", "data": {"albums": []}})
+    assert site.duplicates is None
+    kept[0]({"outcome": "ok", "data": {"albums": []}})
+    assert site.duplicates == []
+
+
+def test_the_imports_of_the_page_are_in_the_list(person):
+    site = opened(person)
+    auto.record_run(site.library_db, ["Old by Art"], [], False)
+    data = {"added": [{"artist": "Art", "album": "New", "folder": "/lib/Art/New"}, {"artist": "Art", "album": "", "folder": "/lib/Art"}], "videos": ["/in/a.mp4"], "dry_run": False,
+            "skipped": [{"folder": "/in/B", "reason": "no sure match"}, {"folder": "/in/C", "reason": "downloading"}]}
+    empty = {"added": [], "videos": [], "skipped": [], "dry_run": False}
+    for outcome, one in (("problems", data), ("ok", data | {"dry_run": True}), ("stopped", empty)):  # The last two did nothing.
+        site.keep_import({"outcome": outcome, "data": one})
+    new, old = site.state()["imports"]
+    assert (new["added"], new["waiting"], new["videos"], new["failed"], new["here"]) == (["A song", "New by Art"], ["/in/B"], 1, True, True)
+    assert old["added"] == ["Old by Art"] and "here" not in old and len(auto.read_runs(site.library_db)) == 1
+
+
+def test_an_import_of_the_page_is_recorded(person):
+    site = opened(person)
+    site.start_import({"folders": [str(person / "in/A")]})
+    site.job.thread.join(30)
+    run, = site.state()["imports"]
+    assert run["added"] == [] and run["here"] and run["when"] > 0  # Its files are empty.
+
+
+def test_songs_of_a_listenbrainz_playlist_can_be_downloaded(person, monkeypatch):
+    site, ran = opened(person), []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands[0]))
+    monkeypatch.setattr(site, "items", lambda: [Item(title="x", artist="x")])
+    monkeypatch.setattr(discography.Library, "items", lambda self: [Item(title="x", artist="x")])
+    song = playlist.Wanted("Yonkers", ["Tyler, The Creator", "Guest"], "Goblin", 249.0, "")
+    data = {"playlists": [{"name": "Weekly Jams", "file": None, "missing": [playlist.song_data(song)], "found": []}]}
+    site.keep_result("listenbrainz")({"outcome": "ok", "data": data})
+    shown, = site.state()["results"]["listenbrainz"]["playlists"][0]["missing"]
+    assert shown["search"].startswith("https://")
+    site.start_tool({"tool": "download", "playlist": True, "songs": [shown["id"]]})
+    path = config.playlist_songs(site.library_db)
+    assert ran == [["download", site.named, f"--from={path}", f"--only={shown['id']}"]]
+    assert [one.artists for one in playlist.read_exportify(path)] == [["Tyler, The Creator", "Guest"]]
 
 
 QUEUE_OF_0_4_0 = [

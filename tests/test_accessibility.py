@@ -201,19 +201,51 @@ CHECKED = """checked = {name: 'Trip', loading: false, error: '', change: 'create
     {id: 'Low / Far / Lost', title: 'Lost', artist: 'Low', album: 'Far', search: 'https://www.qobuz.com/search?q=Low+Lost'}, {id: 'Air / Moon / Sexy', title: 'Sexy', artist: 'Air', album: 'Moon', search: 'https://www.qobuz.com/search?q=Air'}],
   found: [{id: 'Muse / Showbiz / Uno', title: 'Uno', artist: 'Muse', album: 'Showbiz', item: 11, how: 'isrc'}, {id: 'Muse / Showbiz / To', title: 'To <i>', artist: 'Muse', album: 'Showbiz', item: 12, how: 'close title'}]};
   state.albums[0].songs[1].notes = [];"""
+RESULTS = {
+    "check": {"when": 1.7e9, "checked": 9, "lyrics": {"word": 1, "line": 2, "plain": 3, "none": 3}, "warnings": [
+        *({"kind": "no synced lyrics", "path": f"Muse/Showbiz/01-0{at} - {title}.flac", "text": ""} for at, title in ((1, "Uno"), (2, "<i>To"))),
+        {"kind": "cover under 1000 px", "path": "Tool/Lateralus/01-01 - Grudge.flac", "text": "600x500"}, {"kind": "probably upsampled, or made from a lossy file", "path": "a.flac", "text": "x"},
+        {"kind": "albums sharing tracks with another album of the same artist", "path": None, "text": "Muse - Drones: all its tracks are also in Muse - B: Sides, `tunedex dedupe` can remove it"},
+        {"kind": "<i>a new kind", "path": None, "text": "Nobody - <i>knows: x"}]},
+    "diff": {"when": 1.7e9, "other": "/<i>old", "only_first": [{"name": "Muse - Mine", "tracks": 1, "quality": "16-bit/44.1 kHz"}], "only_second": [{"name": "Muse - <i>Theirs", "tracks": 2, "quality": "MP3"}],
+             "missing": [{"name": "Muse - Both", "first": [], "second": ["<i>Two"]}], "better": [{"name": "Muse - Both", "first": "16-bit", "second": "24-bit", "best": "second"}]},
+    "listenbrainz": {"when": 1.7e9, "playlists": [{"name": f"Weekly <i>{name}", "file": file, "missing": [{"id": f"Low / Far / {name}", "title": name, "artist": "Low", "album": "Far", "search": "https://www.qobuz.com/search?q=Low"}],
+                                                    "found": [{"id": "Muse / Showbiz / Uno", "title": "Uno", "artist": "Muse", "album": "Showbiz", "item": 11, "how": "title"},
+                                                              {"id": "Muse / Showbiz / To", "title": "Too", "artist": "Muse", "album": "Showbiz", "item": 12, "how": "close title"}]} for name, file in (("Jams", "/lib/j.m3u8"), ("New", None))]}}
 PAGES = {
     "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
-    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'"}
-FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists"}
+    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'",
+    "check": "'checked'", "comparison": "'compared'", "listenbrainz": "'listenbrainz/1'"}
+FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
 
 
 @pytest.mark.parametrize("name", PAGES)
 def test_each_button_says_what_it_is_for(name):
     code = OPEN + (CHECKED if name == "playlist" else "") + (MATCH % {"match": "/in/Four", "rematch": "/lib/Muse/Showbiz"}[name] if name in ("match", "rematch") else "")
-    html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});")
+    html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});", results=RESULTS)
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
-    assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2}.get(name, 3), names
+    assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2, "check": 0, "comparison": 0}.get(name, 3), names
+
+
+def test_the_results_of_the_tasks():
+    code = "job.running = false; return [pages.library('checked'), pages.library('compared'), pages.playlists('listenbrainz'), pages.playlists('listenbrainz/1'), pages.library('maintenance')];"
+    check, diff, jams, new, tools = page(code, results=RESULTS)
+    assert not any("<i>" in html for html in (check, diff, jams, new))
+    assert re.findall("<h2>(.*?)</h2>", check) == ["No lyrics that follow the song", "Small cover", "Songs that are on two albums", "&#60;i&#62;a new kind"]
+    assert "Showbiz by Muse" in check and "600 × 500" in check and "All its tracks are also in Muse - B: Sides<" in check and 'href="#library/attention"' in check and "tunedex dedupe" not in check
+    assert re.findall("<h2>(.*?)</h2>", diff) == ["Only in the other folder", "Only in your library", "Not the same songs", "Better in the other folder"]
+    assert "Only in your library: &#60;i&#62;Two" in diff and "Only on the other side" not in diff
+    assert "Similar title" in jams and "No playlist was made" in new and "No playlist was made" not in jams and jams.count("aria-current") == 1
+    assert [tools.count(f'href="{address}"') for address in ("#library/checked", "#library/compared")] == [1, 1]
+    code = "job.running = %s; job.title = 'check'; return pages.library('checked');"
+    assert "No result yet" in page(code % "false") and 'role="status"' in (runs := page(code % "true", results=RESULTS)) and "Showbiz" not in runs
+
+
+def test_past_imports():
+    html = page("return pages.inbox('automatic');", imports=[{"when": 1.7e9, "added": ["A by B"], "waiting": [], "failed": False, "log": "", "here": True, "videos": 1},
+                                                             {"when": 1.6e9, "added": ["C by D"], "waiting": [], "failed": False, "log": "x"}])
+    assert "1 album added: A by B · 1 video left out" in html and "Automatic · 1 album added: C by D" in html and html.count("Automatic") == 1
 
 
 def test_a_name_begins_with_what_is_seen_and_is_safe():
@@ -664,5 +696,5 @@ def test_a_backup_can_be_restored_into_an_empty_library():
 def test_each_link_of_the_page_leads_somewhere():
     """A part that has moved leaves no link to its old place."""
     script = (ui.PAGE / "page.js").read_text()
-    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked"}
+    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz"}
     assert not re.search(r"\bin Tools\b|Open Tools", script)

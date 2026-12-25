@@ -274,7 +274,7 @@ def test_backup_playlist_diff_and_hires(tmp_path, tunedex, monkeypatch):
     assert result["data"] == {
         "only_first": [{"name": "Art - Mine"} | one], "only_second": [{"name": "Art - Theirs"} | one],
         "missing": [{"name": "Art - Alb", "first": [], "second": ["Two"]}],
-        "better": [{"name": "Art - Alb", "first": "16-bit/44.1 kHz", "second": "24-bit/44.1 kHz"}]}
+        "better": [{"name": "Art - Alb", "first": "16-bit/44.1 kHz", "second": "24-bit/44.1 kHz", "best": "second"}]}
     monkeypatch.setattr(hires, "NO_HIRES_PATH", tmp_path / "no.txt")
     result, *_ = tunedex("hi-res")
     assert [(album["artist"], album["album"]) for album in result["data"]["albums"]] == [("Art", "Alb"), ("Art", "Mine")]

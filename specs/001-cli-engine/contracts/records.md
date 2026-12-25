@@ -72,10 +72,10 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `discover --saved` | `saved` (ID, kind, name) |
 | `playlist` | `file`, `change` (created, updated or same), `missing`, `found` (as `missing`, with the number of the song in the library, and how it was found: isrc, title or close title) |
 | `playlist --smart` | `files` |
-| `playlist --listenbrainz` | `playlists` (name, file, missing) |
+| `playlist --listenbrainz` | `playlists` (name, file, missing, found: the last two as for a checked playlist; a song can also be found by its recording) |
 | `phone` | `made`, `removed`, `size`, `sent`, `deleted` |
 | `backup` | `file` |
-| `diff` | `only_first`, `only_second`, `missing`, `better` |
+| `diff` | `only_first`, `only_second` (name, tracks, quality), `missing` (name, and the titles that the first and the second one lack), `better` (name, the quality of both, and which one is the best) |
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |
 | `tags` | `songs` (how many have other tags now) |
 | `auto`, `album better` | As `import`, as `download` |
