@@ -33,7 +33,7 @@ from mutagen import MutagenError
 from PIL import Image
 
 from . import auto, discography, discover, inbox, records, setup, soulseek, strays
-from .check import embedded_cover
+from .check import embedded_cover, image_size
 from .config import (
     CONFIG_PATH,
     PREFERENCES,
@@ -1084,19 +1084,26 @@ class Site:
                             "folder": name, "file": str(path.relative_to(folder))}))
         return [song for _, song in sorted(found, key=lambda one: one[0])]
 
-    def folder_cover(self, name: str) -> bytes | None:
-        """The cover of a folder that waits to be imported."""
+    def folder_cover(self, name: str) -> bytes | str | None:
+        """The cover of a folder that waits to be imported, or the address of the one that its download shows."""
         if not (folder := self.waiting_folder(name)):
             return None
         paths = sorted(path for path in folder.iterdir() if path.is_file())
         pictures = [path for path in paths if path.suffix.lower() in (".jpg", ".jpeg", ".png")]
         named = [path for path in pictures if path.stem.lower() in ("cover", "folder", "front")]
-        for path in [*named, *pictures, *[path for path in paths if path.suffix.lower() in AUDIO_EXTENSIONS][:1]]:
-            try:
+        songs = sorted(path for path in audio_files(folder) if path.is_relative_to(folder))  # Also in disc folders.
+        for path in [*named, *songs[:1]]:
+            with suppress(OSError, MutagenError):  # A broken file: the next one may do.
                 if data := thumbnail(str(path), path.stat().st_mtime):
                     return data
-            except (OSError, MutagenError):  # A broken file: the next one may do.
-                continue
+        group = discography.downloads_of([strays.known_folder(folder)], self.library_db).get(folder, "")
+        if re.fullmatch("[0-9a-f-]{36}", group):
+            return f"https://coverartarchive.org/release-group/{group}/front-250"
+        for path in pictures:
+            with suppress(OSError):
+                width, height = image_size(path.read_bytes()) or (0, 1)
+                if 0.8 < width / height < 1.25:  # Uploaders add spectrograms and scans of the back.
+                    return thumbnail(str(path), path.stat().st_mtime)
         return None
 
     def audio_file(self, query: dict[str, str]) -> Path | None:
@@ -1264,6 +1271,10 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     image, kind = site.folder_cover(query["folder"]), "image/jpeg"
                 elif url.path == "/spectrum":
                     image, kind = site.spectrogram(query.get("path", "")), "image/png"
+                if isinstance(image, str):
+                    self.headers_of(302, 0, "text/plain")
+                    self.send_header("Location", image)
+                    return self.end_headers()
                 return self.answer(200, image, kind) if image else self.json({"error": "not found"}, 404)
             except Exception as exc:  # Shown on the page; the server goes on.
                 print(f"{self.path}: {type(exc).__name__}: {exc}", file=sys.stderr)

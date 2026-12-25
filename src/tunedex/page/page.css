@@ -69,7 +69,7 @@ nav.tabs small{font-size:12px;line-height:16px;font-weight:400}
 button.album{cursor:pointer}button.album:disabled{cursor:default}
 .album>span:last-child{display:grid;gap:2px;overflow-wrap:anywhere}.album b{font-weight:500}
 /* The play button of a cover: under the pointer, and while it plays. */
-.tile{position:relative;container-type:inline-size;display:grid}.play{position:absolute;top:calc(100cqw - 44px);right:8px;border-radius:50%;opacity:0;transition:opacity .12s;box-shadow:0 2px 8px rgb(0 0 0/.3)}.play .icon{fill:currentColor}.play:active{translate:none}
+.tile{position:relative;container-type:inline-size;display:grid}.play{position:absolute;top:calc(100cqw - 44px);right:8px;border-radius:50%;opacity:0;transition:opacity .12s;box-shadow:0 2px 8px rgb(0 0 0/.3)}.play .icon{fill:currentColor}.btn[data-size=icon]>.icon{margin:0}.play:active{translate:none}
 .tile:hover .play,.play[data-on]{opacity:1}.group.long .play{top:calc(100cqw - 40px);right:12px}@media(hover:none){.play:not([data-on]){display:none}}
 .art{position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;border-radius:8px;background:var(--muted);color:var(--muted-foreground)}
 .art svg{width:40px;height:40px;stroke-width:1.75}

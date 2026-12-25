@@ -1,5 +1,6 @@
 """The page runs the commands and reads their records."""
 
+import http.client
 import inspect
 import io
 import json
@@ -24,6 +25,8 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
+from mutagen.flac import FLAC, Picture
+from PIL import Image
 from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac, noise
@@ -845,6 +848,41 @@ def test_the_automatic_import_of_the_setup(new, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="settings are saved, but not the automatic import: no systemd"):
         new.save_settings(form | {"source": f"{tmp_path}/in"})
     assert new.library == tmp_path / "lib" and "setup" not in new.state() and not auto.is_on()
+
+
+def test_the_cover_of_a_folder_is_not_a_spectrogram(tmp_path, monkeypatch):
+    def picture(size, color):
+        Image.new("RGB", size, color).save(data := io.BytesIO(), "PNG")
+        return data.getvalue()
+
+    def color():
+        with Image.open(io.BytesIO(site.folder_cover(str(folder)))) as image:
+            return "red" if image.getpixel((5, 5))[0] > 200 else "blue"
+    folder = tmp_path / "in" / "Album"
+    (folder / "CD1").mkdir(parents=True)
+    song, group = folder / "CD1" / "01 One.flac", "11111111-1111-1111-1111-111111111111"
+    flac(song, 44100)
+    site = ui.Site(tmp_path / "library", [tmp_path / "in"], None)
+    (folder / "01 One.flac.spectrum.png").write_bytes(picture((1498, 728), "blue"))
+    assert site.folder_cover(str(folder)) is None
+    (folder / "scan.png").write_bytes(picture((500, 500), "blue"))
+    assert color() == "blue"
+    monkeypatch.setattr(ui.discography, "downloads_of", lambda folders, db: {folder: group})
+    assert site.folder_cover(str(folder)) == f"https://coverartarchive.org/release-group/{group}/front-250"  # As in the list of downloads.
+    with served(site) as ask:
+        page = http.client.HTTPConnection("127.0.0.1", ask.port)
+        page.request("GET", f"/cover?folder={urllib.parse.quote(str(folder))}")
+        answer = page.getresponse()
+        assert (answer.status, answer.headers["Location"]) == (302, site.folder_cover(str(folder)))
+        page.close()
+    tags = FLAC(song)
+    art = Picture()
+    art.data, art.type, art.mime = picture((500, 500), "red"), 3, "image/png"
+    tags.add_picture(art)
+    tags.save()
+    assert color() == "red"
+    (folder / "cover.png").write_bytes(picture((500, 500), "blue"))
+    assert color() == "blue"
 
 
 # ---- Discover
