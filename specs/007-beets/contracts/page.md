@@ -12,7 +12,9 @@ Every change runs a command of [commands.md](commands.md) through `POST /api/run
 | `POST /api/mark` | `{"song": ID}` or `{"album": ID}` with `rating` or `favorite`. Refused while a task runs |
 | `GET /cover?candidate=` | The small picture of one of these. No other address is ever fetched |
 | `POST /api/translate` | Lines of a song |
-| `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command |
+| `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command. The player gets a playlist with the songs of the album (`beets-*.play.m3u8`, the same file each time): with a folder, `xdg-open` would start a file manager |
+| `POST /api/scans` | `{"album": ID}`: `scans`, the pictures of its release at the Cover Art Archive but for the front (what, note, small, large). Only after a press, kept for 30 days |
+| `POST /api/picture` | With `library`: refused unless `artist_pictures` is `yes` |
 
 "Save the list of albums" is on the page "Numbers" and runs `search --albums --output` (`search` in `TOOLS`).
 

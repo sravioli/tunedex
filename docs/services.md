@@ -7,6 +7,8 @@ except for that of your own music server.
 | Service      | What it gets                                                                    | When                                                        |
 | ------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Music server | Your name and key there, and the request to look for new files                  | After each change of the library, if `server` is set        |
+| MusicBrainz, Wikidata, Wikimedia | The IDs of your artists, one after another. Your browser gets the pictures | Only if `artist_pictures` is `yes`, once in 30 days for each artist |
+| Cover Art Archive | The ID of one release. Your browser gets the pictures | Only with "Show back cover and booklet" |
 
 [Discover](discover.md#what-these-features-send) lists what the features there send.
 
@@ -32,3 +34,22 @@ If the server is off, your change is done all the same, and the exit code stays 
 the server is in Settings, under "Music server".
 
 With `http://`, others in your network can read the key.
+
+## Your own player
+
+"Open in player", in the "More" menu of an album on the page, opens the songs of the album in the player that your
+computer has for playlists. To use another one, name its command:
+
+```sh
+tunedex config player=vlc
+```
+
+You can only set it here, not on the page. tunedex adds the name of a playlist file to the command, and uses no shell.
+
+## Pictures
+
+"Show back cover and booklet", in the same menu, shows what the Cover Art Archive has for the release. tunedex does not
+save these pictures.
+
+With `artist_pictures=yes`, Library shows a picture beside the name of each artist. tunedex asks for one artist after
+another, so the first time takes about a second or two for each.

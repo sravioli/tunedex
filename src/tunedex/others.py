@@ -4,8 +4,12 @@ AcoustID, setlist.fm, a translation and the collection at MusicBrainz."""
 from __future__ import annotations
 
 import logging
+import os
 import re
+import shlex
 import socket
+import subprocess
+import threading
 import urllib.parse
 import xml.etree.ElementTree
 from collections.abc import Iterator
@@ -16,7 +20,9 @@ import beets
 import requests
 
 from . import records
-from .config import Failed, check_server, configured_library, organizer_library_db, user_setting
+from .config import Failed, check_server, configured_library, organizer_library_db, user_setting, write_whole
+from .fields import open_library
+from .playlist import Track, Wanted, m3u8_text
 
 PATIENCE = 10  # Seconds that a service has to answer.
 NAMES = {"subsonic": "Subsonic", "emby": "Emby or Jellyfin", "plex": "Plex", "kodi": "Kodi", "mpd": "MPD"}
@@ -168,3 +174,30 @@ def news_for_the_server(command: str, library: Path | None) -> Iterator[None]:
     yield
     if _state(library) != before and (wrong := tell_server()):
         records.note("server", f"The music server does not know of the change ({NAMES[user_setting('server')]}: {wrong}). Later: tunedex server")
+
+
+# ---- The player
+
+def open_album(library: Path, library_db: Path, number: int) -> None:
+    """Start `player` of the settings with the songs of an album, without a shell. As a playlist: with a folder, `xdg-open` would start a file manager."""
+    album = open_library(library, library_db).get_album(number) if library_db.exists() else None
+    items = sorted(album.items(), key=lambda item: (item.disc, item.track)) if album else []
+    songs = [(Wanted(item.title, [item.artist], item.album, item.length, ""), Track(item.title, item.artist, item.album, item.length, set(), item.filepath, (0, 0)))
+             for item in items if item.filepath.is_file() and item.filepath.resolve().is_relative_to(library.resolve())]
+    if not songs:
+        raise ValueError("no song of this album is there")
+    playlist = library_db.with_suffix(".play.m3u8")
+    write_whole(playlist, os.fsencode(m3u8_text(playlist, album.album, songs)))
+    command = shlex.split(user_setting("player")) or ["xdg-open"]
+    try:
+        process = subprocess.Popen([os.path.expanduser(command[0]), *command[1:], str(playlist)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise ValueError(f"cannot start the player {command[0]}: {exc.strerror}. Set another one with: tunedex config player=COMMAND") from exc
+    try:
+        code = process.wait(timeout=1)
+    except subprocess.TimeoutExpired:  # It plays. The thread takes note of its end, or a dead process would stay.
+        threading.Thread(target=process.wait, daemon=True).start()
+        return
+    if code:
+        raise ValueError(f"the player {command[0]} ended at once, with code {code}. Set another one with: tunedex config player=COMMAND")

@@ -175,6 +175,24 @@ const lookingRows = fits => state.looking.filter(l => !downloads[l.id] && fits(l
 const GROUPS = {
   artist: ['Group by artist', a => a.artist || 'Unknown artist'], decade: ['Group by decade', a => a.year ? `${Math.floor(a.year / 10)}0s` : 'Unknown year'],
   genre: ['Group by genre', a => upper(a.genres[0] || 'No genre')], quality: ['Group by quality', a => a.quality], country: ['Group by country', a => a.country ? country(a.country) : 'Unknown country'], stars: ['Most stars first', () => ''], none: ['Not grouped', () => '']};
+// The pictures of the artists, by ID. Only with the setting: one after another, as the services take one request a second.
+const pictures = {};
+let picturing = false;
+const wantsPictures = () => state?.settings?.values.artist_pictures === 'yes' && !state.setup && route()[0] === 'library' && (form.group || 'artist') === 'artist';
+async function loadPictures() {
+  if (picturing || !wantsPictures()) return;
+  picturing = true;
+  let drawn = Date.now(), news = false;
+  for (const id of new Set(state.albums.map(a => a.artistId).filter(Boolean))) {
+    if (id in pictures) continue;
+    if (!wantsPictures()) break;
+    try { pictures[id] = await call('/api/picture', {artist: id, library: true}); } catch { pictures[id] = ''; break; } // It goes on at the next look at the library.
+    news ||= !!pictures[id];
+    if (news && Date.now() - drawn > 1000) { drawn = Date.now(); news = false; draw(); }
+  }
+  picturing = false;
+  if (news) draw();
+}
 const starsOf = a => { const all = a.songs.filter(s => s.rating); return all.length ? all.reduce((n, s) => n + s.rating, 0) / all.length : 0; };
 // Stars and the heart of a song or an album: one menu, so a row stays narrow.
 const starWords = n => n ? plural(n, 'star') : 'No stars';
@@ -253,7 +271,7 @@ const pages = {
       ${a.fakes ? `<span class="warn">${plural(a.fakes, 'suspect song')}</span>` : ''}${holes.get(a) ? `<span class="warn">${plural(holes.get(a), 'missing song')}</span>` : ''}</span></a>`;
     return top(finder('find', 'Search albums, songs or genres') + link('Numbers', '#library/numbers')) + `<div class="bar">${libraryTabs(tab)}<div class="actions">${kinds.length ? `<select class="select" id="kind" aria-label="Kind of album"><option value="">All kinds</option>${kinds.map(kind => `<option value="${kind}">${KINDS[kind][1]}</option>`).join('')}</select>` : ''}<select class="select" id="group" aria-label="Group the albums">${Object.entries(GROUPS).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join('')}</select></div></div>`
       + (fields && !fit ? '<p class="muted" role="status">Searching…</p>' : fit?.error ? `<p class="bad" role="status">${e(fit.error)}</p>` : (Object.entries(Object.groupBy(shown, GROUPS[group][1])).sort(([a], [b]) => a.localeCompare(b, undefined, {numeric: true}))
-        .map(([name, albums]) => `<section class="group">${name && `<div class="title"><h2>${e(name)}</h2><span class="muted">${plural(albums.length, 'album')}</span></div>`}<div class="covers">${albums.map(card).join('')}</div></section>`).join('') || (fields ? empty('search', `Nothing fits “${e(fields)}”`, '', button('Clear the search', 'outline', 'data-clear="find"')) : words ? nothing(form.find.trim(), 'find') : '<p class="muted">No album here.</p>')) + (fields ? songsThatFit(fit.songs, shown) : ''));
+        .map(([name, albums]) => `<section class="group">${name && `<div class="title">${group === 'artist' && pictures[albums[0].artistId] && state.settings.values.artist_pictures === 'yes' ? art(pictures[albums[0].artistId]) : ''}<h2>${e(name)}</h2><span class="muted">${plural(albums.length, 'album')}</span></div>`}<div class="covers">${albums.map(card).join('')}</div></section>`).join('') || (fields ? empty('search', `Nothing fits “${e(fields)}”`, '', button('Clear the search', 'outline', 'data-clear="find"')) : words ? nothing(form.find.trim(), 'find') : '<p class="muted">No album here.</p>')) + (fields ? songsThatFit(fit.songs, shown) : ''));
   },
 
   album(id) {
@@ -271,7 +289,7 @@ const pages = {
     return `<a class="back" href="${e(from)}">${icon('back')}Library</a><header class="top">${art(cover(a))}<div><h1>${e(a.album)}</h1><p class="artist">${e(a.artist)}</p>
       <p class="muted">${[a.year || '', plural(a.tracks, 'song'), `${Math.round(a.songs.reduce((n, s) => n + s.seconds, 0) / 60)} min`].filter(Boolean).join(' · ')}</p>
       <div class="badges">${[...a.quality.split(', '), a.vinyl ? 'Vinyl rip' : '', ...kindsOf(a), x.media, upper(a.genres[0] || '')].filter(Boolean).map(v => `<span class="badge" data-variant="secondary">${e(v)}</span>`).join('')}</div>
-      <div class="actions">${a.songs.length ? button(player?.key === `album ${a.id}` ? 'Stop' : 'Play', 'primary', `data-playalbum="${a.id}"`) : ''}${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${marksOf(a, 'album', a.album)}${menu('More', [`<button type="button" data-edit="${a.id}">Edit</button>`, `<button type="button" data-covers="${a.id}">Change cover</button>`, `<a href="#rematch/${a.id}">Wrong match?</a>`, ...(a.release ? [`<button type="button" data-tags="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" ${busy() ? 'disabled' : ''}>Get tags again${busy() ? ' (tunedex is busy)' : ''}</button>`] : []), `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<button type="button" data-alltags="${a.id}" ${known?.songs ? '' : 'disabled'}>Show all tags</button>`, `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
+      <div class="actions">${a.songs.length ? button(player?.key === `album ${a.id}` ? 'Stop' : 'Play', 'primary', `data-playalbum="${a.id}"`) : ''}${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${marksOf(a, 'album', a.album)}${menu('More', [`<button type="button" data-edit="${a.id}">Edit</button>`, `<button type="button" data-covers="${a.id}">Change cover</button>`, `<a href="#rematch/${a.id}">Wrong match?</a>`, ...(a.release ? [`<button type="button" data-tags="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" ${busy() ? 'disabled' : ''}>Get tags again${busy() ? ' (tunedex is busy)' : ''}</button>`] : []), `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<button type="button" data-alltags="${a.id}" ${known?.songs ? '' : 'disabled'}>Show all tags</button>`, `<button type="button" data-open="${a.id}">Open in player</button>`, ...(a.release ? [`<button type="button" data-scans="${a.id}">Show back cover and booklet</button>`] : []), `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
       + fakes.map(s => note(`“${e(s.title)}” is probably not real ${e(s.quality)}`, downloads[s.id] ? e(progress(downloads[s.id])) : stops(s.notes) ? `The sound stops at ${stops(s.notes)} kHz, so it was likely made from a lower-quality file.` : `${e(upper(why(s)))}.`,
         button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + searchFor(s.search) + (hasKey() ? copyOf(s) : ''))).join('')
       + (row ? note(lacks(row) === 1 ? '1 song is missing' : `${lacks(row)} songs are missing`, e(titles(row)), searchFor(row.search) + (!row.songs.length ? findMissing() : hasKey() ? songsOf(row) : '')) + (row.songs.length ? '' : waitNote()) : '')
@@ -667,6 +685,7 @@ const servers = () => { const {server, server_key: key} = state.settings.values;
     + field('set-server_user', 'Name', 'Your name there. Only for Subsonic and Kodi.', 'placeholder="Not set" autocomplete="off"')
     + secret('set-server_key', 'Password or key', key, 'It is saved. Type a new one to replace it.', 'The password for Subsonic, Kodi and MPD, the API key of Jellyfin and Emby, or the token of Plex.')
     + (server ? `<div class="actions">${button('Ask it now', 'outline', 'data-askserver', busy())}</div>` : '') + forgetKeys('server_key')); };
+const otherServices = () => part('Other services', 'Each one is asked only for what is said here.', choice('set-artist_pictures', 'Pictures of artists', [['', 'None'], ['yes', 'In the library']], 'tunedex asks MusicBrainz and Wikidata once for each of your artists. Your browser gets the pictures from Wikimedia.'));
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
@@ -692,6 +711,7 @@ function general() {
       + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Playlists.', 'placeholder="Not set" autocomplete="off"')
       + forgetKeys('slskd_key', 'genius_token'))}
     ${servers()}
+    ${otherServices()}
     ${programs()}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)} · tunedex ${e(state.version)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
@@ -767,6 +787,7 @@ function draw() {
     place = location.hash || '#library';
     document.title = `${$('view').querySelector('h1')?.textContent || 'tunedex'} · tunedex`;
     if (!first) { scrollTo(0, top); $('view').focus({preventScroll: true}); }
+    if (page === 'library') loadPictures();
     if (page === 'discover' && !state.setup) loadMusic();
     if (location.hash === '#inbox/folders' && !state.setup) loadImported();
     if (location.hash === '#playlists/checked' && !state.setup && !checked?.loading) checkPlaylist(); // The library may have changed.
@@ -852,6 +873,23 @@ function openSpectrum(path) {
     <footer>${button('Close', 'ghost', 'data-close')}${s.ok ? '' : button('It’s fine', 'outline', `data-ok="${e(path)}"`)}${searchFor(s.search)}${hasKey() ? copyOf(s) : ''}</footer>`;
   box.showModal();
 }
+
+// Asked for only by its button. The browser gets the pictures from the Cover Art Archive.
+async function openScans(id) {
+  const a = state.albums.find(a => a.id === id), box = $('scans');
+  if (!a) return;
+  const show = html => { box.innerHTML = `<header><h2 id="scans-title">Back cover and booklet of “${e(a.album)}”</h2><p class="muted">From the Cover Art Archive</p></header>${html}<footer>${button('Close', 'ghost', 'data-close')}</footer>`; };
+  show('<p class="muted" role="status">Asking the Cover Art Archive…</p>');
+  const mine = box.dataset.of = String(id);
+  box.showModal();
+  let html;
+  try {
+    const {scans} = await call('/api/scans', {album: id});
+    html = scans.length ? `<div class="choices">${scans.map(({what, note, small, large}, i) => `<div><a target="_blank" rel="noreferrer" href="${e(large)}"><img loading="lazy" alt="${e(`${what}, picture ${i + 1}`)}" src="${e(small)}"></a><span class="muted">${e([what, note].filter(Boolean).join(' · '))}</span></div>`).join('')}</div>` : '<p role="status">It has no such pictures for this release.</p>';
+  } catch (error) { html = `<p class="bad" role="alert">${e(error.message)}</p>`; }
+  if (box.open && box.dataset.of === mine) show(html);
+}
+async function openPlayer(id) { try { await call('/api/open', {album: id}); say('The player has started'); } catch (error) { fail(error.message); } }
 
 // Asks before something that is hard to undo. True if the person agrees.
 function sure(title, about, label, tone = 'primary') {
@@ -1391,6 +1429,8 @@ document.addEventListener('click', async event => {
   else if (d.search) { form.find = d.search; form.kind = ''; location.hash = '#library'; }
   else if ('savelist' in d) run({tool: 'search', query: fieldSearch()});
   else if (d.alltags) openTags(d.alltags);
+  else if (d.open) openPlayer(Number(d.open));
+  else if (d.scans) openScans(Number(d.scans));
   else if (d.find) { form['artist-name'] = d.find; loadDiscography(); }
   else if (d.unfold) { if (!unfolded.delete(d.unfold)) unfolded.add(d.unfold); draw(); }
   else if ('stop' in d) stop(d.stop && JSON.parse(d.stop));

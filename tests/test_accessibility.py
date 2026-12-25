@@ -271,6 +271,33 @@ def test_an_empty_key_keeps_the_saved_one():
     assert "set-server_key" not in sent[0] and "server_key" not in sent[1] and sent[1]["genius_token"] == "new" and sent[1]["server"] == "plex"
 
 
+def test_the_pictures_of_artists_come_one_after_another():
+    values = STATE["settings"]["values"]
+    code = SERVER + """const sent = []; const real = fetch; let at_once = 0, most = 0;
+        fetch = async (path, request) => { if (path !== '/api/picture') return real(path, request); most = Math.max(most, ++at_once); sent.push(JSON.parse(request.body)); await null; at_once--; return {ok: true, json: async () => 'https://commons.wikimedia.org/<i>' + sent.length}; };
+        location.hash = '%s'; draw(); for (let i = 0; i < 99; i++) await null; draw(); return [sent, most, view()];"""
+    albums = [album(1, "Showbiz"), album(2, "Drones"), album(3, "Lateralus", artist="Tool", artistId=ID.format(8)), album(4, "None", artist="Nobody", artistId="")]
+    off, _, html = page(code % "#library", albums=albums)
+    assert off == [] and "wikimedia" not in html
+    settings = STATE["settings"] | {"values": values | {"artist_pictures": "yes"}}
+    assert page(code % "#inbox", albums=albums, settings=settings)[0] == []
+    sent, most, html = page(code % "#library", albums=albums, settings=settings)
+    assert [one["artist"] for one in sent] == [ID.format(9), ID.format(8)] and all(one["library"] for one in sent) and most == 1
+    assert html.count("https://commons.wikimedia.org/&#60;i&#62;") == 2
+
+
+def test_the_back_cover_and_the_player_of_an_album():
+    code = SERVER + """answers['/api/scans'] = {scans: [{what: 'Back', note: '<i>', small: 'https://coverartarchive.org/1.jpg', large: 'https://coverartarchive.org/2.jpg'}, {what: 'Booklet', note: '', small: 'x', large: 'y'}]};
+        const box = document.getElementById('scans'), html = pages.album('1'); box.showModal = () => { box.open = true; }; await openScans(1); const some = box.innerHTML;
+        answers['/api/scans'] = {scans: []}; await openScans(1); const none = box.innerHTML; answers['/api/scans'] = 'It is <off>'; await openScans(1);
+        await openPlayer(1); return [html, some, none, box.innerHTML, asked_for];"""
+    html, some, none, off, sent = page(code)
+    assert "Open in player" in html and "Show back cover and booklet" in html
+    assert 'alt="Back, picture 1"' in some and 'alt="Booklet, picture 2"' in some and "<i>" not in some and "Close" in Names(some).found
+    assert "no such pictures" in none and "It is &#60;off&#62;" in off and ["/api/open", {"album": 1}] in sent
+    assert "Show back cover" not in page("return pages.album('1');", albums=[album(1, "Showbiz", release="")])
+
+
 def test_what_went_wrong_beside_a_task_is_said():
     job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
     html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)

@@ -33,7 +33,7 @@ from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, discography, discover, edit, facts, inbox, query, records, setup, soulseek, strays
+from . import auto, discography, discover, edit, facts, inbox, others, query, records, setup, soulseek, strays
 from .check import FOREIGN, embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -1147,6 +1147,14 @@ class Site:
         value = f"--rating={int(body['rating'])}" if "rating" in body else "--favorite" if body["favorite"] is True else "--no-favorite"
         call("mark", self.named, str(item.filepath if "song" in body else item.filepath.parent), value)
 
+    def scans(self, number: int) -> list[dict]:
+        """The pictures of the release of an album but for its front."""
+        library = self.open_library()
+        album = library.get_album(number) if library else None
+        if not album or not discography.UUID.fullmatch(album.mb_albumid or ""):
+            raise ValueError("this album has no release at MusicBrainz")
+        return discography.scans(album.mb_albumid)
+
     def album_info(self, number: str) -> dict | None:
         """What the page of an album shows beside its songs."""
         library = self.open_library()
@@ -1400,6 +1408,10 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(site.covers(str(body["folder"])))
                 elif self.path == "/api/mark":
                     site.mark(body)
+                elif self.path == "/api/open":
+                    others.open_album(site.library, site.library_db, int(body["album"]))
+                elif self.path == "/api/scans":
+                    return self.json({"scans": site.scans(int(body["album"]))})
                 elif self.path == "/api/artists":
                     return self.json(discography.find_artists(str(body["name"])))
                 elif self.path == "/api/discography":
@@ -1418,6 +1430,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/listen":
                     return self.json({"songs": discover.listen(str(body["artist"]))})
                 elif self.path == "/api/picture":
+                    if body.get("library") is True and user_setting("artist_pictures") != "yes":  # Else nobody has asked for it.
+                        raise ValueError("the pictures of artists are off in Settings")
                     return self.json(discography.picture(str(body["artist"])))
                 elif self.path == "/api/editions":
                     return self.json([edition._asdict() for edition in discography.editions(str(body["album"]))])

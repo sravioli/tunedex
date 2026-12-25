@@ -23,7 +23,7 @@ from typing import NamedTuple
 
 from beets.library import Library
 from beetsplug._utils.musicbrainz import MusicBrainzAPI
-from requests.exceptions import RequestException
+from requests.exceptions import HTTPError, RequestException
 
 from beetsplug.quality_upgrade import quality
 
@@ -274,6 +274,31 @@ def picture(artist: str) -> str:
         except (KeyError, ValueError):
             pass  # No picture there.
     return f"https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width=240" if name else ""
+
+
+def scans(release: str) -> list[dict]:
+    """The pictures of a release at the Cover Art Archive but for its front: what each one is, a small one and a large one."""
+    def ask() -> list[dict]:
+        try:
+            images = _api().session.get(f"https://coverartarchive.org/release/{check_id(release)}/").json()["images"]
+        except HTTPError as exc:
+            if exc.response is None or exc.response.status_code != 404:
+                raise
+            return []  # It has none.
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RequestException("no answer of the Cover Art Archive") from exc
+        found = []
+        for image in images:
+            sizes = image.get("thumbnails") or {}
+            small, large = sizes.get("250") or sizes.get("small"), sizes.get("1200") or sizes.get("large") or image.get("image")
+            if small and large and not image.get("front"):
+                found.append({"what": ", ".join(image.get("types") or []) or "Other", "note": image.get("comment") or "",
+                              "small": re.sub("^http:", "https:", small), "large": re.sub("^http:", "https:", large)})
+        return sorted(found, key=lambda one: "Back" not in one["what"])
+    try:
+        return _remembered(f"scans {release}", ask)
+    except Failed as exc:
+        raise Failed("The Cover Art Archive did not answer. Try again in a minute.") from exc
 
 
 class Found(NamedTuple):

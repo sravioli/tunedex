@@ -99,8 +99,8 @@ ACTIONS = {
     "run repair": ({"albums": [ID]}, ["download", "--repair", "--only", ID]),
 }
 # Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
-# remembering the artist that was opened. `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`, `playlist` one of `tunedex playlist --dry-run`.
-OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "songs", "playlist", "slskd"}
+# remembering the artist that was opened. `open` and `scans`: playing and pictures are the page's own (FR-001). `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`, `playlist` one of `tunedex playlist --dry-run`.
+OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "songs", "playlist", "slskd", "open", "scans"}
 
 
 def test_every_action_has_a_command():

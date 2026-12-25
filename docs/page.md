@@ -33,7 +33,9 @@ wrong match, or remove the album.
 
 Beside the songs are facts about the edition, links to other services, and the credits. Press a name to see all songs of
 that person. "Show all tags" in the "More" menu lists the tags of each song, in the file and in the database, marks the
-differences, and names the other versions of the song in your library.
+differences, and names the other versions of the song in your library. In the same menu, "Open in player" starts
+[your own player](services.md#your-own-player), and "Show back cover and booklet" shows the
+[other pictures](services.md#pictures) of the release.
 
 ### Needs attention
 

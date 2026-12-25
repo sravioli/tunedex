@@ -56,7 +56,7 @@ nav.tabs small{font-size:12px;line-height:16px;font-weight:400}
 
 .group{display:grid;gap:14px;content-visibility:auto;contain-intrinsic-size:auto 300px;margin:-4px;padding:4px}
 .title{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
-.title .muted{flex:1}.group .title .muted{flex:none}
+.title .art{width:40px;border-radius:50%}.title .art svg{width:18px;height:18px}.title .muted{flex:1}.group .title .muted{flex:none}
 .covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:24px 25px}
 .album{display:grid;gap:10px;align-content:start;text-align:start;border-radius:8px;width:100%}
 button.album{cursor:pointer}button.album:disabled{cursor:default}
