@@ -1,11 +1,13 @@
-"""`tunedex album remove`, `album rematch` and `replaced`: change an album that is in the library already."""
+"""`tunedex album remove`, `album rematch`, `tags` and `replaced`: change albums that are in the library already."""
 
 from __future__ import annotations
 
 import os
 import re
+import sqlite3
 import sys
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from beets.library import Album, Library
@@ -122,6 +124,52 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
     if not worked:
         print("The match is changed, but beets reported an error in a later step, see above.", file=sys.stderr)
     return int(run_check(data_dir, root, paths) != 0 or not worked)
+
+
+def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | None = None, dry_run: bool = False) -> int:
+    """Take the tags of all albums, or of the one in `folder`, from MusicBrainz again. The files keep their places."""
+    records.data(dry_run=dry_run)
+    lock = lock_library(root, library_db, data_dir)  # noqa: F841 (held until this process exits)
+    query = []
+    if folder:
+        album = album_in(Library(str(library_db), directory=str(root)), folder)
+        if not album.mb_albumid:
+            raise Failed(f"{album.albumartist} - {album.album} has no MusicBrainz match: choose one with `tunedex album rematch`")
+        query = [f"id:{album.id}"]
+
+    def songs(database: Path) -> dict[int, dict]:
+        """The tags of each song that have a value."""
+        return {item.id: {name: value for name, value in dict(item).items() if value and name != "mtime"}
+                for item in Library(str(database), directory=str(root)).items()}
+    before = songs(library_db)
+    with tempfile.TemporaryDirectory(prefix="tunedex-tags-") as temp:
+        database, said = library_db, Path(temp) / "said.txt"
+        if dry_run:  # beets changes a copy of the database, and no file.
+            database = Path(temp) / library_db.name
+            with closing(sqlite3.connect(library_db)) as old, closing(sqlite3.connect(database)) as new:
+                old.backup(new)
+        config_path = write_config(root, database)
+        print("Asking MusicBrainz, about one second for each album...", flush=True)
+        with said.open("w") as errors:
+            code = run_beets([*BEET, "-c", str(config_path), "mbsync", "-M", *(["-W"] if dry_run else []), *query], stderr=errors)
+        lines = said.read_text(errors="replace").splitlines()
+        after = songs(database)
+    print(*lines, sep="\n", file=sys.stderr)
+    # beets ends with 0 after these, too.
+    unanswered = [found[1] for line in lines if (found := re.search(r"Release ID \S+ not found for album (.+)", line))]
+    unwritten = [line for line in lines if "error writing" in line]
+    for name in unanswered:
+        records.problem("service", None, f"MusicBrainz did not give the release of {name}")
+    for line in unwritten:
+        records.problem("step failed", None, line)
+    if code:
+        records.problem("step failed", None, f"beets reported an error (exit code {code})")
+    changed = sum(before.get(song) != tags for song, tags in after.items())
+    records.data(songs=changed)
+    print(f"\n{'Would change' if dry_run else 'Changed'} the tags of {changed} song(s).")
+    if unanswered:
+        print(f"MusicBrainz did not give the release of {len(unanswered)} album(s), try again later:", *(f"  {name}" for name in unanswered), sep="\n")
+    return int(bool(code or unanswered or unwritten))
 
 
 def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[Path], delete: list[Path], yes: bool,

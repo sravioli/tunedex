@@ -52,6 +52,9 @@ ACTIONS = {
     "run dedupe": ({"no-fingerprint": True}, ["dedupe", "--dry-run", "--no-fingerprint"]),
     "run dedupe, remove": ({"folders": ["{lib}/Art/Alb"]}, ["dedupe", "--only", "{lib}/Art/Alb", "--yes", "--no-fingerprint"]),
     "run lyrics": ({}, ["lyrics"]),
+    "run tags": ({}, ["tags"]),
+    "run tags, dry-run": ({"dry-run": True}, ["tags", "--dry-run"]),
+    "run tags, album": ({"folder": "{lib}/Art/Alb"}, ["tags", "{lib}/Art/Alb"]),
     "run diff": ({"other": "{more}"}, ["diff", "{more}"]),
     "run playlist": ({"filename": "Mine.csv", "content": "{csv}"}, ["playlist", "{files}/Mine.csv"]),
     "run remove": ({"folder": "{lib}/Art/Alb"}, ["album", "remove", "{lib}/Art/Alb", "--yes"]),
@@ -228,6 +231,6 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

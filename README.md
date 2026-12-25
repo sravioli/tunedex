@@ -106,6 +106,7 @@ one. The commands work on the `library` of the settings; `--library DIR` names a
 | `tunedex dedupe` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. `--only FOLDER` removes only that one of the albums found. |
 | `tunedex replaced` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
 | `tunedex lyrics` | Look for better lyrics for every track (for example, after an interrupted import). `--force`: also check the tracks that have a time for each word. |
+| `tunedex tags [FOLDER]` | Get the tags of the library, or of one album, from MusicBrainz again (see [Tags](#tags)). |
 | `tunedex diff OTHER` | Compare the library with another folder: missing albums, missing tracks, better quality. Changes nothing. |
 | `tunedex playlist [CSV]` | Make an M3U8 playlist of library tracks from a Spotify playlist exported with Exportify. `--smart`: playlists that keep themselves up to date (see "Smart playlists"). `--listenbrainz`: those that ListenBrainz makes for you (see "Playlists from ListenBrainz"). |
 | `tunedex phone` | Keep a smaller copy of the library in a folder, and with `--push` on the phone (see "The copy for the phone"). |
@@ -184,6 +185,18 @@ of a track has better quality (bit depth, sample rate, then bitrate), it replace
 the old track. The old file goes to `~/.local/share/tunedex/beets-*.replaced`.
 
 At the end of a run, tunedex lists the albums it skipped and checks the new tracks.
+
+### Tags
+
+Besides the usual tags, an import writes the credits that MusicBrainz has for the song itself: composers (or the writers, if no composer
+is named), lyricists, arrangers, remixers, producers, engineers, mixers, conductors and performers, with what each one plays. It also
+writes the IDs of the release at Discogs, Bandcamp, Spotify, Deezer and Tidal. Many songs lack some of these at MusicBrainz.
+BPM, key and mood are not written: the free sources only estimate them, and are often wrong.
+
+`tunedex tags` gets the tags of the albums that you have from MusicBrainz again, `tunedex tags FOLDER` those of one album. On the page:
+"Get tags" in Library, under Maintenance, and "Get tags again" in the "More" menu of an album. It replaces tags that you changed by hand,
+and a song that is tagged as another edition than its album gets the tags of the album's edition. Lyrics, covers and folders stay.
+`--dry-run` says what would change.
 
 ### Songs that arrive separately
 
@@ -476,11 +489,11 @@ same path only, and restoring it does not change the music files.
 | `src/tunedex/ui.py`, `page/` | The `ui` command: a local server and its page. It starts the other commands and reads their records. |
 | `src/tunedex/auto.py` | The `auto` command and its systemd timer. |
 | `src/tunedex/matches.py`, `inbox.py` | The `album matches` and `inbox` commands. |
-| `src/tunedex/albums.py`, `replaced.py` | The `album remove`, `album rematch` and `replaced` commands, and the files taken out of a library. |
+| `src/tunedex/albums.py`, `replaced.py` | The `album remove`, `album rematch`, `tags` and `replaced` commands, and the files taken out of a library. |
 | `src/tunedex/backup.py`, `notify.py` | The `backup` command; desktop notifications. |
 | `src/tunedex/lyrics/` | Lyrics: the servers, which results are sure (`proof.py`), TTML/QRC to LRC, lyrics tags. |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands. |
-| `src/beetsplug/` | beets plugins, such as `quality_upgrade` and `title_retry`. |
+| `src/beetsplug/` | beets plugins, such as `quality_upgrade`, `title_retry` and `more_tags`. |
 
 ## Tests
 

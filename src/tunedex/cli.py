@@ -128,7 +128,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "diff", "playlist", "phone", "backup", "config"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "diff", "playlist", "phone", "backup", "config"),
 }
 
 
@@ -139,7 +139,7 @@ class InGroups(TyperGroup):
 
 app = typer.Typer(
     cls=InGroups, add_completion=False, pretty_exceptions_enable=False, context_settings={"help_option_names": ["-h", "--help"]},
-    help="Import music folders into a clean beets library, and look after it. Without a command, open the page.",
+    help="Import music into a clean beets library. Without a command, open the page.",
     epilog="Exit codes: 0 it worked; 1 it failed, found problems, or you said no; 2 wrong use, nothing was done; 130 stopped.")
 album_app = typer.Typer(no_args_is_help=True)
 app.add_typer(album_app, name="album", rich_help_panel="One album", help="Work with one album: better, matches, rematch, remove")
@@ -587,6 +587,18 @@ def lyrics_command(
     records.data(dry_run=dry_run)
     config_path = library_db.with_suffix(".yaml") if dry_run else write_config(root, library_db)
     return int(not lyrics_pass(config_path, sorted(audio_files(root)), lyrics_jobs, force, sync_db=sync_db, dry_run=dry_run))
+
+
+@command("tags", "Get the tags of the library from MusicBrainz again")
+def tags_command(
+    folder: Annotated[Path | None, typer.Argument(metavar="[FOLDER]", help="Only the album in this folder of the library")] = None,
+    library: LibraryOption = None, dry_run: OnlySay = False,
+) -> int:
+    """Brings the tags of the albums that have a MusicBrainz match up to date: names, dates, genres, credits and IDs. Replaces
+    changes that were made by hand. Lyrics, covers and the places of the files stay."""
+    root, library_db = imported_library(library)
+    with wrong_use():
+        return album_commands.update_tags(root, library_db, organizer_data_dir(), folder, dry_run)
 
 
 @command("hi-res", "List the albums under 24-bit", form=marked("hi-res", "hide", "show"))

@@ -81,6 +81,7 @@ DATA = {
     "backup": {"file": None, "dry_run": False},
     "diff": {"only_first": [], "only_second": [], "missing": [], "better": []},
     "lyrics": {"word": 0, "line": 0, "plain": 0, "none": 0, "kept": 0, "dry_run": False},
+    "tags": {"songs": 0, "dry_run": False},
 }
 
 secrets: set[str] = set()  # The keys that were read from the settings: never in a record.
