@@ -255,6 +255,28 @@ def test_the_preferred_editions_are_in_settings():
     assert "Preferred editions" in html and 'id="set-prefer_country"' in html and 'id="set-prefer_original"' in html
 
 
+def test_the_music_server_is_in_settings():
+    values = STATE["settings"]["values"]
+    code = "job.running = false; return pages.settings('');"
+    without, with_one = (page(code, settings=STATE["settings"] | {"values": values | more}) for more in ({"server": "", "server_key": False}, {"server": "plex", "server_key": True}))
+    assert "Music server" in without and "Ask it now" not in without and not any("music server" in name for name in Names(without).found)
+    assert {"Ask it now", "Delete the key of the music server"} <= set(Names(with_one).found) and 'type="password" id="set-server_key"' in with_one
+
+
+def test_an_empty_key_keeps_the_saved_one():
+    values = STATE["settings"]["values"] | {"server": "plex", "server_url": "http://x", "server_key": True}
+    sent = page("""const sent = []; location.hash = '#settings'; draw(); const first = {...form}; form['set-server_key'] = ''; form['set-genius_token'] = 'new';
+        const values = options('set'); for (const name of Object.keys(values)) if (isKey(name) && !values[name]) delete values[name]; return [first, values];""",
+                settings=STATE["settings"] | {"values": values})
+    assert "set-server_key" not in sent[0] and "server_key" not in sent[1] and sent[1]["genius_token"] == "new" and sent[1]["server"] == "plex"
+
+
+def test_what_went_wrong_beside_a_task_is_said():
+    job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
+    html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)
+    assert "The music server did not take the news" in html and "&#60;i&#62;new" in html and "Finished" in html
+
+
 def test_the_results_of_the_tasks():
     code = "job.running = false; return [pages.library('checked'), pages.library('compared'), pages.playlists('listenbrainz'), pages.playlists('listenbrainz/1'), pages.library('maintenance')];"
     check, diff, jams, new, tools = page(code, results=RESULTS)

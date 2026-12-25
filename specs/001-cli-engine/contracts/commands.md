@@ -1,6 +1,6 @@
 # Contract: commands and options
 
-All commands on a library have `--library DIR` (default: `library` in the settings), but not `auto`, `config` and
+All commands on a library have `--library DIR` (default: `library` in the settings), but not `auto`, `config`, `server` and
 `setup`, which work with the settings themselves. All but `ui` and `setup` have `--json`. All have `-h`. `tunedex -V` prints the version. "Old" is version 0.4.0.
 
 A command that needs a library with a tunedex database refuses without one, as now.
@@ -79,7 +79,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `tags`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `search` | `--albums`, `--output FILE.csv` ([007](../../007-beets/contracts/commands.md)) |
-| `stats`, `album info` | None of their own |
+| `stats`, `album info`, `server` | None of their own |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
 

@@ -37,6 +37,7 @@ from . import auto, discography, discover, edit, facts, inbox, query, records, s
 from .check import FOREIGN, embedded_cover
 from .config import (
     CONFIG_PATH,
+    NOT_FROM_THE_PAGE,
     PREFERENCES,
     SECRETS,
     SETTINGS,
@@ -119,6 +120,7 @@ TOOLS = {
     "better": ((), {}),
     "repair": ((), {}),
     "search": ((), {}),
+    "server": ((), {}),
 }
 ALBUM_LIST = "albums.csv"  # What "Save the list" writes.
 
@@ -219,6 +221,7 @@ class Job:
         self.steps: dict[str, str] = {}  # Of the import that runs: how far each folder is.
         self.after = ""  # What the import does once all albums are in: "lyrics" or "check".
         self.problems: dict[str, list[dict]] = {}  # Of the last task, by name: {"path", "text"}.
+        self.notes: list[str] = []  # The kinds of its notes (records.NOTES).
         self.unit = "song"  # What `done` and `total` count: songs or albums.
         self.reason = ""  # Why the last task failed, if a command said it.
         self.stuck: list[dict] = []  # Requests of an earlier start that cannot start now, each with its "error".
@@ -249,7 +252,7 @@ class Job:
                         self.interrupt(self.process)
                 return
             self.title, self.running, self.failed, self.lines, self.done, self.total = title, True, False, [], 0, 0
-            self.stopping, self.process, self.request, self.problems, self.reason = False, None, request, {}, ""
+            self.stopping, self.process, self.request, self.problems, self.notes, self.reason = False, None, request, {}, [], ""
             self.number, self.dropped = self.number + 1, 0
             self.save_queue()
 
@@ -350,6 +353,7 @@ class Job:
                 self.problems.setdefault(record["problem"], []).append({"path": record["path"], "text": record["text"]})
             elif record["type"] == "result":
                 self.reason = record["error"] or self.reason
+                self.notes += [note["kind"] for note in record.get("notes", ()) if note["kind"] not in self.notes]
             elif (path := record["path"]) in self.steps:
                 self.steps[path] = records.later(self.steps[path], record["step"])
             elif path is None:
@@ -365,7 +369,7 @@ class Job:
             problems = {name: list(paths) for name, paths in self.problems.items()}
         count = dropped + len(lines)
         first = max(count - LOG_LINES, known if number == self.number and known <= count else 0, dropped)
-        return {"albums": albums, "after": self.after, "problems": problems, "reason": self.reason, "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
+        return {"albums": albums, "after": self.after, "problems": problems, "notes": list(self.notes), "reason": self.reason, "title": self.title, "stopping": self.stopping, "running": self.running, "failed": self.failed,
                 "number": self.number, "first": first, "lines": lines[first - dropped:], "done": self.done, "total": self.total, "unit": self.unit,
                 "request": self.request, "waiting": [request for _, _, request in self.waiting if request], "stuck": self.stuck}
 
@@ -922,6 +926,8 @@ class Site:
             return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
         if tool == "search":  # The space: a search that begins with - is no option. "--" would hide the --json that follows.
             return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
+        if tool == "server":
+            return self.run_commands(tool, [tool])
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
@@ -1039,7 +1045,7 @@ class Site:
             return found
 
     def settings(self) -> dict:
-        values = {name: user_setting(name) for name in SETTINGS if name != "source"}
+        values = {name: user_setting(name) for name in SETTINGS if name != "source" and name not in NOT_FROM_THE_PAGE}
         values["source"] = "\n".join(map(str, user_sources()))  # One per line on the page.
         values |= {name: bool(values[name]) for name in SECRETS}  # The page never gets the secrets themselves.
         return {"path": str(CONFIG_PATH), "values": values, "auto": auto.is_on()}
@@ -1047,6 +1053,8 @@ class Site:
     def save_settings(self, values: dict) -> None:
         automatic = values.pop("auto", None)
         values = {name: str(value).strip() for name, value in values.items()}
+        if wrong := [name for name in NOT_FROM_THE_PAGE if name in values]:
+            raise ValueError(f"only the terminal can change this: tunedex config {wrong[0]}=…")
         if self.job.occupied():
             raise Busy
         sources = [line.strip() for line in values.pop("source").splitlines() if line.strip()] if "source" in values else None

@@ -1,0 +1,34 @@
+# Other programs and services
+
+tunedex works without all of these. It asks a service only if you set it in the [settings](configuration.md) or start the
+command or button yourself. tunedex never shows a saved key or puts it in a log or backup. The addresses are https only,
+except for that of your own music server.
+
+| Service      | What it gets                                                                    | When                                                        |
+| ------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Music server | Your name and key there, and the request to look for new files                  | After each change of the library, if `server` is set        |
+
+[Discover](discover.md#what-these-features-send) lists what the features there send.
+
+## Music server
+
+If a music server reads your library folder, tunedex can tell it to look for new files after each command that changes
+the library:
+
+```sh
+tunedex config server=subsonic server_url=http://127.0.0.1:4533 server_user=NAME server_key=-
+tunedex server # asks it now, and says whether it answers
+```
+
+| `server`   | For                           | `server_url`                 | `server_key`                                   |
+| ---------- | ----------------------------- | ---------------------------- | ---------------------------------------------- |
+| `subsonic` | Subsonic, Navidrome, Airsonic | `http://` or `https://`      | Your password, with your name in `server_user` |
+| `emby`     | Jellyfin and Emby             | `http://` or `https://`      | An API key from the settings of the server     |
+| `plex`     | Plex                          | `http://` or `https://`      | Your token                                     |
+| `kodi`     | Kodi                          | `http://` only               | Your password, with your name in `server_user` |
+| `mpd`      | MPD                           | A name with a port, as `localhost:6600` | The password, if there is one       |
+
+If the server is off, your change is done all the same, and the exit code stays 0. tunedex only tells you. On the page,
+the server is in Settings, under "Music server".
+
+With `http://`, others in your network can read the key.

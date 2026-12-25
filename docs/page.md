@@ -114,7 +114,8 @@ Check a [playlist from Spotify](playlists.md#playlists-from-spotify) here, or ma
 ## Settings
 
 Your changes go to `config.toml`. [Configuration](configuration.md) lists the settings. This section also checks slskd, and
-names the helper programs that are not installed.
+names the helper programs that are not installed. "Ask it now" asks your [music server](services.md#music-server) to look for new
+files.
 
 ## Player
 

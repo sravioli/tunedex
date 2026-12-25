@@ -350,7 +350,7 @@ def test_each_command_has_the_options_of_the_contract():
     found = {name: {option for option in options_of(command) if option.startswith("--")} for name, command in COMMANDS.items()}
     assert found.keys() == listed.keys()
     for name, options in listed.items():
-        general = ({"--json"} if name not in ("ui", "setup") else set()) | ({"--library"} if name not in ("auto", "config", "setup") else set())
+        general = ({"--json"} if name not in ("ui", "setup") else set()) | ({"--library"} if name not in ("auto", "config", "setup", "server") else set())
         assert found[name] == options | general, name
 
 
@@ -511,6 +511,7 @@ ALONE = {
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
     "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
+    "server": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,
 }
 

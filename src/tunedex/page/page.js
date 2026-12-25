@@ -653,6 +653,20 @@ const byItself = (timer = true) => `<label class="toggle"><span><b>Import new fo
 const slskdCheck = () => `<div class="actions">${button('Check slskd', 'outline', 'data-check-slskd')}</div>`;
 const programs = () => part('Programs', 'tunedex uses them for some of its work.', (state.programs.map(({name, without}) => `<div><b>${e(name)} is not installed</b><p class="muted">Without it: ${e(without).replace(/`([^`]+)`/g, '<code>$1</code>')}.</p></div>`).join('') || '<p class="muted">All of them are installed.</p>')
   + `<div class="actions">${button('Check again', 'outline', 'data-refresh')}</div>`);
+// Each secret: its name, and what is no longer done without it.
+const KEYS = {
+  slskd_key: ['slskd key', 'Downloads from Soulseek stop working until you add a key.'],
+  genius_token: ['Genius token', 'Genius is then no longer a source of lyrics.'],
+  server_key: ['key of the music server', 'The server may then refuse to look for new files.'],
+};
+const isKey = name => typeof state.settings.values[name] === 'boolean'; // Of a secret, the page only knows whether it is set.
+const forgetKeys = (...names) => names.some(name => state.settings.values[name]) ? `<div class="actions">${names.filter(name => state.settings.values[name]).map(name => button(`Delete the ${KEYS[name][0]}`, 'ghost', `data-tone="danger" data-forget="${name}"`, busy())).join('')}</div>` : '';
+const servers = () => { const {server, server_key: key} = state.settings.values;
+  return part('Music server', 'After each change of the library, tunedex asks this server to look for new files.', choice('set-server', 'Server', [['', 'None'], ['subsonic', 'Subsonic, Navidrome, Airsonic'], ['emby', 'Jellyfin, Emby'], ['plex', 'Plex'], ['kodi', 'Kodi'], ['mpd', 'MPD']], 'It reads the same folder as tunedex.')
+    + field('set-server_url', 'Address', 'With its port. For MPD without http://, such as localhost:6600.', 'placeholder="http://127.0.0.1:4533" autocomplete="off"')
+    + field('set-server_user', 'Name', 'Your name there. Only for Subsonic and Kodi.', 'placeholder="Not set" autocomplete="off"')
+    + secret('set-server_key', 'Password or key', key, 'It is saved. Type a new one to replace it.', 'The password for Subsonic, Kodi and MPD, the API key of Jellyfin and Emby, or the token of Plex.')
+    + (server ? `<div class="actions">${button('Ask it now', 'outline', 'data-askserver', busy())}</div>` : '') + forgetKeys('server_key')); };
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
@@ -662,7 +676,7 @@ function setup() {
     <div class="head"><div><p class="muted">Will be saved in ${e(state.settings.path)}</p></div><button class="btn">Save</button></div></form>`;
 }
 function general() {
-  const {genius_token: token, slskd_key: slskd} = state.settings.values;
+  const {slskd_key: slskd} = state.settings.values;
   return `<form id="settings" style="display:contents">
     ${part('Folders', 'Where your music is and where new music arrives.', folders()
       + field('set-old', 'Old library', 'The library that this one replaces. Sets up the “Left to rebuild” filter in Library.', 'placeholder="Not set"')
@@ -676,7 +690,8 @@ function general() {
     ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, slskdCheck())
       + (slskd ? choice('set-clear_downloads', 'Clear imported downloads', [['', 'Only by hand'], ['yes', 'After each import']], 'Moves Soulseek downloads whose songs are all in the library to the trash, also those of earlier imports, and takes them off the list of slskd. By hand: in Library, under Maintenance.') : '')
       + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Playlists.', 'placeholder="Not set" autocomplete="off"')
-      + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
+      + forgetKeys('slskd_key', 'genius_token'))}
+    ${servers()}
     ${programs()}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)} · tunedex ${e(state.version)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
@@ -738,7 +753,7 @@ function draw() {
     seen[place] = scrollY;
     if (location.hash === '' || location.hash.startsWith('#library')) from = location.hash || '#library';
   }
-  if (state.setup || page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!['genius_token', 'slskd_key', ...(state.setup ? ['old', 'keep', 'prefer'] : [])].includes(k) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
+  if (state.setup || page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!isKey(k) && !(state.setup && ['old', 'keep', 'prefer'].includes(k)) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
   form.group ??= 'artist'; form.which ??= 'all'; form['check-unchecked'] ??= true;
   if (!state.setup) askFacts(page, rest);
   const html = state.setup ? setup() : pages[page](rest);
@@ -769,8 +784,10 @@ function keepFocus(change) {
   now.focus({preventScroll: true});
   if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
 }
+// What went wrong beside a task that did its work. The log has more.
+const NOTES = {playlist: 'A playlist could not be brought up to date', rule: 'The rule of a playlist is no longer right', server: 'The music server did not take the news'};
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', tags: 'Getting tags from MusicBrainz', playlist: 'Making a playlist',
-  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', search: 'Saving the list of albums', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', edit: 'Changing tags', cover: 'Changing the cover', covers: 'Looking for covers', changed: 'Reading the tags of the files', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', search: 'Saving the list of albums', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', server: 'Asking the music server', remove: 'Removing an album', edit: 'Changing tags', cover: 'Changing the cover', covers: 'Looking for covers', changed: 'Reading the tags of the files', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';
@@ -794,7 +811,7 @@ function drawJob(now) {
   const news = job.title && !closed ? `${what}${who ? `, ${who}` : ''}: ${end || 'started'}` : '';
   if (news && news !== told) $('live').textContent = told = news;
   const html = starting && !job.running ? `<div><p class="what">Starting…</p></div><div></div>` : !job.title || closed ? '' : `<div><p class="what">${e(what)}</p> ${who ? `<p class="who">${e(who)}</p>` : ''}
-    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : end}</p></div>
+    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : end}</p>${job.running ? '' : (job.notes || []).map(kind => `<p class="warn">${e(NOTES[kind] || kind)}</p>`).join('')}</div>
     <div>${job.running ? button(stopWord(), 'outline', 'data-stop') : ''}${!job.running && troubled() ? button('Show problems', 'outline', 'data-problems') : ''}${button('Show log', !job.running && job.failed && !troubled() ? 'outline' : 'ghost', 'data-log')}${job.running ? '' : button('Close', 'ghost', 'data-done')}</div>`;
   const box = $('activity');
   box.hidden = !html || away; box.toggleAttribute('data-running', job.running);
@@ -1470,7 +1487,8 @@ document.addEventListener('click', async event => {
   }
   else if ('findmissing' in d) run({tool: 'missing'}, plural(state.albums.length, 'album'));
   else if ('check' in d) { if (await run({tool: 'check'}, plural(state.albums.length, 'album'))) location.hash = RESULTS.check; }
-  else if (d.forget) { const key = d.forget === 'slskd_key'; if (await sure(key ? 'Delete the slskd key?' : 'Delete the Genius token?', key ? 'Downloads from Soulseek stop working until you add a key.' : 'Genius is then no longer a source of lyrics.', 'Delete', 'danger')) saveSettings({[d.forget]: ''}); }
+  else if (d.forget) { const [name, about] = KEYS[d.forget]; if (await sure(`Delete the ${name}?`, about, 'Delete', 'danger')) saveSettings({[d.forget]: ''}); }
+  else if ('askserver' in d) { if (await run({tool: 'server'})) openLog(); }
 });
 document.addEventListener('keydown', event => { typed = true; const menu = event.key === 'Escape' && document.querySelector('.menu[open]'); if (menu) { menu.open = false; menu.querySelector('summary').focus(); } });
 document.addEventListener('toggle', event => { const id = event.target.dataset?.fold; if (id) unfolded[event.target.open ? 'add' : 'delete'](id); }, true);
@@ -1486,7 +1504,7 @@ document.addEventListener('submit', async event => {
   else if (f.id === 'research') loadMatches(match.folders, match.library);
   else if (f.id === 'settings') {
     const values = options('set');
-    for (const name of ['genius_token', 'slskd_key']) if (!values[name]) delete values[name]; // Empty: keep the saved one.
+    for (const name of Object.keys(values)) if (isKey(name) && !values[name]) delete values[name]; // Empty: keep the saved one.
     saveSettings(values);
   }
   else if (f.dataset.tool === 'playlist') $('csv').click();

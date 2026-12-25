@@ -1,0 +1,217 @@
+"""Other programs and services (007, story 9): what they get, and what happens if they refuse or do not answer. All of them are stand-ins."""
+
+import io
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from beets.library import Item, Library
+from test_tunedex import noise
+
+from tunedex import cli, config, others, ui
+
+pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+KEY = "SECRET-of-the-server"
+
+
+class Service:
+    """A stand-in: it keeps each request, and gives `answer`: (code, body), or a function of the request that returns it."""
+
+    def __init__(self, answer=(200, b"")):
+        self.answer, self.got = answer, []
+        service = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                request = SimpleNamespace(method=self.command, path=self.path, headers=dict(self.headers), body=body)
+                service.got.append(request)
+                code, text = service.answer(request) if callable(service.answer) else service.answer
+                self.send_response(code)
+                if code == 302:
+                    self.send_header("Location", "http://127.0.0.1:9/elsewhere")
+                self.send_header("Content-Length", str(len(text)))
+                self.end_headers()
+                self.wfile.write(text)
+            do_GET = do_POST = do_PUT = answer
+
+            def log_message(self, *_):
+                pass
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def service():
+    one = Service()
+    yield one
+    one.close()
+
+
+@pytest.fixture
+def mpd():
+    """MPD speaks lines, not HTTP."""
+    got = []
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.wfile.write(b"OK MPD 0.23.5\n")
+            for line in self.rfile:
+                got.append(line.decode().rstrip("\n"))
+                self.wfile.write(b"updating_db: 1\nOK\n" if line == b"update\n" else b"OK\n")
+    server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield SimpleNamespace(got=got, url=f"127.0.0.1:{server.server_address[1]}")
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def run(monkeypatch, capfd):
+    """Runs a command here. Returns its code, its records and its text."""
+    def tunedex(*words, stdin="", js=True):
+        monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, words), *(["--json"] if js else [])])
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        code = cli.main() or 0
+        out, err = capfd.readouterr()
+        return code, [json.loads(line) for line in out.splitlines()] if js else out, err
+    return tunedex
+
+
+@pytest.fixture
+def place(tmp_path):
+    """A library with one album, and settings that name it."""
+    root = tmp_path / "lib"
+    song = root / "Muse/1999 - Showbiz/01-01 - Uno.flac"
+    noise(song, title="Uno", track=1, album="Showbiz")
+    db = config.organizer_library_db(root)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    Library(str(db), directory=str(root)).add_album([Item.from_path(os.fsencode(song))])
+    config.save_user_settings({"library": str(root)})
+    return SimpleNamespace(root=root, db=db, album=song.parent, tmp=tmp_path)
+
+
+def subsonic(status="ok"):
+    more = {"scanStatus": {"count": 3}} if status == "ok" else {"error": {"code": 40, "message": f"Wrong password {KEY}"}}
+    return 200, json.dumps({"subsonic-response": {"status": status} | more}).encode()
+
+
+def sections(request):
+    return 200, b'<MediaContainer><Directory key="1" type="movie"/><Directory key="2" type="artist"/><Directory key="5" type="artist"/></MediaContainer>'
+
+
+# ---- Music servers
+
+def test_each_music_server_is_asked_in_its_way(run, service, mpd):
+    answers = {"subsonic": subsonic(), "emby": (204, b""), "plex": sections, "kodi": (200, b'{"result": "OK"}')}
+    asked = {}
+    for name, answer in answers.items():
+        service.answer, service.got[:] = answer, []
+        config.save_user_settings({"server": name, "server_url": service.url + "/", "server_user": "me", "server_key": KEY})
+        code, [result], _ = run("server")
+        assert code == 0 and result["data"] == {"answered": True}, name
+        asked[name] = [(one.method, one.path.split("?")[0]) for one in service.got]
+        assert KEY not in "".join(one.path for one in service.got), name  # The log of a server has the addresses.
+        headers = service.got[0].headers
+        if name == "emby":
+            assert headers["X-Emby-Token"] == KEY and headers["Authorization"] == f'MediaBrowser Token="{KEY}"'
+        elif name == "plex":
+            assert all(one.headers["X-Plex-Token"] == KEY for one in service.got)
+        elif name == "kodi":
+            assert json.loads(service.got[0].body)["method"] == "AudioLibrary.Scan" and headers["Authorization"].startswith("Basic ")
+        else:
+            assert "u=me" in service.got[0].path
+    assert asked == {"subsonic": [("GET", "/rest/startScan")], "emby": [("POST", "/Library/Refresh")], "kodi": [("POST", "/jsonrpc")],
+                     "plex": [("GET", "/library/sections"), ("GET", "/library/sections/2/refresh"), ("GET", "/library/sections/5/refresh")]}
+    config.save_user_settings({"server": "mpd", "server_url": mpd.url, "server_key": 'a"b\\c'})
+    assert run("server")[0] == 0 and mpd.got == [r'password "a\"b\\c"', "update", "close"]
+
+
+def test_a_music_server_that_refuses_or_is_off(run, service):
+    off = "http://127.0.0.1:9"
+    wrong = {"subsonic": [(subsonic("failed"), "Wrong password ***"), ((200, b"<html>"), "non-JSON")], "emby": [((401, b""), "key"), ((302, b""), "302"), ((500, KEY.encode()), "500")],
+             "plex": [((200, b"<a/>"), "no music library"), ((200, b"no"), "no answer of Plex"), ((403, b""), "key")], "kodi": [((401, b""), "401"), ((200, b'{"error": 1}'), "error")], "mpd": []}
+    for name, cases in wrong.items():
+        for url, answer, said in [(service.url, *case) for case in cases] + [(off if name != "mpd" else "127.0.0.1:9", None, "does not answer (Connection refused)")]:
+            service.answer = answer
+            config.save_user_settings({"server": name, "server_url": url, "server_user": "me", "server_key": KEY})
+            code, [problem, result], text = run("server")
+            assert code == 1 and problem["problem"] == "service" and said in problem["text"] and result["data"] == {"answered": False}, (name, problem)
+            assert KEY not in json.dumps([problem, result]) + text and "?" not in problem["text"], name
+
+
+def test_without_a_music_server_nothing_is_asked(run, place, monkeypatch):
+    monkeypatch.setattr(others, "tell_server", lambda: pytest.fail("asked"))
+    assert run("server")[0] == 2
+    assert run("album", "edit", place.album, "genres=Jazz")[0] == 0
+
+
+def test_the_music_server_hears_once_of_each_change(run, place, service):
+    service.answer = subsonic()
+    config.save_user_settings({"server": "subsonic", "server_url": service.url, "server_user": "me", "server_key": KEY})
+    for quiet in (["search", "Uno"], ["album", "remove", place.album, "--dry-run"], ["mark", place.album, "--rating", "4"], ["config", "keep=clean"]):
+        assert run(*quiet)[0] == 0 and not service.got, quiet
+    code, records, _ = run("album", "remove", place.album, "--yes")
+    assert code == 0 and len(service.got) == 1 and "notes" not in records[-1]
+
+
+def test_a_music_server_that_is_off_is_only_a_note(run, place):
+    """SC-004: the work is done, and the code is 0."""
+    config.save_user_settings({"server": "subsonic", "server_url": "http://127.0.0.1:9", "server_user": "me", "server_key": KEY})
+    code, [result], text = run("album", "remove", place.album, "--yes")
+    assert code == 0 and result["outcome"] == "ok" and result["data"]["removed"] and not place.album.exists()
+    [note] = result["notes"]
+    assert note["kind"] == "server" and "does not answer" in note["text"] and "tunedex server" in note["text"]
+    assert KEY not in json.dumps(result) + text and "t=" not in note["text"]
+
+
+def test_an_import_with_a_music_server_that_is_off(place):
+    """Row 9 of quickstart.md, as a real process."""
+    config.save_user_settings({"server": "mpd", "server_url": "127.0.0.1:9", "server_key": KEY})
+    noise(place.tmp / "in/New/1.flac", title="Three", track=1, album="New")
+    done = subprocess.run([*ui.TUNEDEX, "import", str(place.tmp / "in"), "--as-is", "--no-lyrics", "--no-check", "--json"],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert done.returncode == 0 and result["outcome"] == "ok" and len(result["data"]["added"]) == 1
+    assert [note["kind"] for note in result["notes"]] == ["server"] and KEY not in done.stdout + done.stderr
+
+
+# ---- The keys
+
+def test_no_key_leaves_the_settings(run, place, monkeypatch):
+    names = [name for name in config.SECRETS]
+    keys = {name: f"SECRET-{name}" for name in names}
+    code, [result], text = run("config", *(f"{name}=-" for name in names), stdin="".join(f"{key}\n" for key in keys.values()))
+    assert code == 0 and config.user_setting("server_key") == "SECRET-server_key"
+    assert all(result["data"]["settings"][name] is True for name in names) and "SECRET" not in json.dumps(result) + text
+    for name in names:  # On a command line: refused, and not repeated.
+        code, _, err = run("config", f"{name}=TYPED")
+        assert code == 2 and "TYPED" not in err
+    assert run("backup", "-o", place.tmp / "b.zip")[0] == 0
+    with zipfile.ZipFile(place.tmp / "b.zip") as archive:
+        assert not any(b"SECRET" in archive.read(name) for name in archive.namelist())
+    # The page gets no key, and gives those that it saves to the command on its standard input.
+    commands = []
+    popen = subprocess.Popen
+    monkeypatch.setattr(ui.subprocess, "Popen", lambda command, **options: commands.append(command) or popen(command, **options))
+    site = ui.Site(place.root, [], None)
+    assert "SECRET" not in json.dumps(site.settings()) and "player" not in site.settings()["values"]
+    site.save_settings({name: f"SECRET-new-{name}" for name in names})
+    assert commands and "SECRET" not in str(commands) and config.user_setting("setlist_key") == "SECRET-new-setlist_key"
+    assert not [path for path in config.organizer_data_dir().rglob("*") if path.is_file() and b"SECRET" in path.read_bytes()]
+    assert Path(config.CONFIG_PATH).stat().st_mode & 0o77 == 0

@@ -40,6 +40,7 @@ from . import (
     matches,
     missing,
     moved,
+    others,
     phone,
     playlist,
     records,
@@ -132,7 +133,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats", "server"),
 }
 
 
@@ -176,7 +177,9 @@ def command(name: str, summary: str, form=None):
             with records.recording(form(options) if callable(form) else form or name, json):
                 try:
                     prepare(check=name not in ("config", "setup"))  # Those correct a wrong value.
-                    return records.result(function(**options) or 0)
+                    with others.news_for_the_server(name, options.get("library")):
+                        code = function(**options) or 0
+                    return records.result(code)
                 except KeyboardInterrupt:  # Here, or Typer would take it.
                     print("\nInterrupted.", file=sys.stderr)
                     return records.result(130)
@@ -831,6 +834,14 @@ def config_command(
     """Without NAME, show all settings. Keys are shown only as set or not set."""
     with wrong_use():
         return config.run(settings or [])
+
+
+@command("server", "Tell the music server to look for new files")
+def server_command() -> int:
+    """tunedex does this by itself after each command that changes the library, if `server` and `server_url` are set. This one says whether
+    the server answers."""
+    with wrong_use():
+        return others.run_server()
 
 
 @command("auto", "Import by itself what arrives in the source folders")

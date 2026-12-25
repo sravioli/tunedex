@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -356,11 +357,15 @@ def user_sources() -> list[Path]:
     return [Path(folder) for folder in folders if folder]
 
 
-SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", *SECRETS)
+SECRETS = ("genius_token", "slskd_key", "server_key", "acoustid_key", "setlist_key", "translator_key", "discogs_token", "musicbrainz_token")  # Never shown by the page.
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", "server", "server_url", "server_user", "player",
+            "translate_to", "artist_pictures", "musicbrainz_user", *SECRETS)
+NOT_FROM_THE_PAGE = ("player",)  # It is a command: the page must not start any program.
+SERVERS = ("subsonic", "emby", "plex", "kodi", "mpd")
 PREFERENCES = ("deluxe", "standard")
 QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
-CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no"), "prefer_original": ("yes", "no")}
+CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no"), "prefer_original": ("yes", "no"),
+           "server": SERVERS, "artist_pictures": ("yes", "no")}
 
 
 def write_whole(path: Path, text: str | bytes, mode: int | None = None) -> None:
@@ -471,6 +476,25 @@ def check_phone(phone: Path, library: Path, sources: list[Path], old: Path | Non
             raise ValueError(f"phone: the folder must be separate from `{name}`: {folder}")
 
 
+def check_server(server: str, url: str) -> None:
+    """Whether the address fits the kind of the music server."""
+    if not url:
+        raise ValueError("server_url is needed: the address of the music server")
+    if server == "mpd":
+        if not re.fullmatch(r"[\w.-]+:\d{1,5}", url):
+            raise ValueError("server_url must be a name with a port for mpd, such as localhost:6600")
+        return
+    try:
+        parts = urllib.parse.urlsplit(url)
+        right = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+    except ValueError:  # The port.
+        right = False
+    if not right or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("server_url must be an address such as http://127.0.0.1:4533, without a name, a password or a question mark")
+    if server == "kodi" and parts.scheme != "http":
+        raise ValueError("server_url must begin with http:// for kodi")
+
+
 def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | list[str]]:
     """These settings as they are saved, if they are right and fit those of `now`."""
     if unknown := [name for name in given if name not in SETTINGS]:
@@ -482,6 +506,15 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("slskd_url must be an address such as http://127.0.0.1:5030")
+    if {"server", "server_url"} & set(given) and (server := given.get("server", now.get("server"))):
+        check_server(server, given.get("server_url", now.get("server_url") or ""))
+    if (language := given.get("translate_to")) and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", language):
+        raise ValueError("translate_to must be the code of a language, such as it, de or pt-BR")
+    if command := given.get("player"):
+        try:
+            shlex.split(command)
+        except ValueError as exc:
+            raise ValueError(f"player is not a right command: {exc}") from exc
     if re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", str(given.get("listenbrainz_user") or "").strip()):
         raise ValueError("listenbrainz_user is your name there, not your token. tunedex needs no token")
     values = dict(given)

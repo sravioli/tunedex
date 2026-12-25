@@ -41,11 +41,12 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                              |
 | [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
 | [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
+| [`tunedex server`](#server)                                   | Tell your music server to look for new files             |
 
 ## Common options
 
-The commands work on the `library` of the settings, or on the one that you name with `--library DIR`. `auto`, `config`
-and `setup` do not have this option.
+The commands work on the `library` of the settings, or on the one that you name with `--library DIR`. `auto`, `config`,
+`server` and `setup` do not have this option.
 
 `--dry-run` shows what a command would do, and changes nothing. These commands have it:
 
@@ -380,6 +381,11 @@ If a field does not exist, tunedex says so, and names the one that you perhaps m
 
 Counts the songs, hours and size of your library, and its albums by decade, format, genre and country of the artist. With
 QUERY, it counts only the songs that fit, as for [`search`](#search).
+
+### server
+
+Tells your [music server](services.md#music-server) to look for new files, and says whether it answers. tunedex does this by
+itself after each change of the library.
 
 ## In scripts
 

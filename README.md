@@ -95,6 +95,7 @@ Each button on the page runs a command that you can also type. Only your compute
 | [Discover](docs/discover.md)           | New releases, new artists, and what these features send to each service |
 | [Playlists](docs/playlists.md)         | Playlists from Spotify and ListenBrainz, and smart playlists            |
 | [Phone](docs/phone.md)                 | A smaller copy of the library for your phone                            |
+| [Other services](docs/services.md)     | Music servers and other programs, and what tunedex sends to them        |
 | [The page](docs/page.md)               | The sections of the page                                                |
 
 ## Contributing

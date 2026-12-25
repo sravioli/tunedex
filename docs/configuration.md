@@ -35,6 +35,10 @@ slskd" tries its address and key before you save.
 | `prefer_country`    | Countries whose releases you prefer in [`album matches`](commands.md#album-matches), as codes, the best first, such as `GB,XE`. `XE` is Europe.                            |
 | `prefer_original`   | `yes`: there, prefer the first edition of an album.                                                                                                                        |
 | `genius_token`      | Your token for Genius, the last source of [lyrics](import.md#lyrics).                                                                                                      |
+| `server`            | Your [music server](services.md#music-server), `subsonic`, `emby`, `plex`, `kodi` or `mpd`. It then hears of each change of the library.                                   |
+| `server_url`        | Its address, such as `http://127.0.0.1:4533`, or `localhost:6600` for `mpd`.                                                                                               |
+| `server_user`       | Your name there.                                                                                                                                                           |
+| `server_key`        | Your password, API key or token there.                                                                                                                                     |
 
 Options that you type override the settings.
 
