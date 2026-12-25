@@ -25,8 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # `tunedex -V` prints the version of pyproject.toml: refuse a tag that differs from it.
@@ -38,8 +39,6 @@ jobs:
             exit 1
           fi
 
-      # Third-party actions get a write token here, so they are pinned by commit.
-      # Dependabot moves the SHA and the version comment together.
       - name: Check commits
         uses: cocogitto/cocogitto-action@9a9fe03b31c47444290c0d7f9b1ee1b44ee13f20 # v4.1.0
         with:
