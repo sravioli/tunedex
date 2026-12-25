@@ -128,6 +128,7 @@ def describe(match, hint: list[str] = []) -> dict:  # noqa: B006
     info, source = match.info, source_name(match.info)
     return {
         "release": info.album_id if source == "MusicBrainz" else info.data_url, "source": source, "artist": info.artist, "album": info.album, "year": info.year or 0,
+        "country": info.country or "",
         "details": [str(value) for value in (info.country, info.media, info.label, info.catalognum,
                                              info.albumdisambig) if value],
         "url": info.data_url or "", "score": score(match),

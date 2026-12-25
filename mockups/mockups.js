@@ -155,7 +155,7 @@ const SCREENS = {
   history: ['What the automatic import did', 'inbox', 'One line per import, with its log. The tab is there once an automatic import has run.', history],
 };
 
-const query = new URLSearchParams(location.search), one = SCREENS[query.get('s')], theme = query.get('theme') || 'dark';
+const query = new URLSearchParams(location.search), one = SCREENS[query.get('s')], theme = query.get('theme') === 'light' ? 'light' : 'dark';
 document.documentElement.classList.toggle('dark', theme === 'dark');
 if (one) {
   const id = query.get('s'), nav = [['library', 'Library', id === 'emptylibrary' ? '' : 14], ['inbox', 'Inbox', {emptylibrary: 2, emptyinbox: '', automatic: 3, history: 3}[id] ?? 8], ['discover', 'Discover', ''], ['settings', 'Settings', '']];

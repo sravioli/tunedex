@@ -118,7 +118,7 @@ def download(title, state):
 
 
 def release(number):
-    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "details": [("GB", "US", "JP")[number - 1], "CD", "XL"], "total": 12, "score": 97,
+    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "country": ("GB", "US", "JP")[number - 1], "details": [("GB", "US", "JP")[number - 1], "CD", "DG"], "total": 12, "score": 97,
             "url": f"https://musicbrainz.org/release/{number}", "tracks": [], "missing": ["3. Lost"], "extra": [], "reasons": [], "song_reasons": [], "hint": []}
 
 
@@ -156,10 +156,11 @@ MUSIC = {"looked": 1.7e9, "asked": True, "saved": [{"id": ID.format("7a"), "kind
 HARNESS = """
 const vm = require('node:vm'), {readFileSync} = require('node:fs');
 const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
-const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
+const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, parentElement: {}, getBoundingClientRect: () => ({}), scrollTo() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
 const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
-const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
+const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, matchMedia: () => ({matches: true}), setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
+vm.runInContext('renew = (box, html) => { box.innerHTML = html; }', world); // It needs a real document: test_redraw.py.
 Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
   .then(found => { process.stdout.write(JSON.stringify(found), () => process.exit(0)); }, error => { console.error(error); process.exit(1); });
 """
@@ -349,6 +350,20 @@ def test_what_went_wrong_beside_a_task_is_said():
     assert "The music server does not answer" in more and "Kodi &#60;i&#62;is off" in more
 
 
+def test_each_icon_is_there():
+    """A name without a drawing shows nothing, and no error."""
+    there = set(re.findall(r'<symbol id="i-([\w-]+)"', (ui.PAGE / "index.html").read_text()))
+    script = (ui.PAGE / "page.js").read_text()
+    used = set(re.findall(r"""icon\('([\w-]+)'\)|item\('#([\w-]+)'|empty\('([\w-]+)'""", script)) | {(name,) for name in re.findall(r"""\$?/, '([\w-]+)'\]""", script)}
+    names = {name for found in used for name in found if name} | set(page("return [...Object.values(TOOLS), ...Object.values(SIGNS), ...Object.keys(SECTIONS)];"))
+    assert len(names) > 40 and names <= there, names - there
+
+
+def test_an_artist_with_the_name_of_an_action():
+    html = page("recent = [{id: 'x', name: 'Play', details: []}]; return pages.discover('');")
+    assert "<span>Play</span></button>" in html
+
+
 def test_the_results_of_the_tasks():
     code = "job.running = false; return [pages.library('checked'), pages.library('compared'), pages.playlists('listenbrainz'), pages.playlists('listenbrainz/1'), pages.library('maintenance')];"
     check, diff, jams, new, tools = page(code, results=RESULTS)
@@ -407,6 +422,44 @@ def test_discover_says_what_it_found():
     assert page(said % ("[]", "null"))[1] == "MusicBrainz knows no such artist"
     assert page(said % (json.dumps([one | {"exact": False} for one in RECENT]), "null"))[1] == "2 artists found. Choose one."
     assert page(said % ("null", "null"))[1] == "MusicBrainz does not answer"
+
+
+def test_a_medium_or_a_label_is_no_country():
+    html = page(MATCH % "/in/Four" + "return pages.match('/in/Four');")
+    assert "United Kingdom · CD · DG" in html and "Congo" not in html
+
+
+def test_a_long_list_begins_with_its_first_rows():
+    many = [album(number, f"Album {number}", holes=[], fakes=0) for number in range(1, 252)]
+    first, whole = page("const first = pages.library('attention'); unfolded.add('under 24-bit'); return [first, pages.library('attention')];", albums=many, noHires=[], wanted=[], suspects=[])
+    assert "Show all 251" in Names(first).found and first.count('<div class="item">') == 200
+    assert "Show all 251" not in Names(whole).found and whole.count('<div class="item">') == 251
+
+
+def test_a_search_in_needs_attention():
+    some, none = page("form.find = 'DRONES'; const some = pages.library('attention'); form.find = 'zzz'; return [some, pages.library('attention')];")
+    assert "Drones by Muse" in some and "Showbiz" not in some and "Get copies of all" not in some  # "All" would be more than what is shown.
+    assert "Nothing fits" in none and "Nothing needs attention" not in none
+    assert "1 of 3 albums" in page("form.find = 'drones'; return pages.library('');")
+
+
+def test_unsaved_changes_are_said():
+    before, after = page("const before = pages.settings(); edited.add('set-old'); return [before, pages.settings()];")
+    assert "Unsaved changes" not in before and "Unsaved changes" in after
+
+
+def test_a_month_keeps_its_capital():
+    assert page("return [within(1e9), within(Date.now() / 1000)].map(text => text.split(' at ')[0]);") == ["9 September 2001", "today"]
+
+
+def test_the_progress_shows_beside_the_queue():
+    html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=STATE["job"] | {"done": 120, "total": 300})
+    assert "120 of 300 songs · 4 more in the queue" in html
+
+
+def test_a_library_that_cannot_be_read_at_first():
+    html = page(SERVER + "state = null; answers['/api/state'] = 'no <database>'; await load(); return view();")
+    assert "no &#60;database&#62;" in html and Names(html).found == ["Try again"]
 
 
 def test_stop_can_be_pressed_again():
@@ -806,6 +859,31 @@ def test_the_buttons_of_the_player_have_names():
     player = re.search(r'<section id="player".*?</section>', html, re.DOTALL)[0]
     assert all(Names(player).found) and {"Previous song", "Next song", "Lyrics", "Close the player"} <= set(Names(player).found)
     assert re.findall(r'type="range"[^>]*aria-label="(\w+)"', player) == ["Position", "Volume"] and 'id="lyrics"' in html
+
+
+def test_the_theme_can_be_switched():
+    """The button chooses the other theme and keeps it. Back at the computer's theme, the page follows the computer again."""
+    code = """
+    const vm = require('node:vm'), script = require('node:fs').readFileSync(0, 'utf8'), kept = {}, seen = [];
+    const open = (matches, blocked) => {
+      const on = {}, names = new Set(), system = {matches, addEventListener: (_, run) => { on.change = run; }};
+      const classList = {contains: name => names.has(name), toggle: (name, yes) => { if (yes) names.add(name); else names.delete(name); }};
+      const no = () => { throw new Error('blocked'); };
+      const localStorage = blocked ? {getItem: no, setItem: no, removeItem: no}
+        : {getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: key => { delete kept[key]; }};
+      vm.runInNewContext(script, {localStorage, matchMedia: () => system, document: {documentElement: {classList}, addEventListener: (_, run) => { on.click = run; }}});
+      const look = () => seen.push(names.has('dark'));
+      look();
+      return {click: hit => { on.click({target: {closest: () => hit}}); look(); }, system: dark => { system.matches = dark; on.change(); look(); }};
+    };
+    const first = open(true); first.click(null); first.click({}); first.system(false); first.system(true);
+    const second = open(true); second.click({}); second.system(false);
+    open(true, true).click({});
+    console.log(JSON.stringify([seen, kept]));"""
+    result = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30, input=(ui.PAGE / "theme.js").read_text())
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [[True, True, False, False, False] + [False, True, False] + [True, False], {}]
+    assert "Switch between light and dark" in Names((ui.PAGE / "index.html").read_text()).found
 
 
 def test_compare_needs_a_song_in_the_library():

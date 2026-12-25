@@ -12,8 +12,7 @@ on:
         description: An existing tag, such as v0.5.0
         required: true
 
-permissions:
-  contents: write
+permissions: {}
 
 # The tag reaches the shell as data (env), never as script text.
 env:
@@ -23,6 +22,8 @@ jobs:
   release:
     name: Create a GitHub release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Create the release.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +41,7 @@ jobs:
           fi
 
       - name: Check commits
-        uses: cocogitto/cocogitto-action@9a9fe03b31c47444290c0d7f9b1ee1b44ee13f20 # v4.1.0
+        uses: cocogitto/cocogitto-action@52d0023b4396897f1815648e553db2ab8d782f3a # v4.2.0
         with:
           command: check
 
@@ -48,7 +49,6 @@ jobs:
         run: cog changelog --at "$TAG" --template remote > GITHUB_CHANGELOG.md
 
       - name: Upload github release
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          body_path: GITHUB_CHANGELOG.md
-          tag_name: ${{ env.TAG }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" --verify-tag --title "$TAG" --notes-file GITHUB_CHANGELOG.md

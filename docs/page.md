@@ -3,6 +3,9 @@
 `tunedex ui` opens the page in your browser. Each button runs a [command](commands.md) that you can also type. Only your
 computer can open the page, and the page never shows the saved keys.
 
+The page is light or dark, as your computer is set. The button with the sun or the moon switches to the other theme, and
+your browser remembers it. Press the button again to follow the computer.
+
 While you have no library, the page shows only a setup screen. It saves everything at once and then opens the Inbox.
 
 ## Library
@@ -12,7 +15,7 @@ While you have no library, the page shows only a setup screen. It saves everythi
   <img src="../.github/assets/library/dark.png" alt="The Library section: a grid of album covers, with a search field, filters and a menu for groups" width="1920">
 </picture>
 
-Your albums are here, with search, filters and groups. Live albums, EPs, compilations and other kinds have a mark, and
+Your albums are here, with search, filters and groups. Point at a cover to play the album from there. Live albums, EPs, compilations and other kinds have a mark, and
 their own filter if you have any.
 
 The search also takes a field with a value, such as `year:1990..1999`, as [`tunedex search`](commands.md#search) does. It
@@ -44,7 +47,7 @@ differences, and names the other versions of the song in your library. In the sa
 ### Needs attention
 
 This filter lists the suspect songs with their spectrum, the missing songs, the albums under 24-bit, and what you hid
-there.
+there. The search field works here too. A long list begins with 200 rows, and "Show all" adds the rest.
 
 "It's fine" on a suspect song tells tunedex to treat the song as genuine. [Fake quality](library.md#fake-quality)
 explains why a song is suspect.
