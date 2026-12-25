@@ -163,7 +163,7 @@ function openProblems() {
 }
 const AFTER = {lyrics: 'Getting lyrics for the new songs', check: 'Checking the new songs'};
 // The page has the address of a Qobuz search: the other shop gets the same words.
-const searchFor = url => url ? menu('Buy', [['Qobuz', url], ['Bandcamp', `https://bandcamp.com/search?q=${encodeURIComponent(new URL(url).searchParams.get('q'))}`]].map(([name, href]) => `<a href="${e(href)}" target="_blank" rel="noreferrer">Search on ${name}</a>`), 'end-side') : '';
+const searchFor = (url, label = 'Buy') => url ? menu(label, [['Qobuz', url], ['Bandcamp', `https://bandcamp.com/search?q=${encodeURIComponent(new URL(url).searchParams.get('q'))}`]].map(([name, href]) => `<a href="${e(href)}" target="_blank" rel="noreferrer">Search on ${name}</a>`), 'end-side') : '';
 // What nobody shared. One that slskd has by now is under "On the way" or "Did not arrive".
 const lookingRows = fits => state.looking.filter(l => !downloads[l.id] && fits(l.title, l.artist, l.album)).map(l => item(l.album ? (a => a ? cover(a) : '')(albumOf(l.artist, l.album)) : front(l.id), by(l.title, l.artist),
   `${l.album ? `Song of ${e(l.album)} · ` : ''}Last search ${ago(l.last)}`, button('Stop looking', 'ghost', `data-hide="${e(l.id)}"`) + searchFor(l.search)
@@ -176,17 +176,19 @@ const GROUPS = {
 const libraryTabs = now => tabs('Which albums', [
   ['', '#library', 'All', state.albums.length], ['attention', '#library/attention', 'Needs attention', suspects().length + missing().length + low().length],
   ['24-bit', '#library/24-bit', '24-bit', state.albums.filter(a => !under(a)).length], ['vinyl', '#library/vinyl', 'Vinyl rips', state.albums.filter(a => a.vinyl).length],
-  ...(state.left ? [['left', '#library/left', 'Left to rebuild', state.left.filter(a => !a.done).length]] : []), ['maintenance', '#library/maintenance', 'Maintenance']], now);
+  ...(state.left ? [['left', '#library/left', 'Left to rebuild', state.oldKnown ? state.left.filter(a => !a.done).length : undefined]] : []), ['maintenance', '#library/maintenance', 'Maintenance']], now);
 
+const noLibrary = () => state.found || !state.albums.length ? '' : note('The library folder is not there', `${e(state.library)}. Connect the disk, or change the folder in Settings.`, link('Open Settings', '#settings'));
 const pages = {
   library(tab = '') {
     if (tab === 'duplicates') return duplicates();
     if (tab === 'checked') return checkedLibrary();
     if (tab === 'compared') return compared();
-    const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library'), waiting = arrived().length;
+    const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library') + noLibrary(), waiting = arrived().length;
     if (tab === 'maintenance') return top('') + libraryTabs(tab) + waitNote() + maintenance();
     if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, link('Restore a backup', '#library/maintenance') + link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
     if (tab === 'attention') return top('') + libraryTabs(tab) + attention();
+    if (tab === 'left' && state.left && !state.oldKnown) return top('') + libraryTabs(tab) + empty('alert', 'Nothing is known about the old library', `tunedex has no records of ${e(state.old)}. Only a library that tunedex made has them. Check the folder in Settings.`, link('Open Settings', '#settings'));
     if (tab === 'left' && state.left) return top('') + libraryTabs(tab) + (section('Left to rebuild', 'In your old library, but not in this one yet', state.left.filter(a => !a.done).map(a => item('', by(a.album, a.artist), `${plural(a.tracks, 'song')} in the old library`, searchFor(a.search) + button('Find in Discover', 'outline', `data-find="${e(a.artist)}"`))))
       || empty('check', 'Everything is rebuilt', 'This library has every album of the old one.'));
     const words = (form.find || '').trim().toLowerCase(), group = form.group in GROUPS ? form.group : 'artist', holes = new Map(missing().map(row => [row.of, lacks(row)]));
@@ -215,7 +217,7 @@ const pages = {
       <div class="badges">${[...a.quality.split(', '), a.vinyl ? 'Vinyl rip' : '', x.media, upper(a.genres[0] || '')].filter(Boolean).map(v => `<span class="badge" data-variant="secondary">${e(v)}</span>`).join('')}</div>
       <div class="actions">${a.songs.length ? button(player?.key === `album ${a.id}` ? 'Stop' : 'Play', 'primary', `data-playalbum="${a.id}"`) : ''}${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${menu('More', [`<a href="#rematch/${a.id}">Wrong match?</a>`, ...(a.release ? [`<button type="button" data-tags="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" ${busy() ? 'disabled' : ''}>Get tags again${busy() ? ' (tunedex is busy)' : ''}</button>`] : []), `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
       + fakes.map(s => note(`“${e(s.title)}” is probably not real ${e(s.quality)}`, downloads[s.id] ? e(progress(downloads[s.id])) : stops(s.notes) ? `The sound stops at ${stops(s.notes)} kHz, so it was likely made from a lower-quality file.` : `${e(upper(why(s)))}.`,
-        button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (hasKey() ? copyOf(s) : searchFor(s.search)))).join('')
+        button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + searchFor(s.search) + (hasKey() ? copyOf(s) : ''))).join('')
       + (row ? note(lacks(row) === 1 ? '1 song is missing' : `${lacks(row)} songs are missing`, e(titles(row)), searchFor(row.search) + (!row.songs.length ? findMissing() : hasKey() ? songsOf(row) : '')) + (row.songs.length ? '' : waitNote()) : '')
       + `<div class="columns"><table class="songs heard">${columns('Number', 'Title', 'Note', 'Quality', 'Length')}<tbody>${lines.map(line => `<tr>${line.html}</tr>`).join('')}</tbody></table>
       ${facts.length ? `<aside class="panel"><h2>About this edition</h2><dl>${facts.map(([name, v]) => `<div><dt>${name}</dt><dd>${e(v)}</dd></div>`).join('')}</dl></aside>` : ''}</div>`;
@@ -246,7 +248,7 @@ const pages = {
         !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', turn(w)].filter(Boolean).join(' · ');
     };
     const heard = w => button(player?.key === `folder ${w.folders[0]}` ? 'Stop' : 'Play', 'ghost', `data-hearfolder="${e(w.folders[0])}"`);
-    const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, rowName(w), e(status(w)), heard(w) + actions);
+    const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, rowName(w), `${e(status(w))}<br>${e(w.folders.join(', '))}`, heard(w) + actions);
     const pick = (w, variant) => link('Choose a match', `#match/${encodeURIComponent(w.folders[0])}`, variant);
     const take = (some, label, variant, full = '') => button(label, variant, `${full && `aria-label="${e(full)}"`} data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`);
     const many = n => n === 2 ? 'both' : `all ${n}`;
@@ -402,12 +404,13 @@ function attention() {
   const hidden = section('Hidden by you', 'tunedex no longer reports these', [
     ...state.suspects.filter(s => s.ok).map(s => item(`/cover?id=${s.album_id}`, by(s.title, s.artist), 'You said that the sound is fine', hear(suspectSong(s)) + button('See spectrum', 'ghost', `data-spectrum="${e(s.path)}"`) + button('Show again', 'outline', `data-notok="${e(s.path)}"`), 'muted', songName(s))),
     ...state.albums.filter(a => under(a) && state.noHires.includes(nameOf(a))).map(a => item(cover(a), by(a.album, a.artist), 'You said that it does not exist in 24-bit, here or with “tunedex hi-res” in the terminal', button('Show again', 'outline', `data-hires="${e(nameOf(a))}"`)))]);
-  if (!fakes.length && !rows.length && !poor.length) return empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', busy())) + waitNote() + hidden;
-  return noKey() + section('Suspect songs', 'The sound does not match the quality of the file', fakes.map(s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
-      hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + (get ? copyOf(s) : searchFor(s.search)), 'muted', songName(s))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
+  const look = state.looked ? '' : note('Nobody has looked for missing songs yet', 'Until then, only gaps in the track numbers show that a song is missing.', findMissing());
+  if (!fakes.length && !rows.length && !poor.length) return look + empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', busy())) + waitNote() + hidden;
+  return noKey() + look + section('Suspect songs', 'The sound does not match the quality of the file', fakes.map(s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
+      hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + searchFor(s.search) + (get ? copyOf(s) : ''), 'muted', songName(s))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
     + section('Missing songs', 'On the release, but not in your library', rows.map(row => item(row.of ? cover(row.of) : '', by(row.album, row.artist), e(titles(row)), searchFor(row.search) + (get && row.songs.length ? songsOf(row) : ''))),
-      (get && wanted.length > 1 ? ask({tool: 'download', songs: [], title: 'All missing songs', art: ''}, 'Download all', 'outline') : '') + (rows.some(row => !row.songs.length) ? findMissing() : ''))
-    + section('Under 24-bit', 'A better version may exist', poor.map(a => item(cover(a), by(a.album, a.artist), e(mixed(a)), button('No better version exists', 'outline', `data-nohires="${e(nameOf(a))}"`) + (get ? betterOf(a) : searchFor(a.search))))) + hidden;
+      (get && wanted.length > 1 ? ask({tool: 'download', songs: [], title: 'All missing songs', art: ''}, 'Download all', 'outline') : '') + (state.looked && rows.some(row => !row.songs.length) ? findMissing() : ''))
+    + section('Under 24-bit', 'A better version may exist', poor.map(a => item(cover(a), by(a.album, a.artist), e(mixed(a)), button('No better version exists', 'outline', `data-nohires="${e(nameOf(a))}"`) + searchFor(a.search, 'Buy in 24-bit') + (get ? betterOf(a) : '')))) + hidden;
 }
 
 function replaced() {
@@ -556,7 +559,7 @@ function onTheWay() {
     ...queued().filter(request => !isImport(request)).map(request => asked(request, 'In the queue', button('Remove from queue', 'outline', send(request))))];
   return [...(downloads.error ? [] : Object.entries(downloads)).filter(([, d]) => ['active', 'checking'].includes(d.state)).map(([id, d]) => { const {title, art} = shownDownload(id, d); return item(art, title, e(progress(d)),
       d.state === 'active' ? `<div class="progress" role="progressbar" aria-label="${e(title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.percent}"><span style="width:${d.percent}%"></span></div>` : ''); }), ...searches,
-    ...state.waiting.filter(w => w.downloading).map(w => item('', w.name, 'Still downloading'))];
+    ...state.waiting.filter(w => w.downloading).map(w => item('', w.name, `Still downloading<br>${e(w.path)}`))];
 }
 
 function country(code) {
@@ -576,13 +579,15 @@ const services = ({slskd_key: slskd, genius_token: token}, check = '') => secret
   + field('set-slskd_url', 'slskd address', 'Leave it as it is if slskd runs on this computer.', 'placeholder="http://127.0.0.1:5030"') + check
   + secret('set-genius_token', 'Genius token', token, 'A token is saved. Genius is the last source of lyrics.', 'Adds Genius as the last source of lyrics.');
 const byItself = (timer = true) => `<label class="toggle"><span><b>Import new folders by themselves</b><span class="muted">${timer ? 'Every 5 minutes, sure matches only. Folders wait until nothing new arrived for half an hour.' : 'This needs systemd, which is not here.'}</span></span><input class="input" type="checkbox" role="switch" id="set-auto" ${timer ? '' : 'disabled'}></label>`;
+const slskdCheck = () => `<div class="actions">${button('Check slskd', 'outline', 'data-check-slskd')}</div>`;
+const programs = () => part('Programs', 'tunedex uses them for some of its work.', (state.programs.map(({name, without}) => `<div><b>${e(name)} is not installed</b><p class="muted">Without it: ${e(without).replace(/`([^`]+)`/g, '<code>$1</code>')}.</p></div>`).join('') || '<p class="muted">All of them are installed.</p>')
+  + `<div class="actions">${button('Check again', 'outline', 'data-refresh')}</div>`);
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
     ${part('Folders', 'Where your music is and where new music arrives.', folders(' If it is not there yet, the first import makes it.') + byItself(state.setup.timer))}
-    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, `<div class="actions">${button('Check slskd', 'outline', 'data-check-slskd')}</div>`))}
-    ${part('Programs', 'tunedex uses them for some of its work.', (state.setup.programs.map(({name, without}) => `<div><b>${e(name)} is not installed</b><p class="muted">Without it: ${e(without).replace(/`([^`]+)`/g, '<code>$1</code>')}.</p></div>`).join('') || '<p class="muted">All of them are installed.</p>')
-      + `<div class="actions">${button('Check again', 'outline', 'data-refresh')}</div>`)}
+    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, slskdCheck()))}
+    ${programs()}
     <div class="head"><div><p class="muted">Will be saved in ${e(state.settings.path)}</p></div><button class="btn">Save</button></div></form>`;
 }
 function general() {
@@ -595,11 +600,12 @@ function general() {
       + choice('set-prefer', 'Edition of an album', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.'))}
     ${part('Phone', 'A smaller copy of the library. “Copy for the phone” in Library, under Maintenance, makes it.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
       + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.'))}
-    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values)
+    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, slskdCheck())
       + (slskd ? choice('set-clear_downloads', 'Clear imported downloads', [['', 'Only by hand'], ['yes', 'After each import']], 'Moves Soulseek downloads whose songs are all in the library to the trash, also those of earlier imports, and takes them off the list of slskd. By hand: in Library, under Maintenance.') : '')
       + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Playlists.', 'placeholder="Not set" autocomplete="off"')
       + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
-    <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
+    ${programs()}
+    <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)} · tunedex ${e(state.version)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
 // The form of a command: its tick boxes and fields are `<id>-<option>`.
 const tool = (id, title, about, options, label, more = '') => `<form class="tool" data-tool="${id}"><div><h3>${title}</h3><p class="muted">${about}</p>${options.length ? `<div class="options">${options.map(([name, text]) => `<label><input class="input" type="checkbox" id="${id}-${name}"> ${text}</label>`).join('')}</div>` : ''}${named(title, more)}</div>
@@ -748,7 +754,7 @@ function openSpectrum(path) {
   const about = !cut ? `${upper(s.notes.join('; '))}.` : `${cut < rate / 4 * 1.05 ? 'The top half is empty: the' : 'The'} sound stops at ${cut} kHz, but a ${rate} kHz file has room up to ${rate / 2} kHz. It was probably ${/lossy/.test(s.notes.join()) ? 'made from a lossy file' : 'converted from a smaller file'}, so it takes more space without sounding better.`;
   box.innerHTML = `<header><h2 id="spectrum-title">Spectrum of “${e(s.title)}”</h2><p class="muted">Up to a minute of the song. Height is pitch, brightness is loudness.</p></header>
     <div class="plot"><div><span>${rate / 2} kHz</span><span>${rate / 4} kHz</span><span>0</span></div><img alt="The spectrum could not be drawn" src="/spectrum?path=${encodeURIComponent(path)}"></div><p>${e(about)}</p>
-    <footer>${button('Close', 'ghost', 'data-close')}${s.ok ? '' : button('It’s fine', 'outline', `data-ok="${e(path)}"`)}${hasKey() ? copyOf(s) : searchFor(s.search)}</footer>`;
+    <footer>${button('Close', 'ghost', 'data-close')}${s.ok ? '' : button('It’s fine', 'outline', `data-ok="${e(path)}"`)}${searchFor(s.search)}${hasKey() ? copyOf(s) : ''}</footer>`;
   box.showModal();
 }
 

@@ -22,6 +22,7 @@ from collections import defaultdict
 from contextlib import suppress
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version
 from pathlib import Path
 
 from beets import config
@@ -166,6 +167,10 @@ def csv_name(filename: str) -> str:
     if name.lower() == "missing.csv":  # tunedex keeps its own list under that name.
         raise ValueError("missing.csv is the name of tunedex's own list: rename the file first")
     return name
+
+
+def missing_programs() -> list[dict]:
+    return [{"name": name, "without": without} for name, without in setup.missing_programs()]
 
 
 def playlist_title(body: dict) -> str:
@@ -415,16 +420,17 @@ class Site:
         self.follow_settings()
         if not self.library:
             return {"library": "", "sources": [], "albums": [], "waiting": [],
-                    "setup": {"programs": [{"name": name, "without": without} for name, without in setup.missing_programs()],
-                              "timer": bool(shutil.which("systemctl"))},
+                    "programs": missing_programs(), "setup": {"timer": bool(shutil.which("systemctl"))},
                     "settings": self.settings(), "job": self.job_state(number, known)}
         have, (albums, suspects, unchecked) = self.read()
         settings = self.settings()
         # The timer imports into the library of the settings; the page may show another one.
         automatic = settings["auto"] and self.is_configured()
         return {
-            "library": str(self.library), "sources": [{"path": str(source), "found": source.is_dir()} for source in self.sources],
-            "old": str(self.old or ""),
+            "library": str(self.library), "found": self.library.is_dir(), "programs": missing_programs(), "version": version("tunedex"),
+            "looked": missing_list(self.library_db).exists(),  # For missing songs.
+            "sources": [{"path": str(source), "found": source.is_dir()} for source in self.sources],
+            "old": str(self.old or ""), "oldKnown": bool(self.old) and organizer_library_db(self.old).exists(),
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "files": self.files_by_time(),
             "waiting": self.with_ready(inbox.waiting(self.library_db, self.sources, have, automatic)), "looking": self.looking(),
