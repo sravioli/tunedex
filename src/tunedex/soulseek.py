@@ -141,7 +141,7 @@ class Slskd:
 def connect(url: str = "", key: str = "") -> Slskd:
     """slskd, as in the settings or as given."""
     if not (key := key or user_setting("slskd_key")):
-        raise SlskdError("set `slskd_key` first: an API key of slskd (see the README)")
+        raise SlskdError("set `slskd_key` first: an API key of slskd (see docs/soulseek.md)")
     records.secrets.add(key)
     if not (key.isascii() and key.isprintable()):  # The error of the request would show it.
         raise SlskdError("`slskd_key` has a character that no key of slskd has: set it again")

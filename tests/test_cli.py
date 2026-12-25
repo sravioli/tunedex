@@ -377,6 +377,7 @@ def test_no_text_names_a_command_that_is_not_there():
     texts = {path: path.read_text() for folder in ("src/tunedex", "src/beetsplug") for path in (root / folder).rglob("*")
              if path.suffix in (".py", ".js", ".html") and "vendor" not in path.parts and path.name != "moved.py"}
     texts |= {root / name: (root / name).read_text() for name in ("README.md", "UI-LEDGER.md", "qbittorrent-hook.sh", "install.sh")}
+    texts |= {path: path.read_text() for path in (root / "docs").glob("*.md")}
     seen = 0
     for path, text in texts.items():
         # In code marks or quotes, or typed in an example. The rest is prose about tunedex.

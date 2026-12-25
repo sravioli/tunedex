@@ -1,0 +1,72 @@
+# Playlists
+
+## Playlists from Spotify
+
+1. Run `tunedex playlist`. It opens [exportify.net](https://exportify.net) in your browser.
+2. Sign in with Spotify and export the playlist (not "Export All").
+3. tunedex waits for the CSV in your downloads folder, and continues when the download is complete.
+
+If you exported the CSV before, run `tunedex playlist ~/Downloads/My_Playlist.csv`.
+
+The result is `My Playlist.m3u8` in the library folder. Its paths are relative to that folder, so the playlist works
+wherever you copy the library. Namida (v6.0.1 or later) imports it. To change the name or the place of the playlist, use
+`--name NAME` or `--output FILE`.
+
+tunedex matches the songs by ISRC code, then by title and artist. It lists those that it matched by a similar title, so
+that you can check them. It also warns about those that are not in the library.
+
+### Missing tracks
+
+tunedex writes three files next to the CSV, and deletes them when nothing is missing:
+
+- `My Playlist - missing.txt` has the Spotify links of the missing songs. To get those songs, copy all the links and
+  paste them into an empty playlist in the Spotify desktop app.
+- `My Playlist - missing.csv` has the same songs with Exportify's columns.
+- `My Playlist - missing.m3u8` has one Spotify link per song.
+
+### Update a playlist
+
+When the Spotify playlist changes, run the same command again. tunedex shows the songs that it adds and removes, and
+asks before it updates the playlist. If nothing changed, it leaves the file as it is. A second download of the same
+playlist (`Jam (1).csv`) updates the same playlist.
+
+- `--yes` updates without asking.
+- `--dry-run` only checks. It lists the songs that you lack and those with a similar title, and writes nothing.
+
+### On the page
+
+"Check a playlist from Spotify" in Playlists does the same. Choose the CSV, and the page shows three groups of songs:
+those that you lack, those with a similar title, and those that you have. "Play" lets you check them by ear. You can
+then download the songs that you lack, or make the playlist.
+
+The page keeps the last playlist, and checks it again each time you open it.
+
+## Smart playlists
+
+`tunedex playlist --smart` makes these playlists in the library folder:
+
+- "Added in the last 30 days"
+- "24-bit"
+- one playlist for each genre
+
+Each import and each phone copy updates them, until you delete them all. If a playlist of yours has one of these
+names, it stays as it is.
+
+## Playlists from ListenBrainz
+
+[ListenBrainz](https://listenbrainz.org) makes playlists for you ("Daily Jams", "Weekly Jams", "Weekly Exploration") if
+your player sends it what you listen to. It needs some weeks of that first, and does not make each kind every week.
+
+```sh
+tunedex config listenbrainz_user=NAME # your name there; tunedex needs no token
+tunedex playlist --listenbrainz # or "Playlists from ListenBrainz" in Playlists
+```
+
+The playlists contain the songs that you have. tunedex matches them by their MusicBrainz ID, then in the same way as the
+songs from Spotify. The songs that you lack are in `NAME - missing.csv`, under "Files made here" on the page. To get
+them, run `tunedex download --from FILE` (see [Soulseek](soulseek.md#missing-songs)).
+
+Run the command again when there are new playlists. It replaces its own files, and asks before it replaces a playlist of
+yours that has the same name.
+
+These playlists are public at ListenBrainz. Everyone who knows your name there can see them, and what you listen to.
