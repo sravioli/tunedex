@@ -7,13 +7,15 @@ import signal
 import subprocess
 import sys
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 from beets.library import Library
 from mediafile import MediaFile
 from test_tunedex import noise
 
-from tunedex import config, replaced
+from tunedex import config, records, replaced
 from tunedex.pool import thread_pool
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -150,6 +152,49 @@ def test_a_stop_between_the_copy_and_its_record(tmp_path):
     # Nothing is deleted.
     [kept] = replaced.replaced_dir(db).rglob("*.flac")
     assert kept.read_bytes() == whole[:5000]
+
+
+def test_a_stop_waits_until_the_pool_has_let_go_of_its_locks():
+    """An exception in the middle of `submit` can leave a lock closed: `shutdown` then never ends."""
+    went_on, handler = [], signal.getsignal(signal.SIGINT)
+
+    def acquire(timeout):  # `submit` calls it, and has its locks then.
+        signal.raise_signal(signal.SIGINT)
+        went_on.append(True)
+        return False
+    with pytest.raises(KeyboardInterrupt), thread_pool(1) as pool:
+        pool._idle_semaphore = SimpleNamespace(acquire=acquire, release=lambda: None)
+        pool.submit(int)
+        time.sleep(10)
+        went_on.append("the stop was lost")
+    assert went_on == [True] and signal.getsignal(signal.SIGINT) is handler
+
+
+def test_a_stop_ends_the_wait_for_a_result():
+    gate = threading.Event()
+    with pytest.raises(KeyboardInterrupt), thread_pool(1) as pool:
+        future = pool.submit(gate.wait, 30)
+        threading.Timer(0.2, os.kill, [os.getpid(), signal.SIGINT]).start()  # Like a real one, it wakes the main thread.
+        try:
+            future.result()
+        finally:
+            waited = not future.done()
+            gate.set()
+    assert waited
+
+
+def test_a_stop_while_a_record_is_written_is_not_lost(tmp_path):
+    def submit(*_):
+        lock = threading.Lock()
+        with lock:
+            lock.release()  # As below.
+            raise KeyboardInterrupt
+    channel = records.Channel(-1, str(tmp_path / "lock"))
+    channel.writer.shutdown()
+    channel.write({})  # After the end: nothing happens.
+    channel.writer = SimpleNamespace(submit=submit)
+    with pytest.raises(KeyboardInterrupt):
+        channel.write({})
 
 
 def test_a_stop_inside_a_lock_is_a_stop():

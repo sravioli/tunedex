@@ -17,6 +17,8 @@ from contextlib import contextmanager, redirect_stdout, suppress
 from copy import deepcopy
 from pathlib import Path
 
+from .pool import stops_outside_locks
+
 VERSION = 1
 NAMES = "TUNEDEX_NAMES"  # For beets: `names`.
 VARIABLE = "TUNEDEX_RECORDS"  # For beets: the number of the open output, and the lock file.
@@ -141,7 +143,7 @@ class Channel:
 
     def write(self, record: dict) -> None:
         line = json.dumps({"v": VERSION} | record).encode() + b"\n"
-        with suppress(RuntimeError):  # A thread that is still at work after a stop: the result is written.
+        with suppress(RuntimeError), stops_outside_locks():  # A thread that is still at work after a stop: the result is written.
             self.writer.submit(self._write, line).result()
 
     def _write(self, line: bytes) -> None:

@@ -15,7 +15,6 @@ import threading
 import urllib.parse
 import xml.etree.ElementTree
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -34,6 +33,7 @@ from .discography import UUID
 from .fields import open_library
 from .fingerprint import fingerprint
 from .playlist import Track, Wanted, file_name, m3u8_text
+from .pool import thread_pool
 
 PATIENCE = 10  # Seconds that a service has to answer.
 AT_ONCE = 64  # Fingerprints in one request, as beets sends them.
@@ -240,7 +240,7 @@ def share_acoustid(library: Path, library_db: Path, yes: bool) -> int:
     songs, count, unread = list(items.items()), 0, 0
     for start in range(0, len(songs), AT_ONCE):
         some = songs[start:start + AT_ONCE]
-        with ThreadPoolExecutor(4) as pool:
+        with thread_pool(4) as pool:
             prints = list(pool.map(lambda song: fingerprint(song[1].filepath), some))
         data = [{"duration": int(found[0]), "fingerprint": found[1], "mbid": recording} for (recording, _), found in zip(some, prints, strict=True) if found]
         unread += len(some) - len(data)
