@@ -5,9 +5,19 @@ run-name: Perform release from latest tag
 on:
   push:
     tags: ["v*"]
+  # For a tag from before this workflow: gh workflow run release.yaml -f tag=v0.5.0
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag, such as v0.5.0
+        required: true
 
 permissions:
   contents: write
+
+# The tag reaches the shell as data (env), never as script text.
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   release:
@@ -20,12 +30,9 @@ jobs:
           fetch-depth: 0
 
       # `tunedex -V` prints the version of pyproject.toml: refuse a tag that differs from it.
-      # The tag reaches the shell as data (env), never as script text.
       - name: Check the package version
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          version=$(git show "$TAG:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -n 1)
           if [ "v$version" != "$TAG" ]; then
             echo "::error::tag $TAG does not match the pyproject.toml version $version"
             exit 1
@@ -39,12 +46,10 @@ jobs:
           command: check
 
       - name: Generate changelog
-        env:
-          TAG: ${{ github.ref_name }}
         run: cog changelog --at "$TAG" --template remote > GITHUB_CHANGELOG.md
 
       - name: Upload github release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           body_path: GITHUB_CHANGELOG.md
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.TAG }}
