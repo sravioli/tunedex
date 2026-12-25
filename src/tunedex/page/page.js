@@ -53,6 +53,8 @@ const menu = (label, rows, side = '') => `<details class="menu ${side}"><summary
 const dots = `${icon('more')}<span class="sr-only">More</span>`;
 const nothing = (words, clear) => empty('search', `Nothing fits “${e(words)}”`, 'Check the spelling, or look for the artist in Discover.', button('Clear the search', 'outline', `data-clear="${clear}"`) + button('Look in Discover', 'outline', `data-find="${e(words)}"`));
 const LOADING = `<div class="covers" role="status" aria-label="Loading">${'<div class="album"><span class="ghosted"></span><span class="line"></span></div>'.repeat(8)}</div>`;
+// While something is looked for: what it is, and rows in the shape of what comes.
+const waiting = words => `<p class="muted" role="status">${words}</p><div class="section" aria-hidden="true">${'<div class="item"><span class="art"></span><div class="text"><span class="line"></span><span class="line"></span></div></div>'.repeat(3)}</div>`;
 const by = (album, artist) => artist ? `${album} by ${artist}` : album;
 const cover = album => `/cover?id=${album.id}`;
 
@@ -199,7 +201,7 @@ const pages = {
       ${a.fakes ? `<span class="warn">${plural(a.fakes, 'suspect song')}</span>` : ''}${holes.get(a) ? `<span class="warn">${plural(holes.get(a), 'missing song')}</span>` : ''}</span></a>`;
     return top(finder('find', 'Search albums, songs or genres')) + `<div class="bar">${libraryTabs(tab)}<select class="select" id="group" aria-label="Group the albums">${Object.entries(GROUPS).map(([id, [name]]) => `<option value="${id}">${name}</option>`).join('')}</select></div>`
       + (Object.entries(Object.groupBy(shown, GROUPS[group][1])).sort(([a], [b]) => a.localeCompare(b, undefined, {numeric: true}))
-        .map(([name, albums]) => `<section class="group">${name && `<div class="title"><h2>${e(name)}</h2><span class="muted">${plural(albums.length, 'album')}</span></div>`}<div class="covers">${albums.map(card).join('')}</div></section>`).join('') || (words ? nothing(form.find.trim(), 'find') : '<p class="muted">No album here.</p>'));
+        .map(([name, albums]) => `<section class="group ${albums.length > 100 ? 'long' : ''}">${name && `<div class="title"><h2>${e(name)}</h2><span class="muted">${plural(albums.length, 'album')}</span></div>`}<div class="covers">${albums.map(card).join('')}</div></section>`).join('') || (words ? nothing(form.find.trim(), 'find') : '<p class="muted">No album here.</p>'));
   },
 
   album(id) {
@@ -390,7 +392,7 @@ function releases({back: [from, href], title, about, take, extra, aside, first =
       <table class="songs names">${columns('Number', 'Title', 'Your file')}<tbody>${[...songs, ...x.extra.map(t => ['', t, upper(extra), true])].map(([number, title, about, bad]) => `<tr><td>${e(number)}</td><td>${e(title)}</td><td class="${bad ? 'warn' : ''}">${e(about)}</td></tr>`).join('')}</tbody></table></article>`;
   };
   const found = m.list.filter(x => x.release !== current);
-  const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? '<p class="muted">Searching MusicBrainz…</p>' : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
+  const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? waiting('Searching MusicBrainz…') : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
     : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x).slice(0, 2).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
   return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${current === undefined ? '' : waitNote()}
     <div class="columns match"><div class="section">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
@@ -398,6 +400,8 @@ function releases({back: [from, href], title, about, take, extra, aside, first =
     <button class="btn" data-variant="outline" ${m.loading ? 'disabled' : ''}>Search again</button><hr>${aside}</form></div>`;
 }
 
+// A long list begins with 200 rows: thousands take seconds to lay out.
+const begin = (id, all, row) => all.length <= 200 || unfolded.has(id) ? all.map(row) : [...all.slice(0, 200).map(row), `<div class="actions">${button(`Show all ${all.length}`, 'outline', `data-unfold="${id}"`)}</div>`];
 function attention() {
   const fakes = suspects(), rows = missing(), poor = low(), get = hasKey();
   const mixed = a => { const kinds = a.quality.split(', '), worse = kinds.filter(q => (parseInt(q) || 0) < 24), rest = kinds.filter(q => !worse.includes(q)); return rest.length ? `Some songs are ${list(worse)}, the others ${list(rest)}` : a.quality; };
@@ -407,11 +411,11 @@ function attention() {
     ...state.albums.filter(a => under(a) && state.noHires.includes(nameOf(a))).map(a => item(cover(a), by(a.album, a.artist), 'You said that it does not exist in 24-bit, here or with “tunedex hi-res” in the terminal', button('Show again', 'outline', `data-hires="${e(nameOf(a))}"`)))]);
   const look = state.looked ? '' : note('Nobody has looked for missing songs yet', 'Until then, only gaps in the track numbers show that a song is missing.', findMissing());
   if (!fakes.length && !rows.length && !poor.length) return look + empty('check', 'Nothing needs attention', 'No song is missing or suspect, as far as tunedex can tell.', button('Check the library again', 'outline', 'data-check', busy())) + waitNote() + hidden;
-  return noKey() + look + section('Suspect songs', 'The sound does not match the quality of the file', fakes.map(s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
+  return noKey() + look + section('Suspect songs', 'The sound does not match the quality of the file', begin('suspect songs', fakes, s => item(`/cover?id=${s.album_id}`, s.title, e(downloads[s.id] ? progress(downloads[s.id]) : `${by(s.album, s.artist)} · ${s.quality}, but ${why(s)}`),
       hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + searchFor(s.search) + (get ? copyOf(s) : ''), 'muted', songName(s))), get && fakes.length > 1 ? ask({tool: 'download', suspects: true, title: 'Copies of all suspect songs', art: ''}, 'Get copies of all', 'outline') : '')
-    + section('Missing songs', 'On the release, but not in your library', rows.map(row => item(row.of ? cover(row.of) : '', by(row.album, row.artist), e(titles(row)), searchFor(row.search) + (get && row.songs.length ? songsOf(row) : ''))),
+    + section('Missing songs', 'On the release, but not in your library', begin('missing songs', rows, row => item(row.of ? cover(row.of) : '', by(row.album, row.artist), e(titles(row)), searchFor(row.search) + (get && row.songs.length ? songsOf(row) : ''))),
       (get && wanted.length > 1 ? ask({tool: 'download', songs: [], title: 'All missing songs', art: ''}, 'Download all', 'outline') : '') + (state.looked && rows.some(row => !row.songs.length) ? findMissing() : ''))
-    + section('Under 24-bit', 'A better version may exist', poor.map(a => item(cover(a), by(a.album, a.artist), e(mixed(a)), button('No better version exists', 'outline', `data-nohires="${e(nameOf(a))}"`) + searchFor(a.search, 'Buy in 24-bit') + (get ? betterOf(a) : '')))) + hidden;
+    + section('Under 24-bit', 'A better version may exist', begin('under 24-bit', poor, a => item(cover(a), by(a.album, a.artist), e(mixed(a)), button('No better version exists', 'outline', `data-nohires="${e(nameOf(a))}"`) + searchFor(a.search, 'Buy in 24-bit') + (get ? betterOf(a) : '')))) + hidden;
 }
 
 function replaced() {
@@ -437,7 +441,7 @@ function otherFolders() {
   const set = Object.values(options('import')).filter(Boolean).length;
   return section('Import another folder', 'It does not need to be in your source folders', [`<form class="tool" data-tool="folder"><div><h3>Folder with music</h3><p class="muted">An album, an artist or more. Sure matches are imported, the others wait in the Inbox for your choice.</p>${field('folder-path', 'Folder', '', 'placeholder="/home/…" required')}</div>
     <div class="actions">${button(set ? `Import options (${set})` : 'Import options', 'ghost', 'data-options')}<button class="btn" data-variant="outline">Import</button></div></form>`])
-    + (!done ? '<p class="muted" role="status">Reading your source folders…</p>' : section('Imported before', 'Still in your source folders', done.map(folder => { const name = folder.split('/').pop(), rows = e(JSON.stringify([folder]));
+    + (!done ? waiting('Reading your source folders…') : section('Imported before', 'Still in your source folders', done.map(folder => { const name = folder.split('/').pop(), rows = e(JSON.stringify([folder]));
       return item(`/cover?folder=${encodeURIComponent(folder)}`, name, e(folder.slice(0, -name.length - 1)), menu(dots, [`<button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side') + button('Import again', 'outline', `data-again="${e(folder)}"`), 'muted', folder); }))
       || '<p class="muted">Folders that are imported show up here, as long as they are in your source folders.</p>');
 }
@@ -483,7 +487,7 @@ function playlist() {
   const top = (title, about, actions = '') => `<a class="back" href="#playlists">${icon('back')}Playlists</a>` + head(title, about, actions);
   const rename = `<form class="tool" data-tool="name"><div>${field('playlist-name', 'Name of the playlist', 'Empty: the name of the file.', `placeholder="${e(name)}"`)}</div><button class="btn" data-variant="outline" ${loading ? 'disabled' : ''}>Change name</button></form>`;
   if (error) return top(e(name || 'Playlist'), '') + note('The playlist cannot be checked', e(error), choose('outline')) + (checked.file || missing ? rename : '');
-  if (loading && !missing) return top(e(name || 'Playlist'), '') + '<p class="muted" role="status">Looking for the songs in your library…</p>';
+  if (loading && !missing) return top(e(name || 'Playlist'), '') + waiting('Looking for the songs in your library…');
   if (!missing) return top('Playlist', '') + empty('library', 'No playlist checked yet', 'Export a playlist from Spotify at <a class="inline" target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', choose('primary'));
   return top(e(name), `${found.length} of ${plural(found.length + missing.length, 'song')} ${found.length === 1 ? 'is' : 'are'} in your library`,
       `<div class="actions">${choose('ghost')}${button('Check again', 'outline', 'data-checkagain', loading)}${change === 'same' ? '' : button(change === 'updated' ? 'Update playlist' : 'Make playlist', 'primary', 'data-makeplaylist', busy() || loading || !found.length)}</div>`)
@@ -641,7 +645,7 @@ const playlistTools = () => section('New playlists', '', [
 const route = () => { const [page, ...rest] = (location.hash.slice(1) || 'library').split('/'); return [Object.hasOwn(pages, page) ? page : 'library', rest.length ? decodeURIComponent(rest.join('/')) : undefined]; };
 let shown = '', place = '', from = '#library';
 const seen = {};  // How far each page was scrolled.
-// A redraw replaces the elements: not while the person presses a button, or has a menu or a list of choices open.
+// A redraw may replace elements: not while the person presses a button, or has a menu or a list of choices open.
 let pressed = false, choosing = 0, late = false;
 const holding = () => pressed || document.querySelector('#view .menu[open]') || (document.activeElement?.tagName === 'SELECT' && $('view').contains(document.activeElement) && Date.now() < choosing);
 function release() { if (late && !holding()) { late = false; draw(); } }
@@ -655,9 +659,10 @@ function draw() {
   if (!state) return;
   const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== (location.hash || '#library');
   const inbox = state.setup ? 0 : arrived().length + onTheWay().length + broken().length + importRows().length + stuck().length;
-  const nav = state.setup ? '' : [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['playlists', 'Playlists', ''], ['settings', 'Settings', '']]
+  const nav = state.setup ? '' : Object.entries(SECTIONS)
+    .map(([id, name]) => [id, name, {library: state.albums.length, inbox}[id] || ''])
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
-  if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
+  if ($('nav').dataset.now !== nav) keepFocus(() => { renew($('nav'), $('nav').dataset.now = nav); });
   if (!moved && holding()) { late = true; return; }
   if (moved) {
     seen[place] = scrollY;
@@ -667,9 +672,11 @@ function draw() {
   form.group ??= 'artist'; form.which ??= 'all'; form['check-unchecked'] ??= true;
   const html = state.setup ? setup() : pages[page](rest);
   if (html !== shown || moved) keepFocus(() => {
-    $('view').innerHTML = shown = html;
-    for (const [id, value] of Object.entries(form)) { const input = $(id); if (input?.type === 'checkbox') input.checked = value; else if (input) input.value = value; }
-    $('view').querySelectorAll('.tabs [aria-current]').forEach(tab => { tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 40; });
+    const whole = moved || !shown;
+    if (whole) $('view').innerHTML = html; else renew($('view'), html);
+    shown = html;
+    for (const [id, value] of Object.entries(form)) { const input = $(id); if (input?.type === 'checkbox') input.checked = value; else if (input && input.value !== value) input.value = value; }
+    if (whole) $('view').querySelectorAll('.tabs [aria-current]').forEach(tab => { tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 40; });
   });
   if (moved) {
     const first = !place, deeper = /^#(album|rematch|match)\b/.test(place), top = deeper && seen[location.hash || '#library'] || 0;
@@ -687,11 +694,39 @@ const twin = (tag, signed) => [...document.querySelectorAll(tag)].find(el => sig
 function keepFocus(change) {
   const old = document.activeElement, before = old && sign(old), at = old?.selectionStart;
   change();
-  if (!old || old === document.body || old.isConnected) return;
-  const now = twin(old.tagName, before);
+  if (!old || old === document.body || old === document.activeElement) return; // One that was moved lost it too.
+  const now = old.isConnected ? old : twin(old.tagName, before);
   if (!now) return $('view').focus({preventScroll: true}); // It is gone: go on from the page, not from its start.
   now.focus({preventScroll: true});
   if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
+}
+// Writes only what differs: what stays keeps its focus, its picture and its animation.
+function renew(box, html) {
+  const next = document.createElement('template');
+  next.innerHTML = html;
+  merge(box, next.content);
+}
+// What an element is about: a row that goes must not turn into the one below it.
+const subject = el => el.nodeName + (el.nodeType !== 1 ? '' : el.id || (el.matches('a,button') ? sign(el) : el.querySelector('h1,h2,h3,b')?.textContent ?? ''));
+function merge(box, next) {
+  const old = [...box.childNodes], now = [...next.childNodes];
+  let from = 0, end = 0;
+  while (from < old.length && from < now.length && old[from].isEqualNode(now[from])) from++;
+  while (end < old.length - from && end < now.length - from && old.at(-1 - end).isEqualNode(now.at(-1 - end))) end++;
+  const some = Map.groupBy(old.slice(from, old.length - end), subject), stay = now.slice(from, now.length - end).map(node => [node, some.get(subject(node))?.shift()]);
+  for (const gone of [...some.values()].flat()) gone.remove(); // First, so that what stays does not have to move.
+  let at = box.childNodes[from] || null;
+  for (const [node, here] of stay) {
+    if (here && !here.isEqualNode(node)) change(here, node);
+    if (here && here === at) at = at.nextSibling; else box.insertBefore(here || node, at);
+  }
+}
+function change(old, now) {
+  if (old.nodeType !== 1) { old.nodeValue = now.nodeValue; return; }
+  for (const {name} of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
+  for (const {name, value} of now.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  if (old.type === 'checkbox') old.checked = now.checked; // Once ticked by hand, it no longer follows the attribute.
+  merge(old, now);
 }
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', tags: 'Getting tags from MusicBrainz', playlist: 'Making a playlist',
   smart: 'Making playlists', clear: 'Clearing imported downloads', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
@@ -721,7 +756,7 @@ function drawJob(now) {
     <div>${job.running ? button(stopWord(), 'outline', 'data-stop') : ''}${!job.running && troubled() ? button('Show problems', 'outline', 'data-problems') : ''}${button('Show log', !job.running && job.failed && !troubled() ? 'outline' : 'ghost', 'data-log')}${job.running ? '' : button('Close', 'ghost', 'data-done')}</div>`;
   const box = $('activity');
   box.hidden = !html || away; box.toggleAttribute('data-running', job.running);
-  if (box.dataset.now !== html) keepFocus(() => { box.innerHTML = box.dataset.now = html; });
+  if (box.dataset.now !== html) keepFocus(() => { renew(box, box.dataset.now = html); });
   const stop = $('log').querySelector('[data-stop]');
   stop.hidden = !job.running || oldLog != null; stop.textContent = stopWord();
   if ($('log').open) drawLog();
@@ -754,7 +789,7 @@ function openSpectrum(path) {
   const rate = parseFloat(s.quality.split('/')[1]) || 44.1, cut = stops(s.notes), box = $('spectrum');
   const about = !cut ? `${upper(s.notes.join('; '))}.` : `${cut < rate / 4 * 1.05 ? 'The top half is empty: the' : 'The'} sound stops at ${cut} kHz, but a ${rate} kHz file has room up to ${rate / 2} kHz. It was probably ${/lossy/.test(s.notes.join()) ? 'made from a lossy file' : 'converted from a smaller file'}, so it takes more space without sounding better.`;
   box.innerHTML = `<header><h2 id="spectrum-title">Spectrum of “${e(s.title)}”</h2><p class="muted">Up to a minute of the song. Height is pitch, brightness is loudness.</p></header>
-    <div class="plot"><div><span>${rate / 2} kHz</span><span>${rate / 4} kHz</span><span>0</span></div><img alt="The spectrum could not be drawn" src="/spectrum?path=${encodeURIComponent(path)}"></div><p>${e(about)}</p>
+    <div class="plot"><div><span>${rate / 2} kHz</span><span>${rate / 4} kHz</span><span>0</span></div><p class="muted" role="status">Drawing the spectrum…</p><img alt="" src="/spectrum?path=${encodeURIComponent(path)}"></div><p>${e(about)}</p>
     <footer>${button('Close', 'ghost', 'data-close')}${s.ok ? '' : button('It’s fine', 'outline', `data-ok="${e(path)}"`)}${searchFor(s.search)}${hasKey() ? copyOf(s) : ''}</footer>`;
   box.showModal();
 }
@@ -790,7 +825,7 @@ async function openSongs(id) {
 }
 function drawSongs(at = 0) {
   const {g, artist, list, error} = group, x = list?.[at], total = x?.tracks.reduce((n, t) => n + (t[3] || 0), 0), discs = x?.tracks.at(-1)[0] > 1;
-  const body = error ? `<p class="bad">${e(error)}</p>` : !list ? '<p class="muted" role="status">Asking MusicBrainz…</p>' : !x ? '<p class="muted">MusicBrainz has no list of songs for it.</p>'
+  const body = error ? `<p class="bad">${e(error)}</p>` : !list ? `<p class="muted" role="status">Asking MusicBrainz…</p><div class="ghosts" aria-hidden="true">${'<span class="line"></span>'.repeat(8)}</div>` : !x ? '<p class="muted">MusicBrainz has no list of songs for it.</p>'
     : `<table class="songs plain">${columns('Number', 'Title', 'Length')}<tbody>${x.tracks.map(([disc, number, title, seconds]) => `<tr><td>${discs ? `${disc}-` : ''}${number}</td><td>${e(title)}</td><td>${clock(seconds)}</td></tr>`).join('')}</tbody></table>
       ${list.length > 1 ? `<div class="field"><label for="edition">Edition</label><select id="edition">${list.map((o, i) => `<option value="${i}" ${i === at ? 'selected' : ''}>${e([[o.media, o.year].filter(Boolean).join(', '), plural(o.tracks.length, 'song'), plural(o.releases, 'release')].join(' · '))}</option>`).join('')}</select></div>` : ''}`;
   $('songs').innerHTML = `<header><h2 id="songs-title">${e(g.title)}</h2><p class="muted">${e([artist, g.date.slice(0, 4), x ? `${plural(x.tracks.length, 'song')}${total ? `, ${Math.round(total / 60)} min` : ''}` : ''].filter(Boolean).join(' · '))}</p></header>${body}
@@ -1173,25 +1208,25 @@ async function getAlbums() {
 const options = prefix => Object.fromEntries(Object.entries(form).filter(([k]) => k.startsWith(prefix + '-')).map(([k, v]) => [k.slice(prefix.length + 1), v]));
 async function saveSettings(values) {
   const save = document.querySelector('#settings button:not([type])');
-  if (save) save.disabled = true;
+  if (save) { save.disabled = true; save.ariaBusy = 'true'; }
   try {
     await call('/api/settings', values);
     Object.keys(values).forEach(k => { delete form[`set-${k}`]; edited.delete(`set-${k}`); }); // Not what was typed in other fields.
     shown = ''; // The fields go back to what is saved.
     await load(); say('Settings saved');
   } catch (error) { await load(); fail(error.message); } // All but the automatic import may be saved.
-  finally { if (save) save.disabled = false; }
+  finally { if (save) { save.disabled = false; save.ariaBusy = null; } }
 }
 // A button that is off loses the focus: give it back, unless the person went on.
 async function hold(b, work) {
   const signed = sign(b), had = document.activeElement === b;
-  b.disabled = true;
+  b.disabled = true; b.ariaBusy = 'true';
   await work();
-  b.disabled = false;
+  b.disabled = false; b.ariaBusy = null;
   if (had && [document.body, b].includes(document.activeElement)) twin('button', signed)?.focus({preventScroll: true});
 }
 async function checkSlskd() {
-  say('Asking slskd…');
+  $('live').textContent = 'Asking slskd…'; // To see, its button turns.
   try {
     const {problem} = await call('/api/slskd', {url: form['set-slskd_url'] || '', key: form['set-slskd_key'] || ''});
     if (problem) fail(problem); else say('slskd answers');
@@ -1236,7 +1271,7 @@ document.addEventListener('click', async event => {
   if ('yes' in d) b.closest('dialog').close('yes'); // "Import all" in the options goes on below.
   if ('log' in d) openLog();
   else if ('problems' in d) openProblems();
-  else if (d.autolog) { try { oldLog = await call(`/api/auto-log?id=${d.autolog}`) || 'systemd no longer keeps this log.'; drawJob(job); openLog(); } catch (error) { fail(error.message); } }
+  else if (d.autolog) hold(b, async () => { try { oldLog = await call(`/api/auto-log?id=${d.autolog}`) || 'systemd no longer keeps this log.'; drawJob(job); openLog(); } catch (error) { fail(error.message); } });
   else if ('done' in d) { closed = true; drawJob(job); }
   else if ('undo' in d) { $('notice').hidePopover(); undoing?.(); }
   else if ('hush' in d) $('notice').hidePopover();
@@ -1278,7 +1313,7 @@ document.addEventListener('click', async event => {
   else if (d.trash) {
     const folders = JSON.parse(d.trash), names = folders.map(f => f.split('/').pop()).join(', '), w = state.waiting.find(w => w.folders?.includes(folders[0])), many = folders.length > 1;
     if (await sure('Delete the files?', `${w ? `${by(w.album || w.name, w.artist)}: ` : ''}${names}. ${many ? 'These folders go' : 'The folder goes'} to the trash of your computer. Your library stays as it is.`, 'Delete the files', 'danger')
-      && await act('/api/trash', {folders})) { say('Moved to the trash'); if (done) loadImported(); }
+      && (state.waiting = state.waiting.filter(w => !w.folders?.some(f => folders.includes(f))), draw(), await act('/api/trash', {folders}))) { say('Moved to the trash'); if (done) loadImported(); }
   }
   else if (d.compare) { if (!match.open.delete(d.compare)) match.open.add(d.compare); draw(); }
   else if (d.release) startImport(match.folders, {release: d.release});
@@ -1388,6 +1423,9 @@ document.addEventListener('input', event => {
   // These two exclude each other.
   else if (input.checked && ['check-fast', 'check-unchecked'].includes(input.id)) { const other = input.id === 'check-fast' ? 'check-unchecked' : 'check-fast'; form[other] = false; if ($(other)) $(other).checked = false; }
 });
+document.addEventListener('error', event => {
+  if (event.target.tagName === 'IMG' && event.target.closest('.plot')) { event.target.previousElementSibling.textContent = 'The spectrum could not be drawn'; event.target.remove(); }
+}, true);
 document.addEventListener('error', event => { if (event.target.tagName === 'IMG' && event.target.closest('.art')) { lost.add(event.target.getAttribute('src')); event.target.remove(); } }, true);
 addEventListener('hashchange', () => { hideLyrics(); document.querySelectorAll('dialog[open]').forEach(box => box.close()); draw(); loadDownloads(); });
 addEventListener('focus', () => { if (state && !busy()) load(); });
@@ -1408,5 +1446,7 @@ document.addEventListener('keydown', event => {
 $('log').addEventListener('close', () => { oldLog = null; drawJob(job); });
 setInterval(look, 5000);
 setInterval(() => { if (state?.automatic && !document.hidden && !busy()) load(); }, 60000); // The timer imports without this page.
-$('view').innerHTML = LOADING;
+// Until the library is there: the page in its shape, so that nothing jumps.
+const SECTIONS = {library: 'Library', inbox: 'Inbox', discover: 'Discover', playlists: 'Playlists', settings: 'Settings'};
+$('view').innerHTML = SECTIONS[route()[0]] ? head(SECTIONS[route()[0]], '&nbsp;') + (route()[0] === 'library' ? '<div class="bar"><span class="ghosted tabs-ghost"></span></div><div class="title"><span class="line"></span></div>' + LOADING : waiting('Reading the library…')) : LOADING;
 load();

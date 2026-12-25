@@ -159,6 +159,7 @@ const element = () => { const el = {addEventListener() {}, toggleAttribute() {},
 const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
 const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
+vm.runInContext('renew = (box, html) => { box.innerHTML = html; }', world); // It needs a real document: test_redraw.py.
 Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
   .then(found => { process.stdout.write(JSON.stringify(found), () => process.exit(0)); }, error => { console.error(error); process.exit(1); });
 """
@@ -271,6 +272,13 @@ def test_discover_says_what_it_found():
 def test_a_medium_or_a_label_is_no_country():
     html = page(MATCH % "/in/Four" + "return pages.match('/in/Four');")
     assert "United Kingdom · CD · DG" in html and "Congo" not in html
+
+
+def test_a_long_list_begins_with_its_first_rows():
+    many = [album(number, f"Album {number}", holes=[], fakes=0) for number in range(1, 252)]
+    first, whole = page("const first = pages.library('attention'); unfolded.add('under 24-bit'); return [first, pages.library('attention')];", albums=many, noHires=[], wanted=[], suspects=[])
+    assert "Show all 251" in Names(first).found and first.count('<div class="item">') == 200
+    assert "Show all 251" not in Names(whole).found and whole.count('<div class="item">') == 251
 
 
 def test_a_month_keeps_its_capital():
