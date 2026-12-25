@@ -155,6 +155,16 @@ Downloads a better copy of a library album [from Soulseek](soulseek.md), if ther
 Lists the MusicBrainz releases that fit an album folder. For each one, it shows which songs of the folder it lacks, and
 which songs only the release has. To search by something other than the tags, use `--artist`, `--album` or `--release`.
 
+It also says what cost a release points, the most first.
+
+When releases are within 2 points of each other, facts about the folder decide which one is higher in the list: a
+barcode, catalogue number, year or country in its name or in small text files beside the songs. Then your
+[preferred editions](configuration.md#settings) decide. The scores stay the same, and imports do not use this.
+
+If MusicBrainz lacks the release, `--song-list` prints the songs in the form that the track parser of its
+[page for a new release](https://musicbrainz.org/release/add) reads. An empty line separates the discs, as the parser
+takes one disc at a time.
+
 ### album rematch
 
 Tags, names and moves the album in FOLDER again, as the MusicBrainz release that `--release ID` names. See

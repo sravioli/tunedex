@@ -10,7 +10,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from tunedex import config, ui
+from tunedex import config, matches, ui
 
 CSS = (ui.PAGE / "page.css").read_text()
 BASE = (ui.PAGE / "vendor/basecoat.css").read_text()
@@ -119,7 +119,7 @@ def download(title, state):
 
 def release(number):
     return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "details": ["CD", ("GB", "US", "JP")[number - 1]], "total": 12, "score": 97,
-            "url": f"https://musicbrainz.org/release/{number}", "tracks": [], "missing": ["3. Lost"], "extra": []}
+            "url": f"https://musicbrainz.org/release/{number}", "tracks": [], "missing": ["3. Lost"], "extra": [], "reasons": [], "song_reasons": [], "hint": []}
 
 
 # Two or more of everything that the page lists.
@@ -227,6 +227,29 @@ def test_each_button_says_what_it_is_for(name):
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
     assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2, "check": 0, "comparison": 0}.get(name, 3), names
+
+
+def test_a_match_says_why():
+    """Each name that beets can give has words, and so has each fact."""
+    from beets import config as beets_config
+    weights = list(beets_config["match"]["distance_weights"].keys())
+    reasons, hints = page("return [Object.keys(REASONS), Object.keys(HINTS)];")
+    assert len(weights) > 15 and sorted(reasons) == sorted(weights) and sorted(hints) == sorted(matches.FACTS)
+    code = MATCH % "/in/Four" + """match.songs = '1. "Uno" <i> - Muse (3:45)\\n2. Two - Muse (1:00)';
+        Object.assign(data.releases[0], {reasons: [{name: 'media', share: 3.2}, {name: '<i>new', share: 1}], hint: ['year', '<i>newer'], tracks: [{number: 1, title: 'Uno', file: 'Uno', seconds: 0}, {number: 2, title: 'Two', file: 'To', seconds: 0}],
+          song_reasons: [{number: 1, title: 'Uno', reasons: [{name: 'track_index', share: 9}]}, {number: 2, title: 'Two', reasons: [{name: 'track_title', share: 9}]}]});
+        data.releases[2].reasons = [{name: 'year', share: 0.5}]; const all = pages.match('/in/Four'); match.songs = ''; return [all, pages.match('/in/Four')];"""
+    html, without = page(code)
+    assert "Points lost: kind of medium 3.2, &#60;i&#62;new 1" in html and "Points lost: year 0.5" in html and "<i>" not in html
+    assert "Higher in the list because the folder names its year, &#60;i&#62;newer" in html
+    assert "Same title, differs in: number of the song" in html and "<td class=\"\">Your file: To</td>" in html
+    assert 'data-copy="1. &#34;Uno&#34; &#60;i&#62; - Muse (3:45)\n2. Two - Muse (1:00)"' in html and 'href="https://musicbrainz.org/release/add"' in html
+    assert "Copy the song list" in html and "MusicBrainz lacks it?" not in without
+
+
+def test_the_preferred_editions_are_in_settings():
+    html = page("return pages.settings('');")
+    assert "Preferred editions" in html and 'id="set-prefer_country"' in html and 'id="set-prefer_original"' in html
 
 
 def test_the_results_of_the_tasks():

@@ -311,7 +311,7 @@ with records.recording("album matches", True):
     first.start()
     until(lambda: site.search)
     start = time.monotonic()
-    assert site.matches({"folders": [str(person / "in/A")], "artist": "Muse"}) == [{"release": "R"}]
+    assert site.matches({"folders": [str(person / "in/A")], "artist": "Muse"}) == {"matches": [{"release": "R"}], "song_list": ""}
     first.join(5)
     assert time.monotonic() - start < 10 and said == ["a newer search took its place"]
 

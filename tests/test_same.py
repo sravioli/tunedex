@@ -28,8 +28,8 @@ SAVED = "2c9f1380-2516-4fc9-a3e6-f9f61941d090"
 ACTIONS = {
     "analyze": ({}, ["check", "--new-audio"]),
     "matches": ({"folders": ["{in}/New"]}, ["album", "matches", "{in}/New"]),
-    "settings": ({"library": "{lib}", "source": "{in}\n{more}", "old": "", "keep": "clean", "slskd_url": "http://localhost:1", "genius_token": "key"},
-                 ["config", "library={lib}", "source={in}", "source={more}", "old=", "keep=clean", "slskd_url=http://localhost:1", "genius_token=-"]),
+    "settings": ({"library": "{lib}", "source": "{in}\n{more}", "old": "", "keep": "clean", "prefer_country": "gb,XE", "prefer_original": "yes", "slskd_url": "http://localhost:1", "genius_token": "key"},
+                 ["config", "library={lib}", "source={in}", "source={more}", "old=", "keep=clean", "prefer_country=gb,XE", "prefer_original=yes", "slskd_url=http://localhost:1", "genius_token=-"]),
     "settings, automatic import": ({"auto": True}, ["auto", "--on"]),
     "settings, refused": ({"keep": "clean", "source": "/no/such"}, ["config", "keep=clean", "source=/no/such"]),
     "no-hires": ({"name": "Art - Alb", "recorded": True}, ["hi-res", "--hide", "Art - Alb"]),

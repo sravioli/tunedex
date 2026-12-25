@@ -32,6 +32,8 @@ slskd" tries its address and key before you save.
 | `slskd_url`         | The address of slskd. The default is `http://127.0.0.1:5030`.                                                                                                              |
 | `slskd_key`         | The API key of slskd (see [Soulseek](soulseek.md#connect-slskd)).                                                                                                          |
 | `clear_downloads`   | `yes`: after each import, clear the imported downloads (see [Soulseek](soulseek.md#clear-the-imported-downloads)).                                                         |
+| `prefer_country`    | Countries whose releases you prefer in [`album matches`](commands.md#album-matches), as codes, the best first, such as `GB,XE`. `XE` is Europe.                            |
+| `prefer_original`   | `yes`: there, prefer the first edition of an album.                                                                                                                        |
 | `genius_token`      | Your token for Genius, the last source of [lyrics](import.md#lyrics).                                                                                                      |
 
 Options that you type override the settings.

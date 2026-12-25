@@ -57,7 +57,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `check` | `checked`, `lyrics` (counts by kind), `warnings` (kind, path, text) |
 | `download --list` | `songs` (ID, artist, album, title, seconds) |
 | `download`, `discography --download` | `asked`, `not_found` (IDs of songs or albums) |
-| `album matches` | `matches` (what the page's match list shows today) |
+| `album matches` | `matches` (what the page's match list shows; see below), `song_list` (the text for the track parser of MusicBrainz; `--song-list` gives only this) |
 | `album remove`, `inbox --trash`, `inbox --clear` | `removed` (folders) |
 | `album rematch` | `album` (artist, album, folder) |
 | `dedupe` | `albums` (folder, kept folder, reasons, lost titles, songs), `removed` |
@@ -79,6 +79,10 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |
 | `tags` | `songs` (how many have other tags now) |
 | `auto`, `album better` | As `import`, as `download` |
+
+Each of `matches` has `reasons` (`[{"name", "share"}]`, the largest first: the name in `distance_weights` of beets, and the points that it cost, of the same 100 as `score`),
+`song_reasons` (`[{"number", "title", "reasons"}]`, only songs that have some; their points are of 100 for the song itself), and `hint`: the facts that put it before a
+release within 2 points, of `barcode`, `catalognum`, `year`, `country`, `prefer_country` and `prefer_original`. `differs` has the names of the reasons without their shares.
 
 The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a
 warning, is a problem: the exit code stays 0.
