@@ -104,9 +104,10 @@ const songBy = id => state.suspects.find(s => s.id === id) || state.wanted.find(
 // The automatic import: when it takes a folder, as the lists say it.
 const hour = seconds => new Date(seconds * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
 const moment = seconds => { const days = Math.round((new Date(seconds * 1000).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return `${{'-1': 'Yesterday', 0: 'Today', 1: 'Tomorrow'}[days] || day(seconds)}, ${hour(seconds)}`; };
+const within = seconds => moment(seconds).replace(/^[A-Z]/, c => c.toLowerCase()).replace(',', ' at'); // Inside a sentence. A month keeps its capital.
 function turn(w) {
   if (!w.auto) return '';
-  const minutes = Math.ceil((w.auto.at - Date.now() / 1000) / 60), soon = minutes <= 0 ? 'at the next look' : w.auto.tried ? moment(w.auto.at).toLowerCase().replace(',', ' at') : `in about ${plural(minutes, 'minute')}, if nothing new arrives`;
+  const minutes = Math.ceil((w.auto.at - Date.now() / 1000) / 60), soon = minutes <= 0 ? 'at the next look' : w.auto.tried ? within(w.auto.at) : `in about ${plural(minutes, 'minute')}, if nothing new arrives`;
   return w.auto.tried ? `tried by itself, again ${soon}` : `${w.skipped ? 'tries again by itself ' : ''}${soon}`;
 }
 const front = id => `https://coverartarchive.org/release-group/${encodeURIComponent(id)}/front-250`;
@@ -376,21 +377,21 @@ const lackingGroups = kind => disco.groups.filter(g => g.kind === kind && !g.mar
 
 // The releases that MusicBrainz offers for a folder of the Inbox, or for an album of the library.
 function releases({back: [from, href], title, about, take, extra, aside, first = '', current}) {
-  const m = match, where = d => d.filter(Boolean).map(v => /^X?[A-Z]{2}$/.test(v) ? country(v) : v === 'Digital Media' ? 'Digital' : v);
+  const m = match, where = x => x.details.map((v, i) => !i && v === x.country ? country(v) : v === 'Digital Media' ? 'Digital' : v); // The country is the first, if it is known.
   const picture = x => `https://coverartarchive.org/release/${encodeURIComponent(x.release)}/front-250`;
-  const edition = x => [x.album, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(', '); // Several have the same title.
+  const edition = x => [x.album, x.year || '', ...where(x), plural(x.total, 'song')].filter(Boolean).join(', '); // Several have the same title.
   const open = (x, best) => {
     const songs = [...x.tracks.map(t => [t.number, t.title, [t.file === t.title ? 'Same title' : `Your file: ${t.file}`, Math.abs(t.seconds) > 5 ? `${Math.abs(t.seconds)} s ${t.seconds > 0 ? 'longer' : 'shorter'}` : ''].filter(Boolean).join(', '), Math.abs(t.seconds) > 5]),
       ...x.missing.map(t => [...t.match(/^([\d-]+)\. (.*)$/s)?.slice(1) ?? ['', t], 'You don’t have it', true])].sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, {numeric: true}));
     const flaws = [x.missing.length ? `${plural(x.missing.length, 'song')} missing` : '', x.extra.length ? `${x.extra.length} of your songs ${x.extra.length === 1 ? 'is' : 'are'} not on it` : ''].filter(Boolean);
-    return `<article class="release"><div>${art(picture(x))}<div class="text"><h2>${e(x.album)}</h2><span class="muted">${e([x.artist, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(' · '))}</span>
+    return `<article class="release"><div>${art(picture(x))}<div class="text"><h2>${e(x.album)}</h2><span class="muted">${e([x.artist, x.year || '', ...where(x), plural(x.total, 'song')].filter(Boolean).join(' · '))}</span>
       <span class="${flaws.length ? 'warn' : ''}">${e([`${Math.round(x.score)}% match`, ...flaws].join(', '))}</span></div>
       ${named(e(edition(x)), (best ? '' : button('Close', 'ghost', `data-compare="${e(x.release)}"`)) + (/^https:\/\//.test(x.url) ? link('MusicBrainz', x.url, 'ghost') : '') + take(x, best ? 'primary' : 'outline'))}</div>
       <table class="songs names">${columns('Number', 'Title', 'Your file')}<tbody>${[...songs, ...x.extra.map(t => ['', t, upper(extra), true])].map(([number, title, about, bad]) => `<tr><td>${e(number)}</td><td>${e(title)}</td><td class="${bad ? 'warn' : ''}">${e(about)}</td></tr>`).join('')}</tbody></table></article>`;
   };
   const found = m.list.filter(x => x.release !== current);
   const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? '<p class="muted">Searching MusicBrainz…</p>' : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
-    : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
+    : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x).slice(0, 2).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
   return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${current === undefined ? '' : waitNote()}
     <div class="columns match"><div class="section">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
     ${field('match-artist', 'Artist')}${field('match-album', 'Album')}${field('match-release', 'or MusicBrainz link', '', 'placeholder="https://musicbrainz.org/…"')}
@@ -441,7 +442,7 @@ function otherFolders() {
       || '<p class="muted">Folders that are imported show up here, as long as they are in your source folders.</p>');
 }
 
-const ago = seconds => { const minutes = Math.max(0, Math.round(Date.now() / 60000 - seconds / 60)); return minutes < 60 ? `${plural(minutes, 'minute')} ago` : moment(seconds).toLowerCase().replace(',', ' at'); };
+const ago = seconds => { const minutes = Math.max(0, Math.round(Date.now() / 60000 - seconds / 60)); return minutes < 60 ? `${plural(minutes, 'minute')} ago` : within(seconds); };
 function imports() {
   return section('Past imports', 'Newest first. Those that you started here stay until tunedex stops.', state.imports.map(r => {
     const open = r.waiting.map(folder => state.waiting.find(w => w.folders?.includes(folder))).filter(Boolean), n = r.waiting.length;
@@ -716,7 +717,7 @@ function drawJob(now) {
   const news = job.title && !closed ? `${what}${who ? `, ${who}` : ''}: ${end || 'started'}` : '';
   if (news && news !== told) $('live').textContent = told = news;
   const html = starting && !job.running ? `<div><p class="what">Starting…</p></div><div></div>` : !job.title || closed ? '' : `<div><p class="what">${e(what)}</p> ${who ? `<p class="who">${e(who)}</p>` : ''}
-    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : queue ? `${queue} more in the queue` : job.running ? count : end}</p></div>
+    <p class="${!job.running && job.failed ? 'warn' : 'muted'} queue">${job.running && job.stopping ? 'Stopping' : [job.running ? count : end, queue ? `${queue} more in the queue` : ''].filter(Boolean).join(' · ')}</p></div>
     <div>${job.running ? button(stopWord(), 'outline', 'data-stop') : ''}${!job.running && troubled() ? button('Show problems', 'outline', 'data-problems') : ''}${button('Show log', !job.running && job.failed && !troubled() ? 'outline' : 'ghost', 'data-log')}${job.running ? '' : button('Close', 'ghost', 'data-done')}</div>`;
   const box = $('activity');
   box.hidden = !html || away; box.toggleAttribute('data-running', job.running);
@@ -845,7 +846,11 @@ async function load() {
     for (const w of state.waiting) w.folders?.forEach((folder, i) => { const songs = w.parts?.[folder]; names[folder] = songs ? [by(list(songs), w.artist), w.joins ? w.joins.split(' – ').slice(1).join(' – ') : w.album] : [i ? folder.split('/').pop() : by(w.album || w.name, w.artist)]; });
     takeJob(state.job); draw(); loadDownloads(); follow();
     return true;
-  } catch (error) { fail(`Cannot read the library: ${error.message}`); return false; }
+  } catch (error) {
+    if (state || away) fail(`Cannot read the library: ${error.message}`);
+    else $('view').innerHTML = shown = '<h1 class="sr-only">tunedex</h1>' + empty('alert', 'The library cannot be read', e(error.message), button('Try again', 'primary', 'data-refresh'));
+    return false;
+  }
 }
 async function poll() {
   try {
@@ -859,7 +864,7 @@ async function poll() {
 }
 let looking = false, idle = 0;
 async function loadDownloads() {
-  if (looking || state?.setup || !state?.settings.values.slskd_key || document.hidden || route()[0] === 'settings') return;
+  if (looking || state?.setup || !state?.settings.values.slskd_key || document.hidden || asked && route()[0] === 'settings') return;
   looking = true;
   let now;
   try { now = await call('/api/downloads'); } catch (error) { now = {error: error.message}; }

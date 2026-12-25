@@ -118,7 +118,7 @@ def download(title, state):
 
 
 def release(number):
-    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "details": ["CD", ("GB", "US", "JP")[number - 1]], "total": 12, "score": 97,
+    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "country": ("GB", "US", "JP")[number - 1], "details": [("GB", "US", "JP")[number - 1], "CD", "DG"], "total": 12, "score": 97,
             "url": f"https://musicbrainz.org/release/{number}", "tracks": [], "missing": ["3. Lost"], "extra": []}
 
 
@@ -266,6 +266,25 @@ def test_discover_says_what_it_found():
     assert page(said % ("[]", "null"))[1] == "MusicBrainz knows no such artist"
     assert page(said % (json.dumps([one | {"exact": False} for one in RECENT]), "null"))[1] == "2 artists found. Choose one."
     assert page(said % ("null", "null"))[1] == "MusicBrainz does not answer"
+
+
+def test_a_medium_or_a_label_is_no_country():
+    html = page(MATCH % "/in/Four" + "return pages.match('/in/Four');")
+    assert "United Kingdom · CD · DG" in html and "Congo" not in html
+
+
+def test_a_month_keeps_its_capital():
+    assert page("return [within(1e9), within(Date.now() / 1000)].map(text => text.split(' at ')[0]);") == ["9 September 2001", "today"]
+
+
+def test_the_progress_shows_beside_the_queue():
+    html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=STATE["job"] | {"done": 120, "total": 300})
+    assert "120 of 300 songs · 4 more in the queue" in html
+
+
+def test_a_library_that_cannot_be_read_at_first():
+    html = page(SERVER + "state = null; answers['/api/state'] = 'no <database>'; await load(); return view();")
+    assert "no &#60;database&#62;" in html and Names(html).found == ["Try again"]
 
 
 def test_stop_can_be_pressed_again():

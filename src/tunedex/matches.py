@@ -18,6 +18,7 @@ def describe(match) -> dict:
     info = match.info
     return {
         "release": info.album_id, "artist": info.artist, "album": info.album, "year": info.year or 0,
+        "country": info.country or "",
         "details": [str(value) for value in (info.country, info.media, info.label, info.catalognum,
                                              info.albumdisambig) if value],
         "url": info.data_url or "", "score": round((1 - float(match.distance)) * 100, 1),
