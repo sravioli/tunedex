@@ -30,7 +30,9 @@ All are written whole and count as empty when absent. The first two are in `back
 | `Sums`: `<library>.sums.json` | By path: `{"sum", "added"}`. A song that goes to `.replaced` loses its entry, so the next check takes a new sum of what comes in its place, also after a restore |
 | `Damage`: `<library>.damaged.json` | What the test before an import found in the folders that still wait. By folder and song: `{"stamp", "error"}`; `stamp` is the size and time of the file, and with another one it is tested again |
 
-`<library>.unpacked/`: the content of zips during their import only.
+`<library>.unpacked/`: the content of zips during their import only. Each run has a folder in it, and a lock on that; the next run removes what a killed one left.
+
+The record of `.replaced` has `extra` for a file that had come along: its name in the folder of the album, and `album` as for a cover. In `Damage`, a zip or a loose song is its own folder; the song in a loose one is `.`, and the `stamp` of those in a zip is that of the zip.
 
 ## `Smart.rule`: a smart playlist with a rule
 

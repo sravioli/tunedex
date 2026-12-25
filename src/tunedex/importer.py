@@ -38,10 +38,12 @@ from .config import (
     write_config,
     write_whole,
 )
+from .fields import open_library
 from .lyrics import lyrics_pass
 from .missing import missing_by_album, print_missing_tracks
 from .pool import thread_pool
-from .scan import audio_files, is_video, still_downloading
+from .scan import audio_files, is_video, is_zip, still_downloading
+from .unpack import Space
 
 
 @dataclass
@@ -55,6 +57,7 @@ class Options:
     fingerprint: bool = False
     partial: bool = False
     damaged: bool = False
+    by_tags: bool = False
     move: bool = False
     no_lyrics: bool = False
     no_check: bool = False
@@ -70,9 +73,32 @@ def skipped_albums(log_text: str, line_status: str = "skip") -> list[Path]:
         if status == line_status and paths:
             # A multi-disc album is logged as its disc folders: retry their album folder.
             album = Path(os.path.commonpath(re.split(r"; (?=/)", paths)))
-            if album.is_dir():
+            if album.exists():  # Or a loose song, or a zip.
                 albums[album] = None
     return list(albums)
+
+
+def tidy_log(log: Path, start: int, folders: list[Path], by_tags: bool) -> None:
+    """In what beets logged from `start` on, name what waits: the zip in place of its unpacked folder, and with `by_tags`
+    one of `folders` in place of some songs in it."""
+    if not log.exists() or not (by_tags or records.names):
+        return
+    with log.open("r+", encoding="utf-8", errors="surrogateescape") as file:
+        file.seek(start)
+        before = file.read().splitlines()
+        lines = []
+        for line in before:
+            status, _, paths = line.partition(" ")
+            if paths.startswith("/"):
+                path = Path(os.path.commonpath(re.split(r"; (?=/)", paths)))
+                inside = next((folder for folder in folders if by_tags and folder in path.parents), None)
+                if inside or records.called(path) != str(path):
+                    line = f"{status} {records.called(inside or path)}"
+            lines.append(line)
+        if lines != before:
+            file.seek(start)
+            file.truncate()
+            file.write("".join(f"{line}\n" for line in dict.fromkeys(lines)))
 
 
 def not_imported(albums: list[Path], statefile: Path) -> list[Path]:
@@ -85,8 +111,8 @@ def not_imported(albums: list[Path], statefile: Path) -> list[Path]:
 
     def done(album: Path) -> bool:
         """All of it: an album is recorded by disc, and a folder may hold several albums."""
-        folders = {file.parent for file in audio_files(album)}
-        return folders <= imported if folders else album in imported or any(path.parent == album for path in imported)
+        files = audio_files(album)  # beets knows a loose song, and one that was grouped by its tags, by its own name.
+        return all(file in imported or file.parent in imported for file in files) if files else album in imported or any(path.parent == album for path in imported)
     return [album for album in albums if not done(album)]
 
 
@@ -129,9 +155,11 @@ def contents_path(library_db: Path) -> Path:
 
 def pending_albums(albums: list[Path], library_db: Path) -> tuple[list[Path], list[Path]]:
     """The imported folders that got more songs since, and all the folders to import (those included)."""
-    more_songs = strays.grown({str(album): strays.folder_files(album) for album in albums},
-                              strays.read_contents(contents_path(library_db)))
-    new = set(not_imported(albums, library_db.with_suffix(".state.pickle")))
+    known = strays.read_contents(contents_path(library_db))
+    more_songs = strays.grown({str(album): strays.folder_files(album) for album in albums}, known)
+    # A song that came beside others after the import of their folder.
+    late = {song for song in albums if song.is_file() and str(song) not in known and song.name not in known.get(str(song.parent), [song.name])}
+    new = late | set(not_imported(albums, library_db.with_suffix(".state.pickle")))
     return more_songs, [album for album in albums if album in new or album in more_songs]
 
 
@@ -158,32 +186,40 @@ def _stamp(file: Path) -> str:
 
 def damaged_songs(folder: str, songs: dict[str, dict]) -> dict[str, str]:
     """Of a folder in `read_damage`: its damaged songs, with the reason. Not those that are other files by now."""
-    return {name: song["error"] for name, song in songs.items() if song["error"] and _stamp(Path(folder, name)) == song["stamp"]}
+    return {Path(folder).name if name == "." else name: song["error"] for name, song in songs.items()
+            if song["error"] and _stamp(_tested(Path(folder), name)) == song["stamp"]}
 
 
-def find_damage(folders: list[Path], library_db: Path, keep: bool) -> dict[Path, dict[str, str]]:
-    """The folders with damaged songs (see `damaged_songs`). Decodes each song that was not tested yet. `keep`: write down what it finds."""
+def _tested(folder: Path, name: str) -> Path:
+    """The file whose change makes a song in it another one: the zip itself for those in a zip."""
+    return folder if folder.is_file() else folder / name
+
+
+def find_damage(folders: list[Path], library_db: Path, keep: bool, roots: dict[Path, Path] = {}) -> dict[Path, dict[str, str]]:  # noqa: B006
+    """The folders with damaged songs (see `damaged_songs`). Decodes each song that was not tested yet. `keep`: write down what it finds.
+    `roots`: where the content of each zip is."""
     if not (shutil.which("flac") or shutil.which("ffmpeg")):
         return {}
     known, found, new = read_damage(library_db), {}, []
     for folder in folders:
         before = known.get(str(folder), {})
         found[str(folder)] = songs = {}
-        for name in strays.folder_files(folder):
-            stamp = _stamp(folder / name)
+        root = roots.get(folder, folder)
+        for name in strays.folder_files(root):
+            stamp = _stamp(_tested(folder, name))
             if before.get(name, {}).get("stamp") == stamp:
                 songs[name] = before[name]
-            elif not is_video(folder / name):
-                new.append((folder, name, stamp))
+            elif not is_video(root / name):
+                new.append((folder, name, stamp, root / name))
     if new:
         print(f"\nTesting {len(new)} song(s) for damage...", flush=True)
     try:
         with thread_pool(os.cpu_count() or 4) as pool:
-            for (folder, name, stamp), error in zip(new, pool.map(lambda song: decode_error(song[0] / song[1]), new), strict=True):
+            for (folder, name, stamp, _), error in zip(new, pool.map(lambda song: decode_error(song[3]), new), strict=True):
                 found[str(folder)][name] = {"stamp": stamp, "error": (error or "").partition("\n")[0]}
     finally:  # A stop keeps what was tested.
         if keep and new:
-            write_whole(damage_path(library_db), json.dumps({name: songs for name, songs in known.items() if Path(name).is_dir()} | found, indent=0))
+            write_whole(damage_path(library_db), json.dumps({name: songs for name, songs in known.items() if Path(name).exists()} | found, indent=0))
     return {folder: songs for folder in folders if (songs := damaged_songs(str(folder), found[str(folder)]))}
 
 
@@ -233,14 +269,12 @@ def note_log(log_text: str) -> list[Path]:
 
 
 def note_skipped(folders: list[Path], reason: str = "no sure match") -> None:
-    records.data(skipped=[{"folder": str(folder), "reason": reason} for folder in folders])
+    records.data(skipped=[{"folder": folder, "reason": reason} for folder in dict.fromkeys(map(records.called, folders))])
 
 
 def beet_import_command(config_path: Path, album_dirs: list[Path],
                         log: Path | None = None, release: str = "") -> list[str]:
     return [
-        # No --group-albums: it records files, not the folder, so incremental
-        # re-runs would never recognise the album as already imported.
         *BEET, "-c", str(config_path), "import", *(["-l", str(log)] if log else []),
         *(["--search-id", release] if release else []),
         *map(str, album_dirs),
@@ -249,7 +283,7 @@ def beet_import_command(config_path: Path, album_dirs: list[Path],
 
 def preview_albums(album_dirs: list[Path], final_destination: Path,
     auto: bool = False, fingerprint: bool = False, partial: bool = False, incomplete: bool = False, release: str = "",
-    as_is: bool = False,
+    as_is: bool = False, by_tags: bool = False,
 ) -> int:
     """Match albums into a throwaway DB, in place, and print beets' planned paths.
 
@@ -261,13 +295,14 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
             make_config(final_destination, temp_root / "library.db", preview=True, auto=auto or bool(release),
-                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release), as_is=as_is, sources=source_of(release)[:1]),
+                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release), as_is=as_is, by_tags=by_tags, sources=source_of(release)[:1]),
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
         import_log = temp_root / "import.log"
         result = run_beets(beet_import_command(config_path, album_dirs, import_log, release))
         note_end(album_dirs, bool(result))
+        tidy_log(import_log, 0, album_dirs, by_tags)
         unanswered = note_log(import_log.read_text(encoding="utf-8", errors="surrogateescape")) if import_log.exists() else []
         if (planned := temp_root / "library.planned.json").exists():  # From beetsplug/album_progress.py.
             records.data(added=(found := json.loads(planned.read_text())), album=next(iter(found), None))
@@ -440,6 +475,35 @@ def finish_new_tracks(options: Options, destination: Path, library_db: Path, con
 
 def run(sources: list[Path], destination: Path, albums: list[Path], options: Options, data_dir: Path) -> int:
     """Import `albums` (found under `sources`) into `destination` as `options` say."""
+    with Space(organizer_library_db(destination)) as space:
+        return _run(sources, destination, albums, options, data_dir, space)
+
+
+def _unpacked(pending: list[Path], space: Space) -> tuple[list[Path], bool]:
+    """`pending` without the zips that cannot be unpacked, and whether there were such."""
+    left = []
+    for archive in filter(is_zip, pending):
+        print(f"Unpacking {archive.name}...", flush=True)
+        try:
+            space.add(archive)
+        except Failed as exc:
+            print(f"Not imported: {exc}", file=sys.stderr)
+            records.problem("not imported", archive, str(exc))
+            left.append(archive)
+    note_end(left, failed=True)
+    return [folder for folder in pending if folder not in left], bool(left)
+
+
+def _name_zips(library: Library, space: Space, since: float) -> None:
+    """The songs of a zip came from the zip, not from the folder that is gone after this run."""
+    for item in new_songs(library, since) if space.roots else ():
+        source = Path(os.fsdecode(item.get("source_path") or b""))
+        if (archive := records.called(source)) != str(source):
+            item["source_path"] = os.fsencode(archive)
+            item.store()
+
+
+def _run(sources: list[Path], destination: Path, albums: list[Path], options: Options, data_dir: Path, space: Space) -> int:
     records.data(dry_run=options.dry_run)
     downloading = [album for album in albums if still_downloading(album)]
     if downloading:
@@ -484,7 +548,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
     if videos := [file for album in pending for file in sorted(audio_files(album)) if is_video(file)]:
         print(f"\nLeft out, these are videos and not songs ({len(videos)}):", *(f"  {file}" for file in videos), sep="\n")
         records.data(videos=[str(file) for file in videos])
-    damage = {} if options.damaged else find_damage(pending, library_db, keep=not options.dry_run)
+    pending, refused = _unpacked(pending, space)
+    damage = {} if options.damaged else find_damage(pending, library_db, keep=not options.dry_run, roots=space.roots)
     if damage:
         # The folders of one release belong together: without the damaged one, another one would stand for the album.
         left = pending if release else list(damage)
@@ -495,16 +560,18 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         records.data(skipped=[{"folder": str(folder), "reason": "damaged", "songs": list(damage.get(folder, ()))} for folder in left])
         albums, pending, more_songs = ([folder for folder in some if folder not in left] for some in (albums, pending, more_songs))
         contents = {folder: files for folder, files in contents.items() if Path(folder) not in left}
+    pending = [folder for one in pending for folder in space.albums.get(one, [one])]
     folders_read = [strays.read_folder(album) for album in pending]
     # Without --auto the user decides on each match.
-    known = discography.releases_of(folders_read, library_db) if options.auto and not release and not as_is else {}
+    known = discography.releases_of(folders_read, library_db) if options.auto and not release and not as_is and not options.by_tags else {}
     for folder in folders_read:
         folder.release = known.get(folder.path, folder.release)
     if known:
         print(f"\nDownloaded by tunedex, so the release is known ({len(known)}):")
         print("\n".join(f"  {path}" for path in known))
-    plan = strays.plan(folders_read,
-                       strays.library_albums(library_db, destination), options.force)
+    # --by-tags: each folder has songs of several albums, so none of them is part of one.
+    plan = strays.Plan(normal=folders_read) if options.by_tags else strays.plan(
+        folders_read, strays.library_albums(library_db, destination), options.force)
     if plan.strays:
         print(f"\nSongs for an album in another folder or in the library ({len(plan.strays)}), imported last:")
         for stray in plan.strays:
@@ -520,7 +587,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         folders = sorted((*plan.normal, *plan.incomplete, *plan.strays), key=lambda f: (-len(f.tracks), str(f.path)))
         plan = strays.Plan(normal=folders[:1], strays=folders[1:])
         batches = [([folders[0].path], False, release)]
-    elif not as_is and not options.dry_run and not options.force:
+    elif not as_is and not options.by_tags and not options.dry_run and not options.force:
         albums_here = [*strays.library_albums(library_db, destination), *plan.normal, *plan.incomplete]
         singles = [folder for folder in plan.normal if folder.path not in known and strays.maybe_songs_of(folder, albums_here)]
         later = {single.path for single in singles}
@@ -534,13 +601,13 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             "Lyrics, artwork and ReplayGain are skipped, and so are the songs imported last."
         )
         try:
-            result_code = max([preview_albums(folders, destination, options.auto, options.fingerprint, options.partial, incomplete, match, as_is)
+            result_code = max([preview_albums(folders, destination, options.auto, options.fingerprint, options.partial, incomplete, match, as_is, options.by_tags)
                                for folders, incomplete, match in batches], default=0)
         except KeyboardInterrupt:
             print("\nPreview interrupted. Temporary files will be removed.", file=sys.stderr)
             return 130
         print(f"\nPreview finished. Albums checked: {sum(len(folders) for folders, *_ in batches)}.")
-        return 1 if result_code else 0
+        return 1 if result_code or refused else 0
 
     destination.mkdir(parents=True, exist_ok=True)
     before = follow.places(Library(str(library_db), directory=str(destination)).items())
@@ -582,7 +649,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
                 records.problem("not imported", folder, problem)
             note_end(folders, failed=True)
             return 1
-        settings = {"force": options.force, "partial": options.partial, "as_is": as_is} | settings
+        settings = {"force": options.force, "partial": options.partial, "as_is": as_is, "by_tags": options.by_tags} | settings
+        logged = import_log.stat().st_size if import_log.exists() else 0
         with tempfile.NamedTemporaryFile(
             "w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-", delete=False,
         ) as run_config:
@@ -594,19 +662,20 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             returncode = run_beets(beet_import_command(Path(run_config.name), folders, import_log, release))
         finally:
             Path(run_config.name).unlink(missing_ok=True)
+            tidy_log(import_log, logged, folders, options.by_tags)
         note_end(folders, bool(returncode))
         if returncode:
             print(f"Beets exited with code {returncode}.", file=sys.stderr)
             reason = f"beets reported an error (exit code {returncode})"
             # With --force beets keeps no history, so it does not say which ones are in.
-            left = [] if options.force else set(not_imported(folders, statefile)) - set(skipped_albums(log_now()))
+            left = [] if options.force else set(not_imported(folders, statefile)) - {folder for folder in folders if Path(records.called(folder)) in skipped_albums(log_now())}
             for folder in sorted(left):
                 records.problem("not imported", folder, reason)
             if not left:
                 records.problem("step failed", None, reason)
         return int(returncode != 0)
 
-    interrupted, failures = False, 0
+    interrupted, failures = False, int(refused)
     homeless: list[Path] = []
     unanswered: list[Path] = []
     try:
@@ -618,6 +687,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             print(f"\nLooking up whether {len(singles)} folder(s) hold songs that albums lack...", flush=True)
             songs, own_release, unanswered = sort_singles(
                 singles, strays.library_albums(library_db, destination), config_path)
+            unanswered = [Path(records.called(folder)) for folder in unanswered]
             for folder in unanswered:
                 records.problem("service", folder, "MusicBrainz did not say what the album of these songs lacks")
             note_end(unanswered, failed=True)
@@ -634,10 +704,10 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             album = (next((one for one in albums_now if one.release == (source_of(release)[1] or release)), None) if release
                      else strays.album_for(stray, albums_now))
             if album is None:
-                homeless.append(stray.path)
+                homeless.append(Path(records.called(stray.path)))
                 records.progress("skip", stray.path)
                 with import_log.open("a", encoding="utf-8", errors="surrogateescape") as log:
-                    log.write(f"skip {stray.path}\n")  # `tunedex import --skipped` offers it again.
+                    log.write(f"skip {homeless[-1]}\n")  # `tunedex import --skipped` offers it again.
                 continue
             print(f"\n{stray.path.name}: for {album.artist} - {album.name}", flush=True)
             # Never with force: it would replace the whole album by these songs.
@@ -656,12 +726,17 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             records.problem("step failed", None, f"beets reported an error: {step}")
         if options.force and not failures and import_log.exists():
             skipped = skipped_albums(log_now())
-            strays.remember(statefile, [album for album in pending if album not in skipped
+            strays.remember(statefile, [album for album in pending if Path(records.called(album)) not in skipped
                                         and not any(album in path.parents for path in skipped)])
         failures |= not all(finished.values())
     except KeyboardInterrupt:
         interrupted, failures = True, 1
     finally:
+        for archive, inside in space.albums.items():  # beets knows the folders, which are gone after this.
+            if not not_imported(inside, statefile):
+                strays.remember(statefile, [archive])
+            strays.forget(statefile, inside)
+        _name_zips(open_library(destination, library_db), space, import_started)
         waiting = set(not_imported(albums, statefile))
         strays.write_contents(contents_path(library_db), {
             folder: files for folder, files in contents.items() if Path(folder) not in waiting})
@@ -677,7 +752,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         print(f"\nFinished. Albums attempted: {len(albums)}{'; beets reported an error' if failures else ''}.")
     print(f"Organized library: {destination}")
     if import_log.exists():
-        stray_paths = {str(stray.path) for stray in (*plan.strays, *singles)}
+        stray_paths = {records.called(stray.path) for stray in (*plan.strays, *singles)}
         # Songs that joined their album are no duplicates, though beets logs them so.
         print("\n".join(import_log_summary("\n".join(
             line for line in log_now().splitlines()

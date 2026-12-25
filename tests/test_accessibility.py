@@ -342,9 +342,10 @@ def test_other_services_are_asked_after_a_press():
 
 
 def test_what_went_wrong_beside_a_task_is_said():
-    job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
-    html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)
-    assert "The music server did not take the news" in html and "&#60;i&#62;new" in html and "Finished" in html
+    job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "failed": False, "problems": {"server": [{"path": None, "text": "Kodi <i>is off"}]}}
+    html, more = page("document.getElementById('problems').showModal = () => {}; drawJob(job); openProblems(); return [document.getElementById('activity').innerHTML, document.getElementById('problems').innerHTML];", job=job)
+    assert "Finished with 1 problem" in html and "Show problems" in html
+    assert "The music server does not answer" in more and "Kodi &#60;i&#62;is off" in more
 
 
 def test_the_results_of_the_tasks():
@@ -369,6 +370,17 @@ def test_damaged_folders_in_the_inbox():
     assert "Damaged: 1 song (2.flac)" in part and "Damaged: 2 songs (1 &#60;i&#62;.mp3 and 2.mp3)" in part and part.count("Import anyway") == 2 and "<i>" not in part
     assert "Six" not in inbox.split("<h2>Ready to import</h2>")[1] and "Seven" not in inbox.split("<h2>Needs your choice</h2>")[1] and "1 damaged" in match
     assert ready == ["One", "Two", "Three"] and [request.get("damaged") for request in sent] == [True, None]
+
+
+def test_zips_loose_songs_and_mixed_folders_in_the_inbox():
+    rows = [folder("Art - <Alb>.zip", zip=True, artist="", album="<Alb>", tracks=12), folder("one.mp3", tracks=1, album="Lonely"), folder("Mix", albums=3), folder("Left", albums=2, skipped=True)]
+    html, sent = page("""const sent = []; askFor = async requests => { sent.push(...requests); return []; }; job.running = false;
+      await startImport(['/in/Mix'], {'by-tags': true}); return [pages.inbox(), sent];""", waiting=rows)
+    assert "Zip · 12 songs" in html and "<Alb>" not in html and "of 3 albums" in html
+    buttons = re.findall(r'<button[^>]*data-bytags="([^"]*)"[^>]*>(.*?)</button>', html)
+    assert len(buttons) == 2 and "/in/Mix" in buttons[1][0] and all("Import by the album tags" in label and "sr-only" in label for _, label in buttons)
+    assert 'data-hearfolder="/in/one.mp3"' in html and "data-hearfolder=\"/in/Art" not in html
+    assert sent[0]["by-tags"] is True and sent[0]["folders"] == ["/in/Mix"]
 
 
 def test_past_imports():
@@ -919,7 +931,7 @@ def test_a_replaced_cover_cannot_be_played():
 # ---- What tunedex knows (007, story 2)
 
 KNOWN = {
-    "album": {"id": 1, "original": "1999-10-04", "barcode": "123", "discs": [{"disc": 1, "title": "<i>Day"}], "sources": ["/in/<b>Showbiz"], "art_source": "iTunes",
+    "album": {"id": 1, "original": "1999-10-04", "barcode": "123", "discs": [{"disc": 1, "title": "<i>Day"}], "sources": ["/in/<b>Showbiz"], "art_source": "iTunes", "extras": ["Scans/<b>back.jpg", "rip.log"],
               "links": [{"name": "Spotify", "url": "https://open.spotify.com/album/x"}],
               "credits": [{"field": "producers", "people": [{"name": 'John "Mutt" <b>Lange', "what": "", "songs": []}, {"name": "Paul", "what": "", "songs": ["Uno"]}]},
                           {"field": "djmixers", "people": [{"name": "Paul", "what": "", "songs": []}]},
@@ -936,6 +948,7 @@ def test_an_album_shows_who_made_it():
     assert {'John "Mutt" <b>Lange: Producers', "Paul: Producers", "Paul: DJ mixers", "Paul: Performers, guitar", "Paul: Performers, bass", "Show all tags"} <= set(names)
     assert len(set(names)) == len(names)
     assert "on Uno" in html and "4 October 1999" in html and "United Kingdom" in html and "1: &#60;i&#62;Day" in html and "/in/&#60;b&#62;Showbiz" in html
+    assert "Files that came along" in html and "Scans/&#60;b&#62;back.jpg, rip.log" in html
     assert 'href="https://open.spotify.com/album/x"' in html and "<b>Lange" not in html
     searches = [unescape(one) for one in re.findall(r'data-search="([^"]*)"', html)]
     assert searches[0] == r'producers:"John \"Mutt\" <b>Lange"' and searches[2] == 'djmixers:"Paul"'

@@ -295,7 +295,7 @@ def status_command(library: LibraryOption = None) -> int:
 
 @command("import", "Import SOURCE into the library")
 def import_command(
-    source: Annotated[Path | None, typer.Argument(metavar="SOURCE", help="Root containing artist folders, or one artist or album folder")] = None,
+    source: Annotated[Path | None, typer.Argument(metavar="SOURCE", help="Root containing artist folders, one artist or album folder, one song, or a zip")] = None,
     library: Annotated[Path | None, typer.Option("--library", metavar="DIR", help=(
         "The library (default: `library` in the settings). It may not exist yet"))] = None,
     skipped: Annotated[bool, typer.Option("--skipped", help=(
@@ -311,12 +311,13 @@ def import_command(
         "of the same album"))] = "",
     as_is: Annotated[bool, typer.Option("--as-is", help="Import with the tags of the files, without a MusicBrainz match")] = False,
     damaged: Annotated[bool, typer.Option("--damaged", help="Import folders with damaged songs too. Without it, they are left out")] = False,
+    by_tags: Annotated[bool, typer.Option("--by-tags", help="A folder holds songs of several albums: sort them by the album in their tags, and match each album")] = False,
     dry_run: DryRun = False, force: Force = False, fingerprint: Fingerprint = False, partial: Partial = False, move: Move = False,
     no_lyrics: NoLyrics = False, no_check: NoCheck = False, lyrics_jobs: LyricsJobs = 4,
 ) -> int:
     """Copy SOURCE into the library, matched and tagged with MusicBrainz."""
     options = importer.Options(auto=auto, release=release, as_is=as_is, dry_run=dry_run, force=force, fingerprint=fingerprint,
-                               partial=partial, damaged=damaged, move=move, no_lyrics=no_lyrics, no_check=no_check, lyrics_jobs=lyrics_jobs)
+                               partial=partial, damaged=damaged, by_tags=by_tags, move=move, no_lyrics=no_lyrics, no_check=no_check, lyrics_jobs=lyrics_jobs)
     if skipped:
         for other, value in {"auto": auto, "notify": notify, "also": also, "only": only, "release": release, "as_is": as_is}.items():
             one_of(skipped=skipped, **{other: value})
@@ -328,12 +329,13 @@ def import_command(
     if not source:
         raise WrongUse("name the SOURCE to import, or use --skipped for the albums that earlier imports skipped.")
     one_of(release=release, as_is=as_is)
+    one_of(release=release, by_tags=by_tags)
     if not (auto or release or as_is):
         ask.need("use --auto to import only the sure matches")
     with wrong_use():
         root, sources, _ = check_paths(library_folder(library, new=True), [source, *also], None)
     for folder in sources:
-        if not folder.is_dir():
+        if not folder.exists():
             raise WrongUse(f"Source directory does not exist: {folder}")
     albums = albums_of(sources)
     if not albums:
@@ -794,7 +796,7 @@ def matches_command(
     root = library_folder(library, new=True)
     with wrong_use():
         for folder in folders:
-            if not folder.expanduser().is_dir():
+            if not folder.expanduser().exists():
                 raise ValueError(f"no such directory: {folder}")
         return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release, song_list, also)
 

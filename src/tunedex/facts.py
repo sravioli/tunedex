@@ -20,7 +20,7 @@ from . import playlist, query, records
 from .albums import album_in
 from .config import Failed, organizer_data_dir, write_whole
 from .dedupe import quality_of
-from .fields import open_library
+from .fields import extras, open_library
 from .importer import lock_library
 
 CREDITS = ("composers", "lyricists", "arrangers", "performers", "conductors", "producers", "engineers", "mixers", "djmixers", "remixers")
@@ -75,8 +75,9 @@ def about(album: Album, items: list[Item]) -> dict:
         "barcode": first(items, "barcode"),
         "discs": [{"disc": disc, "title": title} for disc, title in sorted({item.disc or 1: item.disctitle for item in items if item.disctitle}.items())],
         "artist_country": first(items, "artist_country"),
-        "sources": sorted({os.path.dirname(os.fsdecode(item.source_path)) for item in items if item.get("source_path")}),
+        "sources": sorted({path if path.lower().endswith(".zip") else os.path.dirname(path) for item in items if item.get("source_path") and (path := os.fsdecode(item.source_path))}),
         "art_source": album.get("art_source"),
+        "extras": extras(album),
     }
     return {name: value for name, value in known.items() if value}
 
@@ -216,6 +217,8 @@ def show_album(root: Path, library_db: Path, folder: Path) -> int:
         print(f"Disc {disc['disc']}: {disc['title']}")
     for source in album.get("sources", ()):
         print(f"Imported from: {source}")
+    for name in album.get("extras", ()):
+        print(f"Came along: {name}")
     for link in album["links"]:
         print(f"{link['name']}: {link['url']}")
     for credit in album["credits"]:

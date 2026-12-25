@@ -51,6 +51,8 @@ ACTIONS = {
     "run import": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True},
                    ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto"]),
     "run import, by path": ({"path": "{else}", "as-is": True, "no-lyrics": True}, ["import", "{else}", "--as-is", "--no-lyrics", "--auto"]),
+    "run import, by tags": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True, "by-tags": True},
+                            ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto", "--by-tags"]),
     "run import, again": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True, "force": True},
                           ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto", "--force"]),
     "run check": ({}, ["check"]),

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -13,6 +12,7 @@ from send2trash import send2trash
 
 from . import ask, records
 from .config import CONFIG_PATH, organizer_data_dir, user_sources
+from .fields import extras as extras_of
 from .playlist import is_missing_list
 from .scan import AUDIO_EXTENSIONS, INCOMPLETE_SUFFIXES
 from .spectrum import Verdicts
@@ -43,7 +43,7 @@ def leftovers(library: Path, library_db: Path) -> list[Path]:
     known = Library(str(library_db), directory=str(library))
     homes = {item.filepath.parent for item in known.items()}
     for album in known.albums():
-        cover, extras = album.art_filepath and _mark(album.art_filepath), json.loads(album.get("extras") or "[]")
+        cover, extras = album.art_filepath and _mark(album.art_filepath), extras_of(album)
         used.add(cover)
         if extras or not cover:
             folders = {item.filepath.parent for item in album.items()}

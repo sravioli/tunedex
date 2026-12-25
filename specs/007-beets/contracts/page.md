@@ -23,9 +23,9 @@ Every change runs a command of [commands.md](commands.md) through `POST /api/run
 Where things are:
 
 - **Library**: the search takes fields, with a "?" that shows examples, and "Save as playlist", "Shuffle" and "Numbers". Grouping by broad genre and country, sorting by plays and stars. The picture of the artist at each group, if the setting is on.
-- **Album**: "Credits" and "Files that came along" in the side panel; "Edit", "Change cover", "Open in player", "Show all tags", "Show back cover and booklet" in "More"; stars and the heart at the title and each song.
+- **Album**: "Credits" and "Files that came along" (a fact) in the side panel; "Edit", "Change cover", "Open in player", "Show all tags", "Show back cover and booklet" in "More"; stars and the heart at the title and each song.
 - **Choose a match**: a line with the reasons; "MusicBrainz lacks it?" with "Copy the song list".
-- **Inbox**: rows for zips and loose songs; "Damaged: 2 songs" with "Import anyway".
+- **Inbox**: rows for zips (without "Play": they are closed) and loose songs; "Import by the album tags" at folders whose tags name several albums; "Damaged: 2 songs" with "Import anyway".
 - **Discover**: "Albums you lack" as a tab.
 - **Playlists**: one row for each smart playlist with its rule, "A mix", "From a concert", "Update plays".
 - **Maintenance**: "Find covers", "Tags changed elsewhere", "Clean up leftover files", "Share". "Check of the library" lists "Leftover files" and "The sound has changed", the second with "It's fine" at each song.

@@ -32,7 +32,8 @@ leftovers:
 
 - songs, also those that the database lacks, and all that lies in the folders of such songs
 - your `source` folders, if they are in the library folder
-- the covers of your albums, and files with the name of a song beside them, such as `Song.lrc`
+- the covers of your albums, and their [booklets and logs](import.md#booklets-logs-and-cue-sheets)
+- files with the name of a song beside them, such as `Song.lrc`
 - playlists, tunedex's own files, hidden files and those of the system
 
 `tunedex check --clean` shows the list, asks, and then moves these files to the trash of your computer. If you want to keep
@@ -115,7 +116,7 @@ for its cover again.
 tunedex does not delete the files that leave your library. They go to the `.replaced` folder of the library,
 `~/.local/share/tunedex/beets-*.replaced`. tunedex never empties this folder by itself.
 
-- `tunedex replaced` lists the files, with the covers that you replaced.
+- `tunedex replaced` lists the files, with the covers that you replaced, and the booklets and logs of removed albums.
 - `tunedex replaced --restore PATH` puts a file or folder of the list back.
 - `tunedex replaced --delete PATH` deletes it for good.
 

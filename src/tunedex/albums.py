@@ -188,7 +188,7 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         found: set[Path] = set()
         for path in paths:
             path = Path(os.path.abspath(folder / path.expanduser()))  # Also relative to the folder.
-            inside = {file for file in (*replaced.audio_files(folder), *replaced.covers(folder)) if file == path or path in file.parents}
+            inside = {file for file in (*replaced.audio_files(folder), *replaced.covers(folder), *replaced.extras(folder)) if file == path or path in file.parents}
             if not inside:
                 raise ValueError(f"no replaced files in {path}")
             found |= inside
@@ -206,6 +206,9 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         for path in replaced.covers(folder):
             records.data(covers=[str(path.relative_to(folder))])
             print(f"  {path.relative_to(folder)} (cover)")
+        for path in replaced.extras(folder):
+            records.data(extras=[str(path.relative_to(folder))])
+            print(f"  {path.relative_to(folder)} (came along with the album)")
         print(f"\n{sum(map(len, albums.values()))} song(s) in {folder}. --restore puts them back, --delete removes them for good.")
         return 0
 
@@ -216,8 +219,9 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         named = {Path(os.path.abspath(folder / path.expanduser())) for path in restore}
         last = {path.parent: path for path in pictures}
         pictures = [path for path in pictures if path in named or path == last[path.parent] and named.isdisjoint(pictures)]
-    songs = [path for path in paths if path not in replaced.covers(folder)]
-    paths = [*songs, *pictures]
+    others = [path for path in replaced.extras(folder) if path in paths]
+    songs = [path for path in paths if path not in replaced.covers(folder) and path not in others]
+    paths = [*songs, *pictures, *others]
     names = [str(path.relative_to(folder)) for path in paths]
     records.data(dry_run=dry_run)
     if dry_run:
@@ -247,6 +251,11 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
             if not restore_cover(root, library_db, path):
                 names.remove(str(path.relative_to(folder)))
                 worked = False
+    if others:
+        for path in replaced.restore_extras(open_library(root, library_db), root, folder, others):
+            records.problem("step failed", path, "the album of this file is not in the library")
+            names.remove(str(path.relative_to(folder)))
+            worked = False
     records.data(restored=names)
     print(f"Restored {len(names)} file(s). The copies that had taken their place are in {folder} now.")
     return int(not worked)

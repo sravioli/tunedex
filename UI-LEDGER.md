@@ -54,3 +54,4 @@ in a browser). All are built. Add new ones here.
 | Playlists: "From a concert", with its songs on a page like that of ListenBrainz | In the page, without a mockup | Asked for later (007, story 9) |
 | Lyrics: "Translate", with the translation under each line | In the page, without a mockup | Asked for later (007, story 9). Only there if a key is set |
 | Choose a match: "Ask Bandcamp too" and "Ask Discogs too" under the list, and what such an album cannot do | In the page, without a mockup | Asked for later (007, story 9). Not in "Wrong match?": there only MusicBrainz releases work |
+| Inbox: rows for zips and loose songs, "Import by the album tags"; album: "Files that came along", also under "Replaced files" | In the page, without a mockup | Asked for later (007, story 8). They use the rows of the Inbox and the facts of the album |

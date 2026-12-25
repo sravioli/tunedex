@@ -172,7 +172,8 @@ Shows what tunedex knows about the album in FOLDER, and changes nothing:
 
 - who wrote, produced, mixed and played, and for a person who did only some of the songs, which ones
 - the original date, the barcode, the titles of the discs and the country of the artist
-- the folder that it was imported from, and the source of its cover
+- the files that came along with it, such as booklets
+- the folder or zip that it was imported from, and the source of its cover
 - its pages at MusicBrainz, Discogs, Bandcamp, Spotify, Deezer and Tidal, if their IDs are known
 - the tags of each song in the database, and the value in the file where it differs
 - the other versions of each song in your library, such as a live one

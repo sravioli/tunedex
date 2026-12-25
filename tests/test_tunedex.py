@@ -399,12 +399,11 @@ def test_exact_art_drops_itunes_guesses():
     assert [c.match for c in get(None)] == [match.EXACT]
 
 
-def test_loose_tracks_in_source_are_reported(tmp_path, capsys):
+def test_loose_tracks_in_source_are_listed(tmp_path):
     for rel in ["Album/01.flac", "Album/Bonus/13.flac"]:
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).touch()
-    scan.album_directories(tmp_path / "Album")
-    assert "skipping 1 loose track(s) in" in capsys.readouterr().err
+    assert scan.album_directories(tmp_path / "Album") == [tmp_path / "Album/01.flac", tmp_path / "Album/Bonus"]
 
 
 def test_deezer_art_takes_only_the_same_album():

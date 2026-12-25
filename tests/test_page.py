@@ -1395,3 +1395,42 @@ def test_the_page_names_a_song_to_translate(songs, monkeypatch):
         assert status == 200 and json.loads(found) == {"lines": ["ONE TWO", ""]} and asked == [["One two", ""]]
         for wrong in ({}, {"id": 99}, {"id": 3}, {"folder": "/etc", "file": "passwd"}, {"lines": ["mine"]}):
             assert ask("/api/translate", wrong)[0] == 400 and len(asked) == 1, wrong
+
+
+def test_zips_and_loose_songs(person, monkeypatch):
+    site, asked = opened(person), []
+    noise(person / "in/one.flac", title="One", track=1, album="Lonely")
+    shutil.make_archive(str(person / "in/Art - Alb"), "zip", person / "in/A")
+    (person / "in/notes.txt").touch()
+    song, archive = str(person / "in/one.flac"), str(person / "in/Art - Alb.zip")
+    rows = {row["name"]: row for row in site.state()["waiting"]}
+    assert set(rows) == {"A", "B", "one.flac", "Art - Alb.zip"} and rows["Art - Alb.zip"]["zip"] and rows["Art - Alb.zip"]["tracks"] == 1 and rows["one.flac"]["album"] == "Lonely"
+    [heard] = site.folder_songs([song])
+    assert heard["title"] == "One" and site.audio_file({"folder": song, "file": heard["file"]}) == Path(song)
+    assert site.folder_songs([archive]) == [] and site.waiting_folder(archive) is None and site.waiting_folder(str(person / "in/notes.txt")) is None
+    assert site.audio_file({"folder": song, "file": "../A/1.flac"}) is None and site.folder_cover(song) is None and site.folder_cover(archive) is None
+
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: asked.extend(commands))
+    site.start_import({"folders": [archive, song], "by-tags": True})
+    site.start_import({"path": archive})
+    assert asked[0][-2:] == [f"--only={archive}", f"--only={song}"] and "--by-tags" in asked[0] and asked[1][:2] == ["import", archive]
+    for wrong in ({"path": str(person / "in/notes.txt")}, {"folders": [str(person / "in/notes.txt")]}):
+        with pytest.raises(ValueError):
+            site.start_import(wrong)
+
+
+def test_files_that_came_along_among_the_replaced_ones(person, monkeypatch):
+    root, db = person / "lib", config.organizer_library_db(person / "lib")
+    noise(root / "Art/Alb/1.flac", title="One", track=1)
+    (root / "Art/Alb/Scans").mkdir()
+    (root / "Art/Alb/Scans/back.jpg").touch()
+    library = open_library(root, db)
+    album = library.add_album([Item.from_path(os.fsencode(root / "Art/Alb/1.flac"))])
+    replaced.set_extras(album, ["Scans/back.jpg"])
+    replaced.remove(library, root, replaced.replaced_dir(db), album)
+    site, asked = opened(person), []
+    [row] = site.replaced()
+    assert row["folder"] == "Art/Alb" and [(file["path"], file["title"]) for file in row["files"]] == [("Art/Alb/1.flac", "One"), ("Art/Alb/Scans/back.jpg", "Scans/back.jpg")]
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: asked.extend(commands))
+    site.start_tool({"tool": "replaced", "action": "restore", "paths": [file["path"] for file in row["files"]]})
+    assert asked[0][-2:] == ["--restore=Art/Alb/1.flac", "--restore=Art/Alb/Scans/back.jpg"]

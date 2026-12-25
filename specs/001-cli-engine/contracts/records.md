@@ -66,7 +66,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `inbox` | `folders` (path, state) |
 | `discography` | `albums` (ID, title, kind, date, mark); if the name is not clear, `artists` |
 | `discography --all` | `albums` that the library lacks, of all its artists (ID, title, kind, date, artist, artist_id). An artist without an answer is a problem |
-| `replaced` | `files`, `covers` (both lists of paths), `restored` or `deleted` |
+| `replaced` | `files`, `covers`, `extras` (lists of paths; `extras` had come along with an album), `restored` or `deleted` |
 | `hi-res` | `albums` (artist, album, search link) |
 | `config` | `settings`, secrets only as true or false |
 | `new` | `releases` (ID, title, kind, date, artist, announced, mark) |
@@ -91,7 +91,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `search` | `songs` (number in the library, artist, album, title, seconds, path), `file` (the CSV or the playlist, or null) |
 | `search --albums` | `albums` (number, artist, album, year, tracks, quality, genres, folder), `file` |
 | `stats` | `songs`, `seconds`, `bytes`, `by`: how many albums of each decade, format, genre and country of the artist; an empty name stands for unknown |
-| `album info` | `album` (number, artist, album, folder; credits: by field, each name, with what they played and the titles of their songs, none if all; links; and only if known: original date, barcode, titles of the discs, country of the artist, folders it came from, source of the cover), `songs` (number, disc, track, title, path, tags: name, value in the file or null if it cannot be read, value in the database, whether they differ; versions: other recordings of the same work in the library) |
+| `album info` | `album` (number, artist, album, folder; credits: by field, each name, with what they played and the titles of their songs, none if all; links; and only if known: original date, barcode, titles of the discs, country of the artist, folders or zips it came from, source of the cover, `extras`: names of the files that came along), `songs` (number, disc, track, title, path, tags: name, value in the file or null if it cannot be read, value in the database, whether they differ; versions: other recordings of the same work in the library) |
 | `share` | `sent`: how many songs, or albums for MusicBrainz |
 | `server` | `answered`: true or false; with false there is also a problem |
 | `auto`, `album better` | As `import`, as `download` |
@@ -102,6 +102,9 @@ release within 2 points, of `barcode`, `catalognum`, `year`, `country`, `prefer_
 
 The reasons of `skipped` are `no sure match`, `album not in the library`, `downloading` and `damaged`. With `damaged`, `songs` has the
 names of the damaged songs in the folder. None of them, nor a video or a warning, is a problem: the exit code stays 0.
+
+A folder in `added`, `skipped`, `inbox`, a progress or a problem of an import can also be a zip or a loose song: then it is the path of that file. A zip that is
+refused is the problem `not imported`, with the reason.
 
 The states of `inbox` are `new`, `skipped`, `damaged`, `downloading` and `hidden`.
 

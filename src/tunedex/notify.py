@@ -54,7 +54,7 @@ def import_and_notify(sources: list[Path], destination: Path, folders: list[Path
         added = albums_added(library_db, destination, options.started) if options.started else []
         imported = album_names(added)
         waiting = [folder for folder in not_imported(folders, library_db.with_suffix(".state.pickle"))
-                   if folder not in known and folder.is_dir() and not still_downloading(folder)]
+                   if folder not in known and folder.exists() and not still_downloading(folder)]
         failed = code not in (0, 130)  # A stop, as by a shutdown, is no problem.
         send(message(len(imported), len(waiting) if code != 130 else 0, failed))
         if report:

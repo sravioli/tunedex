@@ -17,7 +17,7 @@ from mediafile import MediaFile, UnreadableFileError
 
 from .config import write_whole
 from .playlist import title_key
-from .scan import audio_files, is_video
+from .scan import audio_files, is_video, is_zip
 from .text import is_live, norm_match, strip_edition, version_kind
 
 
@@ -38,6 +38,7 @@ class Album:
     path: Path | None = None  # Source folders only.
     release: str = ""  # MusicBrainz release ID, for a folder by its tags.
     id: int = 0  # Library albums only.
+    albums: int = 1  # How many albums the tags of a folder name.
 
     @property
     def key(self) -> tuple[str, str]:
@@ -63,7 +64,10 @@ class Album:
 
 def read_folder(path: Path) -> Album:
     """An album folder by its tags. The most common artist and album name count."""
-    artists, names, releases, tracks = [], [], [], []
+    if is_zip(path):  # Closed until its import. Bandcamp names it "Artist - Album.zip".
+        artist, name = path.stem.split(" - ", 1) if " - " in path.stem else ("", path.stem)
+        return Album(artist, name, [], path)
+    artists, names, releases, tracks, albums = [], [], [], [], set()
     for file in sorted(audio_files(path)):
         if is_video(file):
             continue  # beetsplug/no_videos.py leaves it out of the import.
@@ -73,12 +77,13 @@ def read_folder(path: Path) -> Album:
             continue  # beets reports it when it reads the folder.
         artists.append(tags.albumartist or tags.artist or "")
         names.append(tags.album or "")
+        albums.add((artists[-1], names[-1]))  # As beets groups them, with --by-tags.
         tracks.append(Track(tags.disc or 1, tags.track or 0, tags.tracktotal or 0, tags.title or file.stem,
                             tags.length or 0))
         releases.append(tags.mb_albumid or "")
     def common(values: list[str]) -> str:
         return max(values, key=values.count, default="")
-    return Album(common(artists), common(names), tracks, path, common(releases))
+    return Album(common(artists), common(names), tracks, path, common(releases), albums=len(albums))
 
 
 def known_folder(path: Path) -> Album:
@@ -180,7 +185,7 @@ def plan(folders: list[Album], library: list[Album], force: bool = False) -> Pla
     result = Plan()
     albums: list[Album] = list(library)
     brought: dict[Path | None, set[str]] = {}  # The titles that strays have for each album.
-    for folder in sorted(folders, key=lambda f: (-len(f.tracks), str(f.path))):
+    for folder in sorted(folders, key=lambda f: (-len(f.tracks), f.path is not None and f.path.is_file(), str(f.path))):  # A folder before a loose song.
         album = album_for(folder, albums)
         if album and force and album.id and len(folder.tracks) >= len(album.tracks):
             album = None
@@ -261,7 +266,7 @@ def grown(contents: dict[str, list[str]], record: dict[str, list[str]]) -> list[
 
 def remember(statefile: Path, folders: list[Path]) -> None:
     """Add `folders` to beets' history: with --force it does not do so itself."""
-    if directories := {file.parent for folder in folders for file in audio_files(folder)}:
+    if directories := {folder if folder.is_file() else file.parent for folder in folders for file in audio_files(folder)}:
         with ImportState(path=os.fsencode(statefile)) as state:
             state.taghistory |= {(os.fsencode(directory),) for directory in directories}
 

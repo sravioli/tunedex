@@ -293,7 +293,7 @@ const pages = {
     if (!a) return pages.library();
     const fakes = suspects().filter(s => s.album_id === a.id), row = missing().find(row => row.of === a), x = a.edition, several = a.songs.at(-1)?.disc > 1, known = answered('album', id), more = known?.album || {};
     const facts = [['Format', [x.media, x.country && country(x.country), x.note].filter(Boolean).join(', ')], ['Label', x.label], ['Catalogue number', x.number], ['Genres', a.genres.length ? upper(a.genres.join(', ')) : ''], ['Added', a.added ? day(a.added) : ''], ['Played', a.plays === null ? '' : a.plays ? plural(a.plays, 'song') : 'Never'],
-      ['First released', more.original?.length > 4 ? dated(more.original) : ''], ['Barcode', more.barcode], ['Discs', more.discs?.map(({disc, title}) => `${disc}: ${title}`).join(', ')], ['Country of the artist', a.country && country(a.country)], ['Imported from', more.sources?.join(', ')], ['Cover from', more.art_source],
+      ['First released', more.original?.length > 4 ? dated(more.original) : ''], ['Barcode', more.barcode], ['Discs', more.discs?.map(({disc, title}) => `${disc}: ${title}`).join(', ')], ['Country of the artist', a.country && country(a.country)], ['Imported from', more.sources?.join(', ')], ['Cover from', more.art_source], ['Files that came along', more.extras?.join(', ')],
       ['Folder', a.folder.startsWith(`${state.library}/`) ? a.folder.slice(state.library.length + 1) : a.folder]].filter(([, v]) => v);
     const place = (disc, number) => `${several ? `${disc}-` : ''}${number || ''}`;
     // The missing songs in their places. Their titles only if there is one for each gap.
@@ -334,13 +334,14 @@ const pages = {
     const status = w => {
       const [artist, album] = [w.joins.split(' – ')[0], w.joins.split(' – ').slice(1).join(' – ')];
       const fake = w.joins && suspects().some(s => s.artist === artist && s.album === album && w.extra.some(t => t.toLowerCase() === s.title.toLowerCase()));
-      return [hurt(w) ? `Damaged: ${plural(w.damaged.length, 'song')} (${few(w.damaged)})` : '', fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped || hurt(w) ? '' : 'New album', plural(w.tracks, 'song')].filter(Boolean).join(' · '),
+      return [hurt(w) ? `Damaged: ${plural(w.damaged.length, 'song')} (${few(w.damaged)})` : '', fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped || hurt(w) ? '' : 'New album', w.zip ? 'Zip' : '', plural(w.tracks, 'song'), w.albums > 1 ? `of ${w.albums} albums` : ''].filter(Boolean).join(' · '),
         !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', hurt(w) ? '' : turn(w)].filter(Boolean).join(' · ');
     };
-    const heard = w => button(player?.key === `folder ${w.folders[0]}` ? 'Stop' : 'Play', 'ghost', `data-hearfolder="${e(w.folders[0])}"`);
+    const heard = w => w.zip ? '' : button(player?.key === `folder ${w.folders[0]}` ? 'Stop' : 'Play', 'ghost', `data-hearfolder="${e(w.folders[0])}"`);
     const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, rowName(w), `${e(status(w))}<br>${e(w.folders.join(', '))}`, heard(w) + actions);
     const pick = (w, variant) => link('Choose a match', `#match/${encodeURIComponent(w.folders[0])}`, variant);
     const take = (some, label, variant, full = '') => button(label, variant, `${full && `aria-label="${e(full)}"`} data-import="${e(JSON.stringify(some.flatMap(w => w.folders)))}"`);
+    const sorted = w => w.albums > 1 ? button('Import by the album tags', 'outline', `data-bytags="${e(JSON.stringify(w.folders))}"`) : '';
     const many = n => n === 2 ? 'both' : `all ${n}`;
     const artists = Object.entries(Object.groupBy(sure, w => w.artist || 'Unknown artist')).sort(([a], [b]) => a.localeCompare(b));
     const broke = bad.map(([id, d]) => [id, d, shownDownload(id, d)]).filter(([, , shown]) => fits(shown.title));
@@ -348,8 +349,8 @@ const pages = {
         menu(dots, [`<button type="button" data-copy="${e(words)}" data-said="Search words copied">Copy the search words</button>`, `<button type="button" data-hide="${e(id)}" data-tone="danger">Remove from the list</button>`], 'end-side') + ask(retryOf([id, d]), 'Try another copy', 'outline'), 'warn')),
         broke.length > 1 ? button(`Try ${many(broke.length)} again`, 'outline', 'data-retryall') : '')
       + section('Damaged', 'Some songs do not play as they should. Get another copy, or import them as they are', damaged.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'outline') + take([w], 'Import anyway', 'outline'))))
-      + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'primary'))))
-      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
+      + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, more(e(JSON.stringify(w.folders))) + sorted(w) + pick(w, 'primary'))))
+      + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, more(e(JSON.stringify(w.folders))) + sorted(w) + pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
         sure.length > 1 ? take(sure, `Import ${many(sure.length)}${sure.every(w => w.auto) ? ' now' : ''}`, 'outline') : '')
       + (words ? '' : section('On the way', 'You can close this page, downloads go on', coming)
         + section('Not found yet', 'Nobody shared these. tunedex looks again every day.', lookingRows(fits)) + hidden);
@@ -551,7 +552,7 @@ async function loadImported() {
 }
 function otherFolders() {
   const set = Object.values(options('import')).filter(Boolean).length;
-  return section('Import another folder', 'It does not need to be in your source folders', [`<form class="tool" data-tool="folder"><div><h3>Folder with music</h3><p class="muted">An album, an artist or more. Sure matches are imported, the others wait in the Inbox for your choice.</p>${field('folder-path', 'Folder', '', 'placeholder="/home/…" required')}</div>
+  return section('Import another folder', 'It does not need to be in your source folders', [`<form class="tool" data-tool="folder"><div><h3>Folder with music</h3><p class="muted">An album, an artist or more, or one zip or song. Sure matches are imported, the others wait in the Inbox for your choice.</p>${field('folder-path', 'Folder', '', 'placeholder="/home/…" required')}</div>
     <div class="actions">${button(set ? `Import options (${set})` : 'Import options', 'ghost', 'data-options')}<button class="btn" data-variant="outline">Import</button></div></form>`])
     + (!done ? '<p class="muted" role="status">Reading your source folders…</p>' : section('Imported before', 'Still in your source folders', done.map(folder => { const name = folder.split('/').pop(), rows = e(JSON.stringify([folder]));
       return item(`/cover?folder=${encodeURIComponent(folder)}`, name, e(folder.slice(0, -name.length - 1)), menu(dots, [`<button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side') + button('Import again', 'outline', `data-again="${e(folder)}"`), 'muted', folder); }))
@@ -1560,6 +1561,7 @@ document.addEventListener('click', async event => {
   else if (d.compare) { if (!match.open.delete(d.compare)) match.open.add(d.compare); draw(); }
   else if (d.release) startImport(match.folders, {release: d.release});
   else if (d.rematch) { const a = state.albums.find(a => a.folder === match.folder); if (a && await run({tool: 'rematch', folder: a.folder, release: d.rematch}, by(a.album, a.artist))) { match = null; location.hash = '#library'; } }
+  else if (d.bytags) startImport(JSON.parse(d.bytags), {'by-tags': true});
   else if ('asis' in d) startImport(match.folders, {'as-is': true});
   else if (d.restore) run({tool: 'replaced', action: 'restore', paths: JSON.parse(d.restore)});
   else if (d.delete) { if (await sure('Delete for good?', `This deletes ${d.what}. You cannot undo it. The songs in your library stay.`, 'Delete for good', 'danger')) run({tool: 'replaced', action: 'delete', paths: JSON.parse(d.delete)}); }

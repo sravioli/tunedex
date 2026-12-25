@@ -116,16 +116,16 @@
 
 **Goal**: booklets, zips, loose songs, mixed folders. **Independent test**: row 8 of `quickstart.md`.
 
-- [ ] T062 [US8] Try research 18 on a made-up library: import one loose file, then rematch, upgrade and remove it; write the result into `specs/007-beets/research.md`, and choose the folder of links there if it fails
-- [ ] T063 [P] [US8] Test in `tests/test_extras.py`: the kinds that come along; a disk without reflinks; two logs with one name; rematch, edit, remove and restore; the source is the same after the import
-- [ ] T064 [P] [US8] Test in `tests/test_unpack.py`: a good zip; `../`, a link, an absolute name, encrypted, too many files, too large (also when the zip lies about it), no room; the zip stays, and "Delete the files" moves it to the trash; the unpacked folder goes, also after a stop; a zip that was imported is not offered again, and its songs name the zip as their source
-- [ ] T065 [P] [US8] Test in `tests/test_inbox.py`: a loose song beside folders, one that belongs to an album of the library, hide and trash; a folder with songs of three albums and `--by-tags` (needs T062)
-- [ ] T066 [US8] Add `src/beetsplug/keep_extras.py` with `Album.extras` of `data-model.md`, and load it in `src/tunedex/config.py` (needs T004, T063)
-- [ ] T067 [US8] Extras in `remove` and `restore` of `src/tunedex/replaced.py` and in `src/tunedex/follow.py` (needs T066)
-- [ ] T068 [US8] Add `src/tunedex/unpack.py` (needs T064)
-- [ ] T069 [US8] Zips and loose songs in `src/tunedex/scan.py`, `src/tunedex/strays.py`, `src/tunedex/inbox.py` and `src/tunedex/importer.py`; `--by-tags` in `src/tunedex/cli.py`; `Song.source_path` of `data-model.md` is the zip, and the record of imported folders has it too (needs T065, T068)
-- [ ] T070 [US8] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: rows for both, "Files that came along", "Import by the album tags"; tests in `tests/test_page.py` and `tests/test_accessibility.py` (needs T067, T069)
-- [ ] T071 [US8] Documents (those named at the top), all tests, commit (needs T070)
+- [X] T062 [US8] Try research 18 on a made-up library: import one loose file, then rematch, upgrade and remove it; write the result into `specs/007-beets/research.md`, and choose the folder of links there if it fails
+- [X] T063 [P] [US8] Test in `tests/test_extras.py`: the kinds that come along; a disk without reflinks; two logs with one name; rematch, edit, remove and restore; the source is the same after the import
+- [X] T064 [P] [US8] Test in `tests/test_unpack.py`: a good zip; `../`, a link, an absolute name, encrypted, too many files, too large (also when the zip lies about it), no room; the zip stays, and "Delete the files" moves it to the trash; the unpacked folder goes, also after a stop; a zip that was imported is not offered again, and its songs name the zip as their source
+- [X] T065 [P] [US8] Test in `tests/test_inbox.py`: a loose song beside folders, one that belongs to an album of the library, hide and trash; a folder with songs of three albums and `--by-tags` (needs T062)
+- [X] T066 [US8] Add `src/beetsplug/keep_extras.py` with `Album.extras` of `data-model.md`, and load it in `src/tunedex/config.py` (needs T004, T063)
+- [X] T067 [US8] Extras in `remove` and `restore` of `src/tunedex/replaced.py`, and in `src/beetsplug/keep_extras.py` when beets moves the songs (not in `src/tunedex/follow.py`: research 16) (needs T066)
+- [X] T068 [US8] Add `src/tunedex/unpack.py` (needs T064)
+- [X] T069 [US8] Zips and loose songs in `src/tunedex/scan.py`, `src/tunedex/strays.py`, `src/tunedex/inbox.py` and `src/tunedex/importer.py`; `--by-tags` in `src/tunedex/cli.py`; `Song.source_path` of `data-model.md` is the zip, and the record of imported folders has it too (needs T065, T068)
+- [X] T070 [US8] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: rows for both, "Files that came along", "Import by the album tags"; tests in `tests/test_page.py` and `tests/test_accessibility.py` (needs T067, T069)
+- [X] T071 [US8] Documents (those named at the top), all tests, commit (needs T070)
 
 ## Phase 11: User Story 9 - Work with others (P3)
 

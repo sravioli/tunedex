@@ -12,7 +12,8 @@ from pathlib import Path
 
 from . import records
 from .config import Failed, load_beets, make_config, need_source, source_of, user_setting
-from .scan import audio_files
+from .scan import audio_files, is_zip
+from .unpack import Space
 
 NEAR = 2  # Points. Only releases this close may change places: a fact of the folder is a hint, not a proof.
 FACTS = ("barcode", "catalognum", "year", "country", "prefer_country", "prefer_original")  # The strongest first. The page has words for each.
@@ -195,6 +196,12 @@ def run(library: Path, library_db: Path, folders: list[Path], artist: str, album
     sources = sorted({*also, source_of(release)[0]} - {""})
     for name in sources:
         need_source(name)
+    with Space(library_db) as space:
+        folders = [one for folder in folders for one in (space.add(folder) if is_zip(folder) else [folder])]
+        return _run(library, library_db, folders, artist, album, release, only_songs, sources)
+
+
+def _run(library: Path, library_db: Path, folders: list[Path], artist: str, album: str, release: str, only_songs: bool, sources: list[str]) -> int:
     items = read(folders)
     records.data(song_list=(songs := song_list(items)))
     if only_songs:

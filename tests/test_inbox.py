@@ -267,3 +267,86 @@ def test_a_release_is_imported_whole_or_not(damaged, monkeypatch):
     monkeypatch.setattr(importer, "run_beets", lambda *_, **__: pytest.fail("the fine folder is not that release"))
     data, _ = damaged.run("import", damaged.source, "--only", damaged.source / "Art/Flac", "--only", damaged.source / "Art/Fine", "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090")
     assert {Path(one["folder"]).name: one["songs"] for one in data["skipped"]} == {"Flac": ["2.flac"], "Fine": []}
+
+
+# ---- Loose songs, and folders with songs of several albums
+
+@pytest.fixture
+def mixed(damaged):
+    """In a source: an album folder, loose songs beside it, and a folder with songs of three albums."""
+    shutil.rmtree(damaged.source)
+    source = damaged.source
+    noise(source / "Art/Fine/1.flac", title="Uno", track=1, album="Fine")
+    noise(source / "Art/2.flac", title="Due", track=2, album="Fine")
+    noise(source / "single.mp3", title="Lonely", track=1, album="Lonely")
+    for n, album in enumerate(("Red", "Green", "Blue"), 1):
+        noise(source / f"Mixed/{n}.flac", title=f"Of {album}", track=1, album=album)
+    return damaged
+
+
+def test_loose_songs_beside_folders(mixed, monkeypatch, tmp_path):
+    source, db, single = mixed.source, mixed.db, mixed.source / "single.mp3"
+    assert {row["path"] for row in mixed.run("inbox")[0]["folders"]} == {str(source / name) for name in ("Art/Fine", "Art/2.flac", "single.mp3", "Mixed")}
+    [row] = [row for row in inbox.waiting(db, [source], []) if "Fine" in row["name"]]
+    assert row["folders"] == [str(source / "Art/Fine"), str(source / "Art/2.flac")] and row["tracks"] == 2  # It belongs to that album.
+    # Still on its way, hidden, shown again.
+    part = source / "single.mp3.part"
+    part.touch()
+    assert {"path": str(single), "state": "downloading"} in mixed.run("inbox")[0]["folders"]
+    part.unlink()
+    mixed.run("inbox", "--hide", single)
+    assert {"path": str(single), "state": "hidden"} in mixed.run("inbox")[0]["folders"]
+    mixed.run("inbox", "--show", single)
+
+    before = single.read_bytes()
+    data, _ = mixed.run("import", source, "--only", source / "Art/Fine", "--only", single, "--auto", *mixed.quick)
+    assert {album["album"] for album in data["added"]} == {"Fine", "Lonely"} and single.read_bytes() == before
+    assert {row["path"] for row in mixed.run("inbox")[0]["folders"]} == {str(source / "Art/2.flac"), str(source / "Mixed")}
+    # Now its album is in the library: it joins it, and so there is still one.
+    [row] = [row for row in inbox.waiting(db, [source], strays.library_albums(db, tmp_path / "lib")) if row["name"] == "2.flac"]
+    assert row["joins"] == "Art – Fine"
+    mixed.run("import", source / "Art/2.flac", "--auto", *mixed.quick)
+    songs = sorted((item.album, item.track, item.album_id) for item in Library(str(db), directory=str(tmp_path / "lib")).items())
+    assert [song[:2] for song in songs] == [("Fine", 1), ("Fine", 2), ("Lonely", 1)] and songs[0][2] == songs[1][2]
+    assert mixed.run("import", source, "--only", single, "--auto", *mixed.quick)[0]["added"] == []  # Known.
+
+    trashed = []
+    monkeypatch.setattr(inbox, "send2trash", lambda path: (trashed.append(path), path.unlink()))
+    assert mixed.run("inbox", "--trash", single, "--yes")[0]["removed"] == [str(single)] and trashed == [single]
+
+
+def test_a_damaged_loose_song(mixed, monkeypatch):
+    single = mixed.source / "single.mp3"
+    monkeypatch.setattr(importer, "decode_error", lambda _: "cut off")
+    data, said = mixed.run("import", single, "--auto", *mixed.quick)
+    assert data["skipped"] == [{"folder": str(single), "reason": "damaged", "songs": ["single.mp3"]}] and "single.mp3: cut off" in said
+    assert {"path": str(single), "state": "damaged"} in mixed.run("inbox")[0]["folders"]
+
+
+def test_a_song_that_comes_beside_an_imported_folder(tmp_path):
+    """Its folder counts as imported, but this song was not in it then."""
+    folder, db = tmp_path / "in/Art", tmp_path / "x.db"
+    (folder / "Album").mkdir(parents=True)
+    for name in ("1.flac", "Album/1.flac"):
+        (folder / name).touch()
+    strays.remember(db.with_suffix(".state.pickle"), [folder])
+    strays.write_contents(importer.contents_path(db), {str(folder): ["1.flac"]})
+    (folder / "2.flac").touch()
+    waiting = importer.pending_albums([folder / "1.flac", folder / "2.flac"], db)[1]
+    assert waiting == [folder / "2.flac"]
+
+
+def test_a_folder_with_songs_of_three_albums(mixed, monkeypatch):
+    source, db, folder = mixed.source, mixed.db, mixed.source / "Mixed"
+    (folder / "rip.log").write_text("of which?")
+    assert {row["name"]: row["albums"] for row in inbox.waiting(db, [source], [])}["Mixed"] == 3
+    data, _ = mixed.run("import", folder, "--auto", "--by-tags", "--dry-run", *mixed.quick)
+    assert len(data["added"]) == 3
+    # Without a match for them, the folder waits, not its songs. MusicBrainz cannot be reached here.
+    mixed.run("import", folder, "--auto", "--by-tags", "--no-lyrics", "--no-check")
+    assert importer.skipped_albums(db.with_suffix(".import.log").read_text()) == [folder]
+    data, _ = mixed.run("import", folder, "--auto", "--by-tags", *mixed.quick)
+    assert sorted(album["album"] for album in data["added"]) == ["Blue", "Green", "Red"]
+    assert str(folder) not in {row["path"] for row in mixed.run("inbox")[0]["folders"]} and folder in inbox.imported(db, [source])
+    monkeypatch.setattr(sys, "argv", ["tunedex", "import", str(folder), "--by-tags", "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090"])
+    assert cli.main() == 2

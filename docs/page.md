@@ -35,8 +35,8 @@ albums" there makes a CSV file of the same albums.
 Press a cover to see the songs and the edition of the album. There you can play the songs, get a better copy, correct a
 wrong match, or remove the album.
 
-Beside the songs are facts about the edition, links to other services, and the credits. Press a name to see all songs of
-that person. "Show all tags" in the "More" menu lists the tags of each song, in the file and in the database, marks the
+Beside the songs are facts about the edition, the [files that came along](import.md#booklets-logs-and-cue-sheets), links to
+other services, and the credits. Press a name to see all songs of that person. "Show all tags" in the "More" menu lists the tags of each song, in the file and in the database, marks the
 differences, and names the other versions of the song in your library. In the same menu, "Open in player" starts
 [your own player](services.md#your-own-player), and "Show back cover and booklet" shows the
 [other pictures](services.md#pictures) of the release.
@@ -76,7 +76,8 @@ also has the heart. "Most stars first" sorts the albums.
   <img src="../.github/assets/inbox/dark.png" alt="The Inbox section: three albums that are ready to import, each with the buttons Play, Choose a match and Import" width="1920">
 </picture>
 
-The Inbox lists the folders to import. "Play" lets you hear a folder first.
+The Inbox lists the folders, [zips](import.md#zips) and [loose songs](import.md#loose-songs) to import. "Play" lets you hear
+a folder or a song first.
 
 - "Import" works like `tunedex import --auto`: it takes sure matches only.
 - "Choose a match" is for the other albums. It shows the MusicBrainz releases with their songs. It is the page's form of
@@ -84,10 +85,11 @@ The Inbox lists the folders to import. "Play" lets you hear a folder first.
   cost it points, and why it is higher in the list than one with [nearly the same score](commands.md#album-matches). If
   MusicBrainz lacks the album, "Copy the song list" and "Add it to MusicBrainz" help you to add it.
 - "Import anyway" takes a folder with [damaged songs](import.md#damaged-songs) as it is.
+- "Import by the album tags" is for a folder with [songs of several albums](import.md#songs-of-several-albums-in-one-folder).
 - "Import options" has the options of [`tunedex import`](import.md). They count for the next import only.
 - "Remove from the list" hides a folder for good, also from the [automatic import](import.md#automatic-import).
 - "Delete the files" moves a folder to the trash.
-- "Other folders" imports any folder by its path, and imports a folder of your sources again.
+- "Other folders" imports any folder, zip or song by its path, and imports a folder of your sources again.
 - "Show again" brings back the downloads that you took off the list. They are at the end of the Inbox.
 
 ### The queue

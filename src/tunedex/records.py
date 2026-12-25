@@ -18,6 +18,7 @@ from copy import deepcopy
 from pathlib import Path
 
 VERSION = 1
+NAMES = "TUNEDEX_NAMES"  # For beets: `names`.
 VARIABLE = "TUNEDEX_RECORDS"  # For beets: the number of the open output, and the lock file.
 
 ENDS = ("done", "found", "skip", "unchanged", "failed")  # "found" is the "done" of a preview.
@@ -64,7 +65,7 @@ DATA = {
     "inbox --trash": {"removed": [], "dry_run": False},
     "inbox --clear": {"removed": [], "dry_run": False},
     "config": {"settings": {}},
-    "replaced": {"files": [], "covers": []},
+    "replaced": {"files": [], "covers": [], "extras": []},
     "replaced --restore": {"restored": [], "dry_run": False},
     "replaced --delete": {"deleted": [], "dry_run": False},
     "hi-res": {"albums": []},
@@ -99,6 +100,8 @@ DATA = {
     "stats": {"songs": 0, "seconds": 0, "bytes": 0, "by": {}},
     "album info": {"album": None, "songs": []},
 }
+
+names: dict[str, str] = {}  # Of a folder that is only there for this run: the file that the person knows, such as its zip.
 
 secrets: set[str] = set()  # The keys that were read from the settings: never in a record.
 
@@ -198,7 +201,7 @@ def for_beets() -> dict:
     """The options of subprocess.Popen that give beets the channel."""
     if _channel is None or _channel.output < 0:
         return {}
-    return {"pass_fds": (_channel.output,), "env": os.environ | {VARIABLE: f"{_channel.output}:{_channel.lock}"}}
+    return {"pass_fds": (_channel.output,), "env": os.environ | {VARIABLE: f"{_channel.output}:{_channel.lock}", NAMES: json.dumps(names)}}
 
 
 def join() -> None:
@@ -207,13 +210,19 @@ def join() -> None:
     if value := os.environ.pop(VARIABLE, ""):
         output, _, lock = value.partition(":")
         _channel = Channel(int(output), lock)
+    names.update(json.loads(os.environ.pop(NAMES, "{}")))
+
+
+def called(path: Path | str) -> str:
+    """How the person knows this path: see `names`."""
+    return next((names[str(one)] for one in (Path(path), *Path(path).parents) if str(one) in names), str(path)) if names else str(path)
 
 
 def progress(step: str, path: Path | str | None = None, done: int | None = None, total: int | None = None) -> None:
     """`path`: the album folder or the song; None for a step of the whole task."""
     assert step in STEPS, step
     if _channel:
-        _channel.write({"type": "progress", "step": step, "path": None if path is None else str(path), "done": done, "total": total})
+        _channel.write({"type": "progress", "step": step, "path": None if path is None else called(path), "done": done, "total": total})
 
 
 def problem(name: str, path: Path | str | None = None, text: str = "") -> None:
@@ -221,7 +230,7 @@ def problem(name: str, path: Path | str | None = None, text: str = "") -> None:
     assert name in PROBLEMS, name
     _run.problems += 1
     if _channel:
-        _channel.write({"type": "problem", "problem": name, "path": None if path is None else str(path), "text": clean(text)})
+        _channel.write({"type": "problem", "problem": name, "path": None if path is None else called(path), "text": clean(text)})
 
 
 def note(kind: str, text: str) -> None:

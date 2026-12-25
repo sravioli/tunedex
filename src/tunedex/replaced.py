@@ -8,6 +8,7 @@ name), whether the track is a vinyl rip, and what the check of its audio found.
 from __future__ import annotations
 
 import errno
+import filecmp
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ from beets.util import prune_dirs
 
 from .care import Sums, sums_path
 from .config import write_whole
+from .fields import extras as extras_of
 from .fields import marks, original
 from .playlist import title_key
 from .scan import audio_files
@@ -122,6 +124,62 @@ def covers(folder: Path) -> list[Path]:
     return [path for name, entry in read_record(folder).items() if entry.get("cover") and (path := folder / name).is_file()]
 
 
+def extras(folder: Path) -> dict[Path, Path]:
+    """The files in `folder` that had come along with an album, each with the place that the folder of that album had here."""
+    return {path: path.parents[len(Path(entry["extra"]).parts) - 1] for name, entry in read_record(folder).items()
+            if entry.get("extra") and (path := folder / name).is_file()}
+
+
+def free_name(source: Path, folder: Path, name: str) -> str:
+    """The name for `source` in `folder`: `name`, or another one if a file has it that is not the same."""
+    target = Path(name)
+    stem, number = target.stem, 1
+    while os.path.lexists(folder / target) and not ((folder / target).is_file() and filecmp.cmp(source, folder / target, shallow=False)):
+        target = target.with_stem(f"{stem}.{number}")
+        number += 1
+    return str(target)
+
+
+def move_extras(source: Path, folder: Path, names: list[str]) -> list[str]:
+    """Move what came along with an album to its new folder. Returns the names there."""
+    now = []
+    for name in names:
+        old = source / name
+        if source != folder and old.is_file():
+            new = free_name(old, folder, name)
+            (folder / new).parent.mkdir(parents=True, exist_ok=True)
+            _move(old, folder / new)  # Over the same file, if it is there.
+            _prune(old.parent, source)
+            name = new
+        if (folder / name).is_file():
+            now.append(name)
+    return list(dict.fromkeys(now))
+
+
+def set_extras(album: Album, names: list[str]) -> None:
+    if names != extras_of(album):
+        album["extras"] = json.dumps(names, ensure_ascii=False)
+        album.store(inherit=False)
+
+
+def restore_extras(library: Library, root: Path, folder: Path, paths: list[Path]) -> list[Path]:
+    """Bring back what had come along with albums that are here again. Returns the files that stay in `folder`, as their album is not here."""
+    record, tracks, homeless = read_record(folder), Tracks(library.items()), []
+    for path in paths:
+        entry = record[str(path.relative_to(folder))]
+        place = (root / original_path(path, folder, record)).parents[len(Path(entry["extra"]).parts) - 1]
+        number = tracks.album_at.get(place) or tracks.album_of.get(entry.get("album"))
+        if number is None:
+            homeless.append(path)
+            continue
+        album = library.get_album(number)
+        target = Path(os.fsdecode(album.item_dir()))
+        name = free_name(path, target, entry["extra"])
+        put_back(folder, path, target / name)
+        set_extras(album, list(dict.fromkeys([*extras_of(album), name])))
+    return homeless
+
+
 def put_back(folder: Path, kept: Path, target: Path) -> None:
     """Move a file out of `folder` to `target`, and forget it."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +258,7 @@ def remove(library: Library, root: Path, folder: Path, album: Album) -> None:
     record = read_record(folder)
     # beets deletes nothing outside the library: that is a source of an import that was cut off.
     songs = [item for item in album.items() if item.filepath.is_relative_to(root)]
-    cover = album.art_filepath
+    cover, names = album.art_filepath, extras_of(album)
     undo: list[tuple[Path, Path]] = []
     kept: list[tuple[Path, dict | None]] = []
     try:
@@ -218,6 +276,10 @@ def remove(library: Library, root: Path, folder: Path, album: Album) -> None:
         if cover and cover.is_relative_to(root) and cover.is_file():
             keep(cover, root, folder, cover=True, album=album.mb_albumid or "")
     for parent in {item.filepath.parent for item in songs}:
+        for path in (path for name in names if (path := parent / name).is_file()):
+            with suppress(OSError):
+                keep(path, root, folder, extra=str(path.relative_to(parent)), album=album.mb_albumid or "")
+                _prune(path.parent, parent)
         prune_dirs(os.fsencode(parent), os.fsencode(root), clutter=config["clutter"].as_str_seq())
 
 

@@ -9,6 +9,7 @@ SOURCE is one of these:
 - a folder of artist folders (`Artist/Album/track.flac`)
 - one artist folder
 - one album folder
+- one song, or [a zip](#zips)
 
 tunedex copies the files and does not change the source, so torrents keep seeding. It skips the album folders that are
 still downloading (with `.!qB`, `.part` or `.crdownload` files).
@@ -28,6 +29,7 @@ the `.replaced` folder of the library, and [you can put it back](library.md#undo
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). This is slower.                    |
 | `--force`       | Import albums again that are already in your library (see below).              |
 | `--damaged`     | Also import folders with damaged songs (see below).                            |
+| `--by-tags`     | Sort the songs of a folder by the album in their tags (see below).             |
 | `--move`        | Move the files instead of copying them.                                        |
 | `--partial`     | Accept folders that hold only some songs of each album (see below).            |
 | `--only FOLDER` | Import only this album folder of SOURCE. Repeat the option for more folders.   |
@@ -66,6 +68,36 @@ imported.
 
 Put a good copy of the song in the folder, and the next import takes it. To import the folder as it is, use `--damaged`, or
 "Import anyway" on the page. tunedex remembers the result, so it does not decode the same files again.
+
+### Songs of several albums in one folder
+
+With `--by-tags`, tunedex sorts the songs of a folder by the artist and album in their tags, and looks for the match of
+each album. The Inbox offers "Import by the album tags" for such folders. If the folder has only some songs of each album,
+use `--partial` too: without it, missing songs make a match unsure. Albums without a sure match keep the folder in the
+Inbox. Logs and booklets stay in the source, because nobody knows whose they are. You cannot use it with `--release`.
+
+### Zips
+
+A zip with songs in a source folder is in the Inbox like a folder. tunedex unpacks it into its own data folder for the time
+of the import. The zip stays as it is, also with `--move`, and is not offered again.
+
+tunedex unpacks only songs, pictures and texts. It refuses the whole zip, and says why, in these cases:
+
+- A file in it would go to another folder, or is a link.
+- It is encrypted or broken.
+- It has more than 2000 files, or more than 10 GB.
+- It does not fit on the disk.
+
+## Booklets, logs and cue sheets
+
+An import also copies these files, without a change:
+
+- `.pdf`, `.log`, `.cue` and `.txt` files beside the songs
+- those, pictures and `.m3u` files in a folder named Scans, Artwork or Booklet
+
+They follow the album when its folder gets another name. When you remove the album, they go to the `.replaced` folder, and
+[come back](library.md#undo) with it. Files of an album that you have already come along only with `--force`, or with a
+better copy.
 
 ## Tags
 
@@ -128,6 +160,11 @@ is not in your library yet, the songs wait, and `tunedex import --skipped` offer
 
 The folder can hold another copy of a song that the album has (same title, version and length). tunedex then does not
 ask you to choose, whatever edition the tags name.
+
+### Loose songs
+
+A song beside album folders is in the Inbox by itself. If its tags name an album that is there too, or one of your library
+that lacks it, it goes into that album. If not, tunedex imports it as the release that it belongs to, such as its single.
 
 ### Songs tagged as a single
 

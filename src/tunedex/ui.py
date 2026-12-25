@@ -73,8 +73,8 @@ from .playlist import (
     search_words,
     song_id,
 )
-from .replaced import Tracks, covers, files, original_path, read_record, replaced_dir
-from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, is_video
+from .replaced import Tracks, covers, extras, files, original_path, read_record, replaced_dir
+from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, is_video, is_zip
 from .spectrum import SECONDS, Verdicts, start_of
 from .text import VERSIONS
 
@@ -103,7 +103,7 @@ AUDIO_KINDS = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
 MAX_BODY = 32 * 1024 * 1024  # A playlist CSV is the largest.
 
 # What the forms of the page may pass on: per command, its flags and its options with fixed values.
-IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is", "notify", "damaged")
+IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is", "notify", "damaged", "by-tags")
 TOOLS = {
     "check": (("fast",), {}),
     "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
@@ -465,7 +465,7 @@ class Site:
             "albums": albums, "suspects": suspects, "unchecked": unchecked,
             "files": self.files_by_time(),
             "waiting": self.with_ready(inbox.waiting(self.library_db, self.sources, have, automatic)), "looking": self.looking(),
-            "hidden": [{"folder": str(folder), "name": folder.name} for folder in inbox.hidden_folders(self.library_db) if folder.is_dir()],
+            "hidden": [{"folder": str(folder), "name": folder.name} for folder in inbox.hidden_folders(self.library_db) if folder.exists()],
             "hiddenDownloads": self.hidden_downloads(),
             "left": self.left(have), "job": self.job_state(number, known),
             "replaced": self.replaced(), "rules": self.rules(), "wanted": self.wanted(),
@@ -573,8 +573,9 @@ class Site:
     def replaced(self) -> list[dict]:
         """The replaced files, per album folder, with what the library has in their place."""
         folder = replaced_dir(self.library_db)
-        found, pictures = files(folder), covers(folder)
-        if not (found or pictures) or not self.library_db.exists():
+        # What is no song, with the folder of its album here.
+        found, others = files(folder), {path: path.parent for path in covers(folder)} | extras(folder)
+        if not (found or others) or not self.library_db.exists():
             return []
         record, tracks = read_record(folder), Tracks(self.items())
         albums: dict[Path, dict] = {}
@@ -592,16 +593,17 @@ class Site:
                                    "now_id": now.id if now else None})
             album["size"] += stat.st_size
             album["when"] = max(album["when"], stat.st_ctime)  # When it was moved here.
-        library = self.open_library() if pictures else None
-        for path in pictures:
+        library = self.open_library() if others else None
+        for path, home in others.items():
             entry = record[str(path.relative_to(folder))]
             of = next(iter(library.albums([MatchQuery("mb_albumid", entry["album"])])), None) if library and entry.get("album") else None
             with suppress(FileNotFoundError):
                 stat = path.stat()
-                album = albums.setdefault(path.parent, {
-                    "folder": str(path.parent.relative_to(folder)), "artist": of.albumartist if of else "",
-                    "album": of.album if of else path.parent.name, "files": [], "size": 0, "when": 0})
-                album["files"].append({"path": str(path.relative_to(folder)), "title": "Cover", "quality": "", "size": stat.st_size, "now": "", "now_id": None, "cover": True})
+                album = albums.setdefault(home, {
+                    "folder": str(home.relative_to(folder)), "artist": of.albumartist if of else "",
+                    "album": of.album if of else home.name, "files": [], "size": 0, "when": 0})
+                album["files"].append({"path": str(path.relative_to(folder)), "title": "Cover" if entry.get("cover") else entry["extra"], "quality": "",
+                                       "size": stat.st_size, "now": "", "now_id": None, "cover": True})  # `cover`: no song.
                 album["size"] += stat.st_size
                 album["when"] = max(album["when"], stat.st_ctime)
         return sorted(albums.values(), key=lambda album: -album["when"])
@@ -839,8 +841,9 @@ class Site:
         return folders
 
     def start_import(self, body: dict) -> None:
-        path = body.get("path") and there(str(body["path"])).resolve()
-        if path:  # Any folder that the person typed. It is checked again when it comes from the queue.
+        typed = Path(str(body.get("path") or "").strip()).expanduser()
+        path = body.get("path") and there(str(body["path"]), file=typed.is_file()).resolve()
+        if path:  # Any folder, zip or song that the person typed. It is checked again when it comes from the queue.
             check_paths(self.library, [path], None)
             if not (folders := [str(folder) for folder in albums_of([path])]):
                 raise ValueError(f"no music in {path}")
@@ -931,7 +934,7 @@ class Site:
         if tool == "replaced":
             folder, action = replaced_dir(self.library_db), body["action"]
             paths = [str(path) for path in body["paths"]]
-            known = {str(path.relative_to(folder)) for path in (*files(folder), *covers(folder))}
+            known = {str(path.relative_to(folder)) for path in (*files(folder), *covers(folder), *extras(folder))}
             if action not in ("restore", "delete") or not paths or not set(paths) <= known:
                 raise ValueError("not a replaced file")
             return self.run_commands(action, [tool, self.named, "--yes", *(f"--{action}={path}" for path in paths)])
@@ -1209,17 +1212,17 @@ class Site:
             return {"error": str(exc), "meant": exc.meant, "wrong": exc.wrong}
 
     def waiting_folder(self, name: str) -> Path | None:
-        """A folder of a source, or one that an import skipped. No other folder."""
+        """A folder or a loose song of a source, or one that an import skipped. No other one."""
         folder = Path(name).resolve()
         inside = any(folder.is_relative_to(source.resolve()) for source in self.sources)
-        return folder if name and folder.is_dir() and (inside or Path(name) in (*inbox.skipped(self.library_db), *inbox.damaged(self.library_db))) else None
+        return folder if name and (folder.is_dir() or folder.is_file() and folder.suffix.lower() in AUDIO_EXTENSIONS) and (inside or Path(name) in (*inbox.skipped(self.library_db), *inbox.damaged(self.library_db))) else None
 
     def folder_songs(self, folders: list[str]) -> list[dict]:
         """The songs of folders that wait to be imported, to hear them first."""
         found = []
         for at, name in enumerate(self.check_folders(folders)):
             folder = Path(name).resolve()
-            for path in audio_files(folder):
+            for path in audio_files(folder) if not is_zip(folder) else ():
                 with suppress(OSError, UnreadableFileError):
                     tags = MediaFile(path)
                     if path.is_relative_to(folder) and not is_video(path):  # Not a link to somewhere else.
@@ -1232,7 +1235,7 @@ class Site:
         """The cover of a folder that waits to be imported."""
         if not (folder := self.waiting_folder(name)):
             return None
-        paths = sorted(path for path in folder.iterdir() if path.is_file())
+        paths = sorted(path for path in folder.iterdir() if path.is_file()) if folder.is_dir() else [folder]
         pictures = [path for path in paths if path.suffix.lower() in (".jpg", ".jpeg", ".png")]
         named = [path for path in pictures if path.stem.lower() in ("cover", "folder", "front")]
         for path in [*named, *pictures, *[path for path in paths if path.suffix.lower() in AUDIO_EXTENSIONS][:1]]:

@@ -46,6 +46,11 @@ def marks(item: Item) -> dict:
     return {name: item[name] for name in MARKS if item.get(name)}
 
 
+def extras(album: Album) -> list[str]:
+    """The files that came along with an album: their names in its folder, such as "Scans/back.jpg"."""
+    return json.loads(album.get("extras") or "[]")
+
+
 def open_library(library: Path, library_db: Path) -> Library:
     """The library with the types of our fields. beets has them from its plugins, which are not loaded here."""
     if not TYPES.items() <= Item._types.items():

@@ -13,7 +13,7 @@ from . import ask, auto, discography, records, soulseek, strays
 from .config import Failed, verdicts_path
 from .importer import damaged_songs, pending_albums, read_damage, skipped_albums
 from .playlist import Wanted, title_key
-from .scan import albums_of, audio_files, need_sources, still_downloading
+from .scan import albums_of, audio_files, is_zip, need_sources, still_downloading, zip_songs
 from .spectrum import Verdicts
 
 
@@ -30,7 +30,7 @@ def source_folders(sources: list[Path], library_db: Path) -> list[Path]:
 
 def damaged(library_db: Path) -> list[Path]:
     """The folders that an import left for their damaged songs, also if those are other files by now."""
-    return [Path(name) for name, songs in read_damage(library_db).items() if any(song["error"] for song in songs.values()) and Path(name).is_dir()]
+    return [Path(name) for name, songs in read_damage(library_db).items() if any(song["error"] for song in songs.values()) and Path(name).exists()]
 
 
 def hidden_folders(library_db: Path) -> list[Path]:
@@ -59,13 +59,14 @@ def waiting(library_db: Path, sources: list[Path], have: list[strays.Album], aut
     downloading = [folder for folder in folders if still_downloading(folder)]
     _, pending = pending_albums([f for f in folders if f not in downloading], library_db)
     without_match = set(skipped(library_db))
-    read = [strays.known_folder(folder) for folder in pending]
+    zips = [folder for folder in pending if is_zip(folder)]
+    read = [strays.known_folder(folder) for folder in pending if folder not in zips]
     known = discography.releases_of(read, library_db, wait=False, look=look)
     for folder in read:
         folder.release = known.get(folder.path, folder.release)
     plan = strays.plan(read, have)
     downloads = discography.downloads_of(read, library_db)
-    rows = {folder.path: _row(folder, folder.path in without_match) for folder in (*plan.normal, *plan.incomplete)}
+    rows: dict[Path, dict] = {folder.path: _row(folder, folder.path in without_match) for folder in (*plan.normal, *plan.incomplete)}
     folders_by_path = {folder.path: folder for folder in (*plan.normal, *plan.incomplete)}
     for stray in plan.strays:
         target = strays.album_for(stray, [*have, *folders_by_path.values()])
@@ -81,6 +82,8 @@ def waiting(library_db: Path, sources: list[Path], have: list[strays.Album], aut
                 "joins": f"{target.artist} – {target.name}" if target else "",
                 "extra": [track.title for track in stray.tracks], "holes": [],
                 "parts": {str(stray.path): [track.title for track in stray.tracks]} if target else {}}
+    for path in zips:  # Only its import looks inside.
+        rows[path] = _row(strays.known_folder(path), path in without_match) | {"tracks": zip_songs(path), "zip": True}
     # The numbers in the files may be those of a longer edition: these albums are complete.
     for path in known:
         if path in rows:
@@ -101,7 +104,8 @@ def _row(folder: strays.Album, without_match: bool) -> dict:
     return {"name": folder.path.name, "folders": [str(folder.path)], "artist": folder.artist, "album": folder.name,
             "tracks": len(folder.tracks), "holes": hole_names(folder), "extra": [], "joins": "",
             "parts": {},  # The folders that hold only songs for the album, with their titles.
-            "skipped": without_match, "downloading": False}
+            "skipped": without_match, "downloading": False, "zip": False,
+            "albums": folder.albums}  # By the tags of the songs.
 
 
 def hole_names(album: strays.Album) -> list[str]:
@@ -112,7 +116,7 @@ def hole_names(album: strays.Album) -> list[str]:
 
 def states(library: Path, library_db: Path, sources: list[Path], look: bool = True) -> list[dict]:
     """Every folder with its state: new, skipped, damaged, downloading or hidden."""
-    found = [{"path": str(folder), "state": "hidden"} for folder in hidden_folders(library_db) if folder.is_dir()]
+    found = [{"path": str(folder), "state": "hidden"} for folder in hidden_folders(library_db) if folder.exists()]
     for row in waiting(library_db, sources, strays.library_albums(library_db, library), look=look):
         state = "downloading" if row["downloading"] else "damaged" if row["damaged"] else "skipped" if row["skipped"] else "new"
         found += [{"path": path, "state": state} for path in row.get("folders") or [row["path"]]]

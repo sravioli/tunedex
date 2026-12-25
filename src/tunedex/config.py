@@ -77,7 +77,7 @@ def make_config(
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
     partial: bool = False, incomplete: bool = False,
     chosen: bool = False, as_is: bool = False, target: int = 0,
-    rematch: bool = False, sources: Iterable[str] = (),
+    rematch: bool = False, sources: Iterable[str] = (), by_tags: bool = False,
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
@@ -100,6 +100,8 @@ def make_config(
         plugin_names += ["quality_upgrade", "importsource"]
     if not preview:
         plugin_names += [
+            # keep_extras: booklets, logs and cue sheets come along with the songs, and follow them.
+            "keep_extras",
             # more_tags: writers, producers, performers and other credits, which beets does not read.
             "more_tags",
             # mbsync: `beet mbsync` brings the tags of albums that are in the library up to date.
@@ -205,6 +207,8 @@ quality_upgrade:
 
 import:
   autotag: {"no" if as_is else "yes"}
+  # --by-tags: a folder with songs of several albums. beets then remembers the songs, not the folder.
+  group_albums: {"yes" if by_tags else "no"}
   copy: no
   move: {move_files}
   reflink: {reflink}
