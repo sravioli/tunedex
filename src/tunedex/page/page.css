@@ -13,8 +13,9 @@ svg.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 
 html{--bar:0px}html:has(#player:not([hidden])){--bar:89px;scroll-padding-bottom:100px} /* The height of the player. */
-#side{position:sticky;z-index:4;top:0;height:calc(100dvh - var(--bar));overflow:auto;display:flex;flex-direction:column;gap:4px;padding:12px 8px;background:var(--sidebar)}
-.brand{padding:8px;font-size:16px;line-height:24px;font-weight:500}
+#side{position:sticky;z-index:4;top:0;height:calc(100dvh - var(--bar));overflow:auto;display:flex;flex-direction:column;gap:4px;padding:56px 8px 12px;background:var(--sidebar)}
+.brand{position:fixed;z-index:5;inset:0 auto auto 0;width:256px;height:56px;padding:8px 8px 0 16px;display:flex;align-items:center;justify-content:space-between;font-size:16px;line-height:24px;font-weight:500;background:var(--sidebar)}
+:root:not(.dark) .to-light,.dark .to-dark{display:none}
 #nav{display:grid;gap:4px;flex:1;align-content:start}
 #nav a{display:flex;gap:8px;align-items:center;padding:8px;border-radius:8px}
 #nav a:hover,#nav a[aria-current]{background:var(--sidebar-accent)}
@@ -174,7 +175,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   .covers{grid-template-columns:1fr 1fr;gap:20px}
   .item{flex-wrap:wrap}.item>.text{flex-basis:calc(100% - 80px)}.item>.actions{flex-basis:100%;gap:8px}
   .columns>:first-child,.columns>.panel{flex:1 1 100%}.top>.art{width:169px}.top>div{flex-basis:100%}
-  .brand{display:none}
+  .brand{position:static;width:auto;border-bottom:1px solid var(--border);padding:8px 8px 8px 16px}
   #side{position:fixed;z-index:4;inset:auto 0 0;height:auto;padding:0;gap:0;flex-direction:column-reverse;overflow:visible}
   #nav{grid-template-columns:repeat(5,1fr);width:100%;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:0;border-top:1px solid var(--border)}
   #nav a{flex-direction:column;gap:4px;padding:8px 4px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}

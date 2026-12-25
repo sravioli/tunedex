@@ -652,6 +652,31 @@ def test_the_buttons_of_the_player_have_names():
     assert re.findall(r'type="range"[^>]*aria-label="(\w+)"', player) == ["Position", "Volume"] and 'id="lyrics"' in html
 
 
+def test_the_theme_can_be_switched():
+    """The button chooses the other theme and keeps it. Back at the computer's theme, the page follows the computer again."""
+    code = """
+    const vm = require('node:vm'), script = require('node:fs').readFileSync(0, 'utf8'), kept = {}, seen = [];
+    const open = (matches, blocked) => {
+      const on = {}, names = new Set(), system = {matches, addEventListener: (_, run) => { on.change = run; }};
+      const classList = {contains: name => names.has(name), toggle: (name, yes) => { if (yes) names.add(name); else names.delete(name); }};
+      const no = () => { throw new Error('blocked'); };
+      const localStorage = blocked ? {getItem: no, setItem: no, removeItem: no}
+        : {getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: key => { delete kept[key]; }};
+      vm.runInNewContext(script, {localStorage, matchMedia: () => system, document: {documentElement: {classList}, addEventListener: (_, run) => { on.click = run; }}});
+      const look = () => seen.push(names.has('dark'));
+      look();
+      return {click: hit => { on.click({target: {closest: () => hit}}); look(); }, system: dark => { system.matches = dark; on.change(); look(); }};
+    };
+    const first = open(true); first.click(null); first.click({}); first.system(false); first.system(true);
+    const second = open(true); second.click({}); second.system(false);
+    open(true, true).click({});
+    console.log(JSON.stringify([seen, kept]));"""
+    result = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30, input=(ui.PAGE / "theme.js").read_text())
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [[True, True, False, False, False] + [False, True, False] + [True, False], {}]
+    assert "Switch between light and dark" in Names((ui.PAGE / "index.html").read_text()).found
+
+
 def test_compare_needs_a_song_in_the_library():
     code = "unfolded.add('r1'); const [r] = state.replaced; r.files[1].now_id = null; return pages.inbox('replaced');"
     names = Names(page(code, replaced=[old(1, "Showbiz")])).found

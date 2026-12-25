@@ -3,6 +3,9 @@
 `tunedex ui` opens the page in your browser. Each button runs a [command](commands.md) that you can also type. Only your
 computer can open the page, and the page never shows the saved keys.
 
+The page is light or dark, as your computer is set. The button with the sun or the moon switches to the other theme, and
+your browser remembers it. Press the button again to follow the computer.
+
 While you have no library, the page shows only a setup screen. It saves everything at once and then opens the Inbox.
 
 ## Library
