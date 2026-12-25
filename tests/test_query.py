@@ -1,0 +1,43 @@
+"""Searches by field (007)."""
+
+import pytest
+from test_tunedex import library_item
+
+from tunedex import fields, query
+
+
+@pytest.fixture
+def library(tmp_path):
+    root = tmp_path / "lib"
+    library = fields.open_library(root, tmp_path / "x.db")
+    for album, year, bits, title in (("Drones", 2015, 24, "Psycho"), ("Showbiz", 1999, 16, "Sunburn"), ("For Emma", 2007, 16, "Re:Stacks")):
+        item = library_item(root, title.replace(":", "-"), album=album, year=year, bitdepth=bits)
+        item.title = title
+        library.add_album([item])
+    song = library.items("Psycho").get()
+    song["producers"], song["plays"] = ["Robert John Lange"], 12
+    song.store()
+    return library
+
+
+@pytest.mark.parametrize(("text", "titles"), [
+    ("year:1990..1999", ["Sunburn"]), ("bitdepth:24", ["Psycho"]), ("-bitdepth:24 year+", ["Sunburn", "Re:Stacks"]), ("year-", ["Psycho", "Re:Stacks", "Sunburn"]),
+    ("drones, album:showbiz year+", ["Sunburn", "Psycho"]), ("Re:Stacks", ["Re:Stacks"]), ("re:stacks year:2007", ["Re:Stacks"]), ("title::^S", ["Sunburn"]),
+    ('producers:"john lange"', ["Psycho"]), ("plays:5..", ["Psycho"]), ("year:1800", []), ("muse year+", ["Sunburn", "Re:Stacks", "Psycho"])])
+def test_searches(library, text, titles):
+    assert [item.title for item in query.songs(library, text)] == titles
+
+
+@pytest.mark.parametrize(("text", "said", "meant"), [
+    ("yera:1995", "no field 'yera'", "year"), ("-bitdept:24", "no field 'bitdept'", "bitdepth"), ("Year:1995", "no field 'Year'", "year"),
+    ("yaer+", "no field 'yaer'", "year"), ("zzqqxx+", "to sort by", None), ("producer:vig", "no field", "producers"),
+    ('album:"Drones', "quotation mark", None), ("title::[", "not right", None), ("year:abc", "not right", None)])
+def test_wrong_searches_say_why(library, text, said, meant):
+    with pytest.raises(query.WrongQuery, match=said) as caught:
+        query.songs(library, text)
+    assert caught.value.meant == meant and (not meant or f"Did you mean '{meant}'?" in str(caught.value))
+
+
+def test_our_own_fields_lead_to_albums(library):
+    [song] = query.songs(library, "plays:1..")
+    assert song.get_album().album == "Drones"

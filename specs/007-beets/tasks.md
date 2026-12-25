@@ -16,10 +16,10 @@
 
 ## Phase 2: Foundation
 
-- [ ] T002 [P] Test in `tests/test_fields.py`: numbers and dates of our fields can be searched in ranges and sorted without a plugin; several names in one field (`\␀`) come apart; a database from before has none of them and is read; the test fails with a clear text if `Item._types` of beets is gone (research 3, FR-006)
-- [ ] T003 [P] Test in `tests/test_query.py`: the searches of research 4; an unknown field gives an error and the nearest name; `Re:Stacks` is a plain word; an open quotation mark, a wrong expression and `year:abc` are errors with words; a search over our own fields gives songs and their albums
-- [ ] T004 Add `src/tunedex/fields.py`: `TYPES` with `Song.rating`, `Song.favorite`, `Song.edited`, `Song.plays`, `Song.last_played`, `Song.artist_country`, `Song.source_path`, `Album.art_source` and `Album.extras` of `data-model.md`, `open_library`, `names`; `src/beetsplug/more_tags.py` takes its types from there (needs T002)
-- [ ] T005 Add `src/tunedex/query.py`: `check(text)` and `songs(library, text)`, with the exception for a wrong search (needs T003, T004)
+- [X] T002 [P] Test in `tests/test_fields.py`: numbers and dates of our fields can be searched in ranges and sorted without a plugin; several names in one field (`\␀`) come apart; a database from before has none of them and is read; the test fails with a clear text if `Item._types` of beets is gone (research 3, FR-006)
+- [X] T003 [P] Test in `tests/test_query.py`: the searches of research 4; an unknown field gives an error and the nearest name; `Re:Stacks` is a plain word; an open quotation mark, a wrong expression and `year:abc` are errors with words; a search over our own fields gives songs and their albums
+- [X] T004 Add `src/tunedex/fields.py`: `TYPES` with `Song.rating`, `Song.favorite`, `Song.edited`, `Song.plays`, `Song.last_played`, `Song.artist_country`, `Song.source_path`, `Album.art_source` and `Album.extras` of `data-model.md`, `open_library`, `names`; `src/beetsplug/more_tags.py` takes its types from there (needs T002)
+- [X] T005 Add `src/tunedex/query.py`: `check(text)` and `songs(library, text)`, with the exception for a wrong search (needs T003, T004)
 
 ## Phase 3: User Story 1 - Playlists follow the songs (P1)
 

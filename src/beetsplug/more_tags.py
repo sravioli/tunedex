@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from beets.dbcore import types
 from beets.plugins import BeetsPlugin
 from mediafile import (
     ASFStorageStyle,
@@ -25,6 +24,8 @@ from mediafile import (
     StorageStyle,
 )
 
+from tunedex.fields import ALBUM_TYPES, SERVICES, TYPES
+
 # Field: the relations of MusicBrainz, the tag, and how MP3 files hold it. The names are those of Picard.
 CREDITS = {
     "producers": (("producer",), "PRODUCER", MP3ListPeopleStorageStyle("TIPL", involvement="producer")),
@@ -34,7 +35,6 @@ CREDITS = {
     "conductors": (("conductor",), "CONDUCTOR", MP3ListStorageStyle("TPE3")),
     "performers": (("performer", "instrument", "vocal", "performing orchestra"), "PERFORMER", MP3ListDescStorageStyle("PERFORMER")),
 }
-SERVICES = ("discogs", "bandcamp", "spotify", "deezer", "tidal")  # Those of `external_ids` in the beets configuration.
 
 
 def performer(relation) -> str:
@@ -63,7 +63,8 @@ def writers(recording) -> dict:
 
 
 class MoreTagsPlugin(BeetsPlugin):
-    item_types: ClassVar = {field: types.MULTI_VALUE_DSV for field in CREDITS} | {f"{service}_album_id": types.STRING for service in SERVICES}
+    item_types: ClassVar = TYPES
+    album_types: ClassVar = ALBUM_TYPES
 
     def __init__(self) -> None:
         super().__init__()
