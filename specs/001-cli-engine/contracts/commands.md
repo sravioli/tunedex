@@ -1,6 +1,6 @@
 # Contract: commands and options
 
-All commands on a library have `--library DIR` (default: `library` in the settings), but not `auto`, `config` and
+All commands on a library have `--library DIR` (default: `library` in the settings), but not `auto`, `config`, `server` and
 `setup`, which work with the settings themselves. All but `ui` and `setup` have `--json`. All have `-h`. `tunedex -V` prints the version. "Old" is version 0.4.0.
 
 A command that needs a library with a tunedex database refuses without one, as now.
@@ -45,7 +45,7 @@ An old form in the first column that differs from the second one prints the new 
 | `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--damaged`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
 | `check` | `--fast` |
 | `download` | `--only SONG`: a song of the last search, without a new one, or of `--from` or `--suspects`; with `--repair` the ID of an album. `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
-| `discography` | `--download ID` or `albums` |
+| `discography` | `--download ID` or `albums`; without ARTIST `--all`, with it `--eps` and `--singles` |
 | `album rematch` | `--release ID`, `--jobs` |
 | `album remove` | `--yes` |
 | `dedupe` | `--dry-run`, `--force`, `--yes`, `--keep`, `--prefer`, `--no-fingerprint` |
@@ -60,7 +60,7 @@ An old form in the first column that differs from the second one prints the new 
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
 | `discover` | `--hide ID`, `--show ID`, `--hidden`, `--save ID`, `--unsave ID` or `--saved` |
-| `playlist` | `--output`, `--name`, `--yes`; `--smart`; `--listenbrainz` ([003](../../003-discover/contracts/commands.md)); `--mix MINUTES` with `--rule QUERY` ([007](../../007-beets/contracts/commands.md)) |
+| `playlist` | `--output`, `--name`, `--yes`; `--smart`; `--concert LINK`; `--listenbrainz` ([003](../../003-discover/contracts/commands.md)); `--mix MINUTES` with `--rule QUERY` ([007](../../007-beets/contracts/commands.md)) |
 | `phone` | `--push`, `--yes` ([005](../../005-phone/contracts/commands.md)) |
 
 Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run`
@@ -75,11 +75,12 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `check` | `--new-audio`, `--fine FILE`, `--not-fine FILE`, `--clean`, with it `--yes`, `--dry-run` |
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
-| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release`, `--song-list` |
+| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release`, `--also NAME`, `--song-list` |
 | `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `tags`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `search` | `--albums`, `--output FILE.csv`, `--save NAME` ([007](../../007-beets/contracts/commands.md)) |
-| `stats`, `album info`, `listens` | None of their own |
+| `stats`, `album info`, `listens`, `server` | None of their own |
+| `share` | `--yes` |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
 
@@ -98,8 +99,9 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `download`, for the missing songs that it found | Before it downloads | `--yes`, or `--list` to stop there |
 | `album remove`, `dedupe`, `replaced --delete`, `inbox --trash`, `inbox --clear` | Before it removes | `--yes`, or `--dry-run` |
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
-| `playlist` without CSV | For the export | A CSV, `--smart`, `--listenbrainz` or `--mix` |
+| `playlist` without CSV | For the export | A CSV, `--smart`, `--listenbrainz`, `--concert` or `--mix` |
 | `playlist --listenbrainz` and `playlist --mix`, if a playlist of the person has the same name | Before it replaces | `--yes`, or `--dry-run` |
+| `share` | Before it sends, after it says how many | `--yes` |
 | `phone --push` | Before it changes the phone | `--yes`, or `--dry-run` |
 | `setup` | For every setting | None: use `config` |
 

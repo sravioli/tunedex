@@ -284,3 +284,31 @@ def test_the_mount_of_a_phone_folder_behind_a_link(tmp_path, person, monkeypatch
     person(f"library={tmp_path}/lib", f"phone={tmp_path}/link")
     monkeypatch.setattr(Path, "is_mount", is_mount)
     assert config.phone_mount(tmp_path / "usb/Music") == tmp_path / "usb"
+
+
+def test_the_music_server(person):
+    good = {"subsonic": "http://localhost:4533/music", "emby": "https://home.lan", "plex": "http://[::1]:32400", "kodi": "http://kodi.lan:8080", "mpd": "localhost:6600"}
+    assert set(good) == set(config.SERVERS)
+    for server, url in good.items():
+        assert person(f"server={server}", f"server_url={url}")[0] == 0, server
+    for wrong in (["server_url="], ["server=kodi", "server_url=https://kodi.lan"], ["server=winamp"], ["server=plex"], *(
+            ["server=subsonic", f"server_url={url}"] for url in ("localhost:4533", "ftp://x", "http://", "http://me:pw@x", "http://x/?a=b", "http://x:99999", "http://x/#a"))):
+        code, _, err = person(*wrong)
+        assert code == 2 and err and "Traceback" not in err and (config.user_setting("server"), config.user_setting("server_url")) == ("mpd", "localhost:6600"), wrong
+    assert person("server=", "server_url=")[0] == 0 and config.user_setting("server") == ""
+
+
+def test_the_other_services(person):
+    assert person("translate_to=pt-BR", "artist_pictures=yes", "musicbrainz_user=me", "player=mpv --no-video")[0] == 0
+    for wrong in ("translate_to=italian language", "translate_to=../x", "artist_pictures=maybe", "player=mpv 'a"):
+        assert person(wrong)[0] == 2, wrong
+    assert config.user_setting("player") == "mpv --no-video" and config.user_setting("translate_to") == "pt-BR"
+
+
+def test_the_page_cannot_set_the_player(person):
+    """It is a command: any page in the browser that got through would start programs."""
+    from tunedex import ui
+    site = ui.Site(None, [], None)
+    with pytest.raises(ValueError, match="only the terminal"):
+        site.save_settings({"keep": "clean", "player": "rm -rf /"})
+    assert config.read_settings() == {} and "player" not in site.settings()["values"]

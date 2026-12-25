@@ -11,8 +11,10 @@ Every change runs a command of [commands.md](commands.md) through `POST /api/run
 | `POST /api/covers` | Candidates of one album, each with a number |
 | `POST /api/mark` | `{"song": ID}` or `{"album": ID}` with `rating` or `favorite`. Refused while a task runs |
 | `GET /cover?candidate=` | The small picture of one of these. No other address is ever fetched |
-| `POST /api/translate` | Lines of a song |
-| `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command |
+| `POST /api/translate` | The song as for `GET /api/lyrics`: `lines`, a translation for each line of its lyrics. The page sends no text of its own. The answer is kept in memory only |
+| `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command. The player gets a playlist with the songs of the album (`beets-*.play.m3u8`, the same file each time): with a folder, `xdg-open` would start a file manager |
+| `POST /api/scans` | `{"album": ID}`: `scans`, the pictures of its release at the Cover Art Archive but for the front (what, note, small, large). Only after a press, kept for 30 days |
+| `POST /api/picture` | With `library`: refused unless `artist_pictures` is `yes` |
 
 "Save the list of albums" is on the page "Numbers" and runs `search --albums --output` (`search` in `TOOLS`).
 
@@ -27,4 +29,4 @@ Where things are:
 - **Discover**: "Albums you lack" as a tab.
 - **Playlists**: one row for each smart playlist with its rule, "A mix", "From a concert", "Update plays".
 - **Maintenance**: "Find covers", "Tags changed elsewhere", "Clean up leftover files", "Share". "Check of the library" lists "Leftover files" and "The sound has changed", the second with "It's fine" at each song.
-- **Settings**: "Music server", "Preferred editions", "Other services".
+- **Settings**: "Music server", "Preferred editions", "Other services". "Ask it now" runs `server`. What `notes` of a result say is in the box of the task.

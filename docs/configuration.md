@@ -36,6 +36,19 @@ slskd" tries its address and key before you save.
 | `prefer_country`    | Countries whose releases you prefer in [`album matches`](commands.md#album-matches), as codes, the best first, such as `GB,XE`. `XE` is Europe.                            |
 | `prefer_original`   | `yes`: there, prefer the first edition of an album.                                                                                                                        |
 | `genius_token`      | Your token for Genius, the last source of [lyrics](import.md#lyrics).                                                                                                      |
+| `server`            | Your [music server](services.md#music-server), `subsonic`, `emby`, `plex`, `kodi` or `mpd`. It then hears of each change of the library.                                   |
+| `server_url`        | Its address, such as `http://127.0.0.1:4533`, or `localhost:6600` for `mpd`.                                                                                               |
+| `server_user`       | Your name there.                                                                                                                                                           |
+| `server_key`        | Your password, API key or token there.                                                                                                                                     |
+| `player`            | The command that ["Open in player"](services.md#your-own-player) starts. The default is `xdg-open`. The page cannot change it.                                             |
+| `artist_pictures`   | `yes`: show [pictures of the artists](services.md#pictures) in Library.                                                                                                    |
+| `acoustid_key`      | Your own API key of [AcoustID](services.md#acoustid), for `tunedex share acoustid`.                                                                                        |
+| `setlist_key`       | Your key of setlist.fm, for [playlists of concerts](playlists.md#playlists-of-concerts).                                                                                   |
+| `translator_key`    | Your key of Microsoft Translator, for [translated lyrics](services.md#translated-lyrics).                                                                                  |
+| `translate_to`      | The code of the language to translate to, such as `en`, `it` or `pt-BR`.                                                                                                   |
+| `discogs_token`     | Your token of [Discogs](services.md#bandcamp-and-discogs), to look for matches there too.                                                                                  |
+| `musicbrainz_user`  | Your name at MusicBrainz, for [your collection there](services.md#your-collection-at-musicbrainz).                                                                         |
+| `musicbrainz_token` | A token from your account there. Not your password.                                                                                                                        |
 
 Options that you type override the settings.
 

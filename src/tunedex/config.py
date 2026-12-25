@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import time
 import tomllib
 import urllib.parse
 import weakref
+from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 
@@ -75,18 +77,19 @@ def make_config(
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
     partial: bool = False, incomplete: bool = False,
     chosen: bool = False, as_is: bool = False, target: int = 0,
-    rematch: bool = False,
+    rematch: bool = False, sources: Iterable[str] = (),
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
     Without force every step keeps work already done, so a re-run changes nothing.
     """
-    yaml_force = "yes" if force else "no"
+    sources, yaml_force = [*filter(None, sources)], "yes" if force else "no"
+    # sources: "bandcamp" and "discogs", after the person asked for them. Never in an import that chooses by itself.
     # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
     # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
     # no_videos, first: a video named like a song is not imported.
     # title_retry: a very bad match is searched again without "(Remastered 2021)" etc.
-    plugin_names = ["no_videos", "musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
+    plugin_names = ["no_videos", "musicbrainz", *(["other_sources", *sources] if sources else []), *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
     # Without --force, a duplicate album replaces only the tracks it has in better
     # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
     # Either way, the replaced files go to replaced_dir, never deleted.
@@ -112,9 +115,9 @@ def make_config(
     plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
-    optional_plugins = ""
+    optional_plugins = f"discogs:\n  user_token: {json.dumps(user_setting('discogs_token'))}\n" if "discogs" in sources else ""
     if not preview:
-        optional_plugins = '''
+        optional_plugins += '''
 # Fetch full-size artwork (Cover Art Archive/iTunes originals, not thumbnails).
 # minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
 fetchart:
@@ -266,6 +269,33 @@ ignore: [".*", "*~", "System Volume Information", "lost+found", "*(HTOA)*"]
 '''
 
 
+# The links of releases that are not at MusicBrainz.
+BANDCAMP_LINK = re.compile(r"https://[a-z0-9-]+\.bandcamp\.com/(?:album|track)/[^\s/?#]+")
+DISCOGS_LINK = re.compile(r"https://(?:www\.)?discogs\.com/(?:[^\s?#]+/)?release/([0-9]+)[^\s/?#]*")
+
+
+def source_of(release: str) -> tuple[str, str]:
+    """The plugin of beets that knows this release, and the ID that it gives it. Two times nothing: MusicBrainz."""
+    if found := BANDCAMP_LINK.match(release):
+        return "bandcamp", found[0]
+    if found := DISCOGS_LINK.match(release):
+        need_source("discogs")
+        return "discogs", found[1]
+    return "", ""
+
+
+def need_source(name: str) -> None:
+    if name not in ("bandcamp", "discogs"):
+        raise ValueError(f"not bandcamp or discogs: {name}")
+    if name == "discogs" and not user_setting("discogs_token"):
+        raise ValueError("Discogs wants your token, from https://www.discogs.com/settings/developers. Save it with: tunedex config discogs_token=-")
+
+
+def elsewhere(release: str) -> str:
+    """The page of an album of the library that is from Bandcamp or Discogs. Nothing: it is from MusicBrainz, or has no release."""
+    return release if BANDCAMP_LINK.match(release) else f"https://www.discogs.com/release/{release}" if release.isdigit() else ""
+
+
 def load_beets(settings: str) -> None:
     """Load beets with these settings (`make_config`) and its plugins into this process, for what no beets command does.
     beets keeps both in globals, so only one set of plugins fits in a process."""
@@ -356,11 +386,15 @@ def user_sources() -> list[Path]:
     return [Path(folder) for folder in folders if folder]
 
 
-SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "phone_rule", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", *SECRETS)
+SECRETS = ("genius_token", "slskd_key", "server_key", "acoustid_key", "setlist_key", "translator_key", "discogs_token", "musicbrainz_token")  # Never shown by the page.
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "phone_rule", "listenbrainz_user", "slskd_url", "clear_downloads", "prefer_country", "prefer_original", "server", "server_url", "server_user", "player",
+            "translate_to", "artist_pictures", "musicbrainz_user", *SECRETS)
+NOT_FROM_THE_PAGE = ("player",)  # It is a command: the page must not start any program.
+SERVERS = ("subsonic", "emby", "plex", "kodi", "mpd")
 PREFERENCES = ("deluxe", "standard")
 QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
-CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no"), "prefer_original": ("yes", "no")}
+CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no"), "prefer_original": ("yes", "no"),
+           "server": SERVERS, "artist_pictures": ("yes", "no")}
 
 
 def write_whole(path: Path, text: str | bytes, mode: int | None = None) -> None:
@@ -471,6 +505,25 @@ def check_phone(phone: Path, library: Path, sources: list[Path], old: Path | Non
             raise ValueError(f"phone: the folder must be separate from `{name}`: {folder}")
 
 
+def check_server(server: str, url: str) -> None:
+    """Whether the address fits the kind of the music server."""
+    if not url:
+        raise ValueError("server_url is needed: the address of the music server")
+    if server == "mpd":
+        if not re.fullmatch(r"[\w.-]+:\d{1,5}", url):
+            raise ValueError("server_url must be a name with a port for mpd, such as localhost:6600")
+        return
+    try:
+        parts = urllib.parse.urlsplit(url)
+        right = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+    except ValueError:  # The port.
+        right = False
+    if not right or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("server_url must be an address such as http://127.0.0.1:4533, without a name, a password or a question mark")
+    if server == "kodi" and parts.scheme != "http":
+        raise ValueError("server_url must begin with http:// for kodi")
+
+
 def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | list[str]]:
     """These settings as they are saved, if they are right and fit those of `now`."""
     if unknown := [name for name in given if name not in SETTINGS]:
@@ -482,6 +535,15 @@ def checked(given: dict[str, str | list[str]], now: dict) -> dict[str, str | lis
         parts = urllib.parse.urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise ValueError("slskd_url must be an address such as http://127.0.0.1:5030")
+    if {"server", "server_url"} & set(given) and (server := given.get("server", now.get("server"))):
+        check_server(server, given.get("server_url", now.get("server_url") or ""))
+    if (language := given.get("translate_to")) and not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*", language):
+        raise ValueError("translate_to must be the code of a language, such as it, de or pt-BR")
+    if command := given.get("player"):
+        try:
+            shlex.split(command)
+        except ValueError as exc:
+            raise ValueError(f"player is not a right command: {exc}") from exc
     if re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", str(given.get("listenbrainz_user") or "").strip()):
         raise ValueError("listenbrainz_user is your name there, not your token. tunedex needs no token")
     values = dict(given)

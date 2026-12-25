@@ -11,11 +11,13 @@ license-files = [
 ]
 requires-python = ">=3.11.5"
 dependencies = [
+  "beetcamp>=0.26.0",
   "beets[lyrics,chroma,lastgenre,reflink]==2.15.0",
   "mutagen",
   "numpy",
   "pillow",
   "platformdirs",
+  "python3-discogs-client>=2.11",
   "requests",
   "send2trash",
   "tomlkit",

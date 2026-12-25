@@ -41,6 +41,7 @@ from . import (
     matches,
     missing,
     moved,
+    others,
     phone,
     playlist,
     records,
@@ -133,7 +134,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats", "listens"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats", "listens", "server", "share"),
 }
 
 
@@ -177,7 +178,9 @@ def command(name: str, summary: str, form=None):
             with records.recording(form(options) if callable(form) else form or name, json):
                 try:
                     prepare(check=name not in ("config", "setup"))  # Those correct a wrong value.
-                    return records.result(function(**options) or 0)
+                    with others.news_for_the_server(name, options.get("library")):
+                        code = function(**options) or 0
+                    return records.result(code)
                 except KeyboardInterrupt:  # Here, or Typer would take it.
                     print("\nInterrupted.", file=sys.stderr)
                     return records.result(130)
@@ -304,7 +307,7 @@ def import_command(
     also: Annotated[list[Path], typer.Option("--also", metavar="DIR", help="Another source folder, imported together with SOURCE (repeatable)")] = [],  # noqa: B006
     only: Annotated[list[Path], typer.Option("--only", metavar="FOLDER", help="Import only this album folder of SOURCE (repeatable)")] = [],  # noqa: B006
     release: Annotated[str, typer.Option("--release", metavar="ID", show_default=False, help=(
-        "Import the folder as this MusicBrainz release (ID or URL) without asking. Other folders given with it must hold songs "
+        "Import the folder as this MusicBrainz release (ID or URL), or as the one at this Bandcamp or Discogs link, without asking. Other folders given with it must hold songs "
         "of the same album"))] = "",
     as_is: Annotated[bool, typer.Option("--as-is", help="Import with the tags of the files, without a MusicBrainz match")] = False,
     damaged: Annotated[bool, typer.Option("--damaged", help="Import folders with damaged songs too. Without it, they are left out")] = False,
@@ -340,6 +343,8 @@ def import_command(
         if unknown := chosen - set(albums):
             raise WrongUse(f"--only: not an album folder of {', '.join(map(str, sources))}: {', '.join(map(str, sorted(unknown)))}")
         albums = [album for album in albums if album in chosen]
+    with wrong_use():
+        config.source_of(release)  # Discogs without a token.
     if release and len(albums) > 1 and not only:
         raise WrongUse("--release needs one album: choose its folder with --only.")
     run = import_and_notify if notify and not dry_run else importer.run
@@ -475,16 +480,26 @@ def download_command(
 
 
 @command("discography", "List the albums of an artist, or download them from Soulseek",
-         form=lambda options: "discography --download" if options["download"] else "discography")
+         form=marked("discography", "download", "all"))
 def discography_command(
-    artist: Annotated[str, typer.Argument(metavar="ARTIST", help="A name or a MusicBrainz artist ID")],
+    artist: Annotated[str | None, typer.Argument(metavar="ARTIST", help="A name or a MusicBrainz artist ID")] = None,
     library: LibraryOption = None,
     download: Annotated[list[str], typer.Option("--download", metavar="ID", help=(
         'The ID of an album in the list (repeatable), or "albums": all studio albums you do not have'))] = [],  # noqa: B006
+    all: Annotated[bool, typer.Option("--all", "-a", help="Instead of ARTIST: the studio albums that you lack of all artists of the library")] = False,
+    eps: Annotated[bool, typer.Option("--eps", help="With --all: EPs too")] = False,
+    singles: Annotated[bool, typer.Option("--singles", help="With --all: singles too")] = False,
 ) -> int:
     """List the albums, EPs and singles that MusicBrainz knows of ARTIST, and which of them you have. With --download, ask slskd for
     them, each one whole and lossless from one person (see `tunedex download`)."""
+    one_of(all=all, download=download)
+    if bool(artist) == all:
+        raise WrongUse("name the ARTIST, or use --all for all artists of the library, not both.")
+    if (eps or singles) and not all:
+        raise WrongUse("--eps and --singles are for --all.")
     root = library_folder(library, new=True)  # A new library can start with this.
+    if all:
+        return discography.run_all(("Albums", *["EPs"][:eps], *["Singles"][:singles]), root, organizer_library_db(root), user_sources())
     with wrong_use():
         return discography.run(artist, download, root, organizer_library_db(root), user_sources())
 
@@ -700,13 +715,16 @@ def playlist_command(
     listenbrainz: Annotated[bool, typer.Option("--listenbrainz", help="Make the playlists that ListenBrainz has for you now, from the songs of the library (needs `listenbrainz_user` in the settings)")] = False,
     mix: Annotated[int | None, typer.Option("--mix", metavar="MINUTES", min=1, show_default=False, help="Make a playlist of this length in random order, with the same chance for each artist")] = None,
     rule: Annotated[str | None, typer.Option("--rule", metavar="QUERY", show_default=False, help="For --mix: only songs that fit, as for `tunedex search`")] = None,
+    concert: Annotated[str, typer.Option("--concert", metavar="LINK", show_default=False, help="Make one of the songs of a concert at setlist.fm (needs `setlist_key` in the settings)")] = "",
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Update an existing playlist without asking")] = False,
     dry_run: OnlySay = False,
 ) -> int:
     """Read a Spotify playlist exported as CSV with Exportify (https://exportify.net) and write an M3U8 playlist of the matching
     library tracks, with paths relative to the playlist file (Namida reads them). Lists the tracks not in the library. Without CSV,
     open Exportify in the browser and wait for the CSV in the downloads folder."""
-    one_of(smart=smart, listenbrainz=listenbrainz, mix=mix is not None)
+    one_of(smart=smart, listenbrainz=listenbrainz, mix=mix is not None, concert=concert)
+    if csv and concert:
+        raise WrongUse("--concert takes no CSV.")
     if rule is not None and mix is None:
         raise WrongUse("--rule goes with --mix.")
     if mix is not None:
@@ -722,6 +740,13 @@ def playlist_command(
         if not (user := user_setting("listenbrainz_user")):
             raise WrongUse("tunedex does not know your name at ListenBrainz. Set it with: tunedex config listenbrainz_user=NAME")
         return playlist.recommended(discover.recommended(user), root, library_db, output_dir(library_db), yes, dry_run)
+    if concert:
+        with wrong_use():
+            title, songs = others.concert(concert)
+        if not songs:
+            raise Failed("setlist.fm does not know yet what was played there")
+        with wrong_use():
+            return playlist.make(songs, name or title, root, library_db, output_dir(library_db), output and output.expanduser().resolve(), yes, dry_run)
     if smart:
         with importer.lock_library(root, library_db, organizer_data_dir()):
             return playlist.smart(root, library_db, dry_run)
@@ -762,6 +787,7 @@ def matches_command(
     artist: Annotated[str, typer.Option("--artist", show_default=False, help="Search for this artist, not the one in the files")] = "",
     album: Annotated[str, typer.Option("--album", show_default=False, help="Search for this album name")] = "",
     release: Annotated[str, typer.Option("--release", metavar="ID", show_default=False, help="Look only at this MusicBrainz release (ID or link)")] = "",
+    also: Annotated[list[str], typer.Option("--also", metavar="NAME", help="Ask bandcamp or discogs too (repeatable). Discogs needs `discogs_token` in the settings")] = [],  # noqa: B006
     song_list: Annotated[bool, typer.Option("--song-list", help="Only print the songs, in the form that the track parser of MusicBrainz reads. To add a release that is not there")] = False,
 ) -> int:
     """List the releases with how well they fit, what cost them points, and which songs they lack or have more. Changes nothing."""
@@ -770,7 +796,7 @@ def matches_command(
         for folder in folders:
             if not folder.expanduser().is_dir():
                 raise ValueError(f"no such directory: {folder}")
-        return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release, song_list)
+        return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release, song_list, also)
 
 
 @command("album info", "Show the credits, the facts and all tags of an album")
@@ -847,6 +873,14 @@ def config_command(
         return config.run(settings or [])
 
 
+@command("server", "Tell the music server to look for new files")
+def server_command() -> int:
+    """tunedex does this by itself after each command that changes the library, if `server` and `server_url` are set. This one says whether
+    the server answers."""
+    with wrong_use():
+        return others.run_server()
+
+
 @command("auto", "Import by itself what arrives in the source folders")
 def auto_command(
     on: Annotated[bool, typer.Option("--on", help="Turn the timer on")] = False,
@@ -876,6 +910,17 @@ def auto_command(
         except ValueError as exc:  # slskd may be off: the import goes on.
             print(f"Cannot repair downloads: {exc}", file=sys.stderr)
     return auto.run(sources, root, importer.Options(auto=True), organizer_data_dir())
+
+
+@command("share", "Give AcoustID or MusicBrainz what you have")
+def share_command(
+    where: Annotated[Literal["acoustid", "musicbrainz"], typer.Argument(metavar="WHERE", help="acoustid: the fingerprints of your songs. musicbrainz: your albums, for your collection there")],
+    library: LibraryOption = None, yes: Yes = False,
+) -> int:
+    """Says how many first, and asks. Only songs and albums that MusicBrainz knows are sent. Your files stay as they are."""
+    root, library_db = imported_library(library)
+    with wrong_use():
+        return (others.share_acoustid if where == "acoustid" else others.share_musicbrainz)(root, library_db, yes)
 
 
 Listed = Annotated[bool, typer.Option("--hidden", help="List only the hidden ones")]

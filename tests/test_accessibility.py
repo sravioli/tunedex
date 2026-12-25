@@ -255,6 +255,98 @@ def test_the_preferred_editions_are_in_settings():
     assert "Preferred editions" in html and 'id="set-prefer_country"' in html and 'id="set-prefer_original"' in html
 
 
+def test_the_music_server_is_in_settings():
+    values = STATE["settings"]["values"]
+    code = "job.running = false; return pages.settings('');"
+    without, with_one = (page(code, settings=STATE["settings"] | {"values": values | more}) for more in ({"server": "", "server_key": False}, {"server": "plex", "server_key": True}))
+    assert "Music server" in without and "Ask it now" not in without and not any("music server" in name for name in Names(without).found)
+    assert {"Ask it now", "Delete the key of the music server"} <= set(Names(with_one).found) and 'type="password" id="set-server_key"' in with_one
+
+
+def test_an_empty_key_keeps_the_saved_one():
+    values = STATE["settings"]["values"] | {"server": "plex", "server_url": "http://x", "server_key": True}
+    sent = page("""const sent = []; location.hash = '#settings'; draw(); const first = {...form}; form['set-server_key'] = ''; form['set-genius_token'] = 'new';
+        const values = options('set'); for (const name of Object.keys(values)) if (isKey(name) && !values[name]) delete values[name]; return [first, values];""",
+                settings=STATE["settings"] | {"values": values})
+    assert "set-server_key" not in sent[0] and "server_key" not in sent[1] and sent[1]["genius_token"] == "new" and sent[1]["server"] == "plex"
+
+
+def test_the_pictures_of_artists_come_one_after_another():
+    values = STATE["settings"]["values"]
+    code = SERVER + """const sent = []; const real = fetch; let at_once = 0, most = 0;
+        fetch = async (path, request) => { if (path !== '/api/picture') return real(path, request); most = Math.max(most, ++at_once); sent.push(JSON.parse(request.body)); await null; at_once--; return {ok: true, json: async () => 'https://commons.wikimedia.org/<i>' + sent.length}; };
+        location.hash = '%s'; draw(); for (let i = 0; i < 99; i++) await null; draw(); return [sent, most, view()];"""
+    albums = [album(1, "Showbiz"), album(2, "Drones"), album(3, "Lateralus", artist="Tool", artistId=ID.format(8)), album(4, "None", artist="Nobody", artistId="")]
+    off, _, html = page(code % "#library", albums=albums)
+    assert off == [] and "wikimedia" not in html
+    settings = STATE["settings"] | {"values": values | {"artist_pictures": "yes"}}
+    assert page(code % "#inbox", albums=albums, settings=settings)[0] == []
+    sent, most, html = page(code % "#library", albums=albums, settings=settings)
+    assert [one["artist"] for one in sent] == [ID.format(9), ID.format(8)] and all(one["library"] for one in sent) and most == 1
+    assert html.count("https://commons.wikimedia.org/&#60;i&#62;") == 2
+
+
+def test_the_back_cover_and_the_player_of_an_album():
+    code = SERVER + """answers['/api/scans'] = {scans: [{what: 'Back', note: '<i>', small: 'https://coverartarchive.org/1.jpg', large: 'https://coverartarchive.org/2.jpg'}, {what: 'Booklet', note: '', small: 'x', large: 'y'}]};
+        const box = document.getElementById('scans'), html = pages.album('1'); box.showModal = () => { box.open = true; }; await openScans(1); const some = box.innerHTML;
+        answers['/api/scans'] = {scans: []}; await openScans(1); const none = box.innerHTML; answers['/api/scans'] = 'It is <off>'; await openScans(1);
+        await openPlayer(1); return [html, some, none, box.innerHTML, asked_for];"""
+    html, some, none, off, sent = page(code)
+    assert "Open in player" in html and "Show back cover and booklet" in html
+    assert 'alt="Back, picture 1"' in some and 'alt="Booklet, picture 2"' in some and "<i>" not in some and "Close" in Names(some).found
+    assert "no such pictures" in none and "It is &#60;off&#62;" in off and ["/api/open", {"album": 1}] in sent
+    assert "Show back cover" not in page("return pages.album('1');", albums=[album(1, "Showbiz", release="")])
+
+
+def test_the_albums_you_lack():
+    rows = [{"id": ID.format(at), "title": title, "kind": kind, "date": "1999-01", "artist": "Low <i>", "artist_id": ID.format("7e")} for at, title, kind in (("1", "Hey", "Albums"), ("2", "Ho", "EPs"))]
+    rows.append(rows[0] | {"id": ID.format("3"), "title": "Showbiz", "artist": "Muse"})  # It came in since.
+    code = "job.running = %s; job.title = 'lacking'; return [pages.discover('lacking'), pages.discover(''), artistOf('%s')?.name];"
+    html, home, artist = page(code % ("false", ID.format("7e")), results={"lacking": {"when": 1.7e9, "albums": rows}}, job=STATE["job"] | {"waiting": [], "request": None})
+    assert "<i>" not in html and artist == "Low <i>" and 'href="#discover/lacking"' in home and "2 releases" in html
+    assert {"Download: Hey by Low <i>", "Show albums: Ho by Low <i>"} <= set(names := Names(html).found) and len(names) == len(set(names)) and "Showbiz" not in html
+    empty, _, _ = page(code % ("false", "x"), results={"lacking": {"when": 1.7e9, "albums": []}})
+    assert "You lack nothing" in empty and "Asking MusicBrainz." in page(code % ("true", "x"))[0]
+
+
+def test_sharing_is_asked_first():
+    code = SERVER + """let agree = false; const questions = []; sure = async (...words) => { questions.push(words); return agree; }; openLog = () => {}; job.running = false;
+        const press = async tool => { const texts = SHARES[tool](); if (await sure(...texts, 'Send')) await run({tool: 'share', where: tool.slice(6)}); };
+        for (const tool of Object.keys(SHARES)) { agree = false; await press(tool); const before = asked_for.length; agree = true; await press(tool); if (before) throw Error('sent'); asked_for.splice(0); }
+        return [questions, pages.library('maintenance'), Object.keys(SHARES)];"""
+    questions, html, tools = page(code)
+    assert len(questions) == 2 * len(tools) and all(re.search(r"\d", " ".join(words)) for words in questions)
+    assert [f'data-tool="{tool}"' in html for tool in tools] == [True] * len(tools) and sorted(tool[6:] for tool in tools) == sorted(ui.SHARED)
+
+
+def test_the_playlist_of_a_concert():
+    last = {"when": 1.7e9, "file": "/lib/Muse - <i>.m3u8", "missing": RESULTS["listenbrainz"]["playlists"][0]["missing"], "found": RESULTS["listenbrainz"]["playlists"][0]["found"]}
+    home, html, none = page("job.running = false; const all = [pages.playlists(''), pages.playlists('concert')]; state.results = {}; return [...all, pages.playlists('concert')];", results={"concert": last})
+    assert 'id="concert-link"' in home and 'href="#playlists/concert"' in home and "Muse - &#60;i&#62;" in html and "<i>" not in html
+    assert "Not in your library" in html and "Similar title" in html and "Not in your library" not in none
+
+
+def test_other_services_are_asked_after_a_press():
+    code = MATCH % "/in/Four" + """const all = [pages.match('/in/Four')]; state.settings.values.discogs_token = true; all.push(pages.match('/in/Four'));
+        form.also = ['bandcamp']; match.unanswered = ['Bandcamp <i>']; Object.assign(data.releases[1], {source: 'Bandcamp', url: 'https://art.bandcamp.com/album/x'}); Object.assign(data.releases[0], {source: 'MusicBrainz'}); all.push(pages.match('/in/Four'));
+        state.albums[0].release = ''; state.albums[0].elsewhere = 'https://www.discogs.com/release/1'; const own = pages.album('1');
+        const sent = []; call = async (path, body) => { sent.push(body); return {matches: [], song_list: '', unanswered: []}; };
+        await startMatch(['/in/Four'], 'Low', 'Far'); form.also = ['bandcamp']; await loadMatches(match.folders, false); await startMatch(['/lib/Muse/Showbiz'], 'Low', 'Far', true);
+        match.loading = false; match.folder = state.albums[0].folder; return [...all, own, sent.map(body => body.also), pages.rematch('1')];"""
+    without, both, asked, album, sent, rematch = page(code)
+    offers = lambda html: re.findall(r'data-asktoo="(\w+)"', html)  # noqa: E731
+    assert (offers(without), offers(both), offers(asked), offers(rematch)) == (["bandcamp"], ["bandcamp", "discogs"], ["discogs"], [])
+    assert "From Bandcamp" in asked and "cannot find its missing songs" in asked and "From Bandcamp" not in both and "Bandcamp &#60;i&#62; did not answer" in asked
+    assert "https://art.bandcamp.com/album/x" in asked and "Open in Discogs" in album and "From Discogs" in album and "Get tags again" not in album
+    assert sent == [[], ["bandcamp"], []]
+
+
+def test_what_went_wrong_beside_a_task_is_said():
+    job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
+    html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)
+    assert "The music server did not take the news" in html and "&#60;i&#62;new" in html and "Finished" in html
+
+
 def test_the_results_of_the_tasks():
     code = "job.running = false; return [pages.library('checked'), pages.library('compared'), pages.playlists('listenbrainz'), pages.playlists('listenbrainz/1'), pages.library('maintenance')];"
     check, diff, jams, new, tools = page(code, results=RESULTS)
@@ -681,6 +773,21 @@ def test_the_lyrics_belong_to_the_song_that_plays():
     assert shown == [False, True, False] and shut[:2] == closed[:2] == [True, False] and preview == [True, False, True]
 
 
+def test_a_translation_is_under_its_line():
+    code = PLAYER + """
+        const paths = [], panel = at('lyrics'); let answer = {lines: ['Erste <i>', '', 'Letzte']};
+        panel.querySelector = () => ({focus() {}, disabled: false});
+        call = async (path, body) => { paths.push([path, body]); if (path !== '/api/translate') return {lines: [{at: 1, parts: [[null, 'First']]}, {at: 2, parts: []}, {at: 3, parts: [[null, 'Last']]}]}; if (!answer) throw Error('off'); return answer; };
+        play('album 1', songsIn(first)); await showLyrics(); const without = panel.innerHTML; await translateLyrics(); const none = paths.length;
+        Object.assign(state.settings.values, {translator_key: true, translate_to: 'de'}); await showLyrics(); const plain = panel.innerHTML, before = paths.length;
+        await translateLyrics(); const under = panel.innerHTML; await translateLyrics(); const back = panel.innerHTML; answer = null; await translateLyrics();
+        return [without, plain, under, back, panel.innerHTML, paths.slice(before)];"""
+    without, plain, both, back, failed, asked = page(code)
+    assert "data-translate" not in without and "Translate" in Names(plain).found and "<small>" not in plain
+    assert "<small>Erste &#60;i&#62;</small>" in both and both.count("<small>") == 2 and "Hide the translation" in Names(both).found
+    assert back == plain == failed and asked[0] == ["/api/translate", {"id": "11"}] and len(asked) == 2
+
+
 def test_the_buttons_of_the_player_have_names():
     html = (ui.PAGE / "index.html").read_text()
     player = re.search(r'<section id="player".*?</section>', html, re.DOTALL)[0]
@@ -747,8 +854,8 @@ def test_the_inbox_shows_the_folders():
 
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
-    tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "listens", "mix", "smart"]]
+    tools = [re.findall(r'data-tool="([\w-]+)"', html) for html in (settings, maintenance, playlists)]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff", "share-acoustid", "share-musicbrainz"], ["playlist", "listenbrainz", "concert", "listens", "mix", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
@@ -761,7 +868,7 @@ def test_a_backup_can_be_restored_into_an_empty_library():
 def test_each_link_of_the_page_leads_somewhere():
     """A part that has moved leaves no link to its old place."""
     script = (ui.PAGE / "page.js").read_text()
-    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz"}
+    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz", "#playlists/concert"}
     assert not re.search(r"\bin Tools\b|Open Tools", script)
 
 

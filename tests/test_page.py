@@ -146,7 +146,7 @@ def test_the_page_has_a_text_for_every_name():
     assert {*records.PROBLEMS, *records.NOTES} <= keys("PROBLEMS")
     assert {check.FOREIGN, check.LEFT} <= keys("WARNINGS")
     assert keys("ENDS") == set(records.ENDS)
-    assert set(records.STEPS) - {"song", "album"} <= keys("STEPS") | keys("ENDS") | keys("AFTER")
+    assert set(records.STEPS) - {"song", "album", "artist"} <= keys("STEPS") | keys("ENDS") | keys("AFTER")
 
 
 # ---- What the page asks of the commands, and what its state says.
@@ -326,7 +326,7 @@ with records.recording("album matches", True):
     first.start()
     until(lambda: site.search)
     start = time.monotonic()
-    assert site.matches({"folders": [str(person / "in/A")], "artist": "Muse"}) == {"matches": [{"release": "R"}], "song_list": ""}
+    assert site.matches({"folders": [str(person / "in/A")], "artist": "Muse"}) == {"matches": [{"release": "R"}], "unanswered": [], "song_list": ""}
     first.join(5)
     assert time.monotonic() - start < 10 and said == ["a newer search took its place"]
 
@@ -1298,3 +1298,100 @@ def test_replaced_covers_are_listed(songs, person):
         assert ask("/api/run", {"tool": "replaced", "action": "delete", "paths": ["Alb/cover.jpg"]})[0] == 200
         songs.site.job.thread.join(30)
     assert not songs.site.job.failed and not kept.exists()
+
+
+# ---- Other programs and services (007, story 9)
+
+def test_open_in_player(songs, person, calls):
+    """The page names an album, never a file or a program."""
+    with served(songs.site) as ask:
+        assert ask("/api/open", {"album": 1, "player": "rm", "path": "/etc/passwd"})[0] == 200
+        [call] = calls()
+        name, _, playlist = call.partition(" ")
+        assert name == "xdg-open" and playlist == str(songs.site.library_db.with_suffix(".play.m3u8"))
+        lines = Path(playlist).read_text().splitlines()
+        assert [str((Path(playlist).parent / line).resolve()) for line in lines if not line.startswith("#")] == [str(person / "lib/Alb/1.flac")]  # Not the one outside.
+        config.save_user_settings({"player": "notify-send 'my player' ; browser $HOME"})
+        assert ask("/api/open", {"album": 1})[0] == 200
+        assert calls()[1:] == [f"notify-send my player ; browser $HOME {playlist}"]  # No shell.
+        for wrong in ({"album": 99}, {"album": "../1"}, {}, {"path": str(person)}, {"album": None}):
+            assert ask("/api/open", wrong)[0] == 400, wrong
+        for wrong, said in (("/no/such/player", "cannot start"), ("false", "code 1")):
+            config.save_user_settings({"player": wrong})
+            status, answer, _ = ask("/api/open", {"album": 1})
+            assert status == 400 and said in str(answer) and "tunedex config player=" in str(answer)
+        assert len(calls()) == 2
+        assert ask("/api/open", {"album": 1}, Sec_Fetch_Site="cross-site")[0] == 403
+
+
+ARTIST = "9c9f1380-2516-4fc9-a3e6-f9f61941d090"
+
+
+def test_pictures_of_artists_only_with_the_setting(songs, monkeypatch):
+    asked = []
+    monkeypatch.setattr(discography, "picture", lambda artist: asked.append(artist) or "https://commons.wikimedia.org/x")
+    with served(songs.site) as ask:
+        for value in ("", "no"):
+            config.save_user_settings({"artist_pictures": value})
+            assert ask("/api/picture", {"artist": ARTIST, "library": True})[0] == 400 and not asked
+        config.save_user_settings({"artist_pictures": "yes"})
+        assert ask("/api/picture", {"artist": ARTIST, "library": True})[0] == 200 and asked == [ARTIST]
+        config.save_user_settings({"artist_pictures": ""})
+        assert ask("/api/picture", {"artist": ARTIST})[0] == 200  # Of the artist that the person opened in Discover.
+
+
+def test_back_covers_and_booklets(songs, monkeypatch):
+    import requests
+    library = Library(str(songs.site.library_db), directory=str(songs.site.library))
+    asked, answer = [], {"images": [
+        {"front": True, "types": ["Front"], "image": "http://coverartarchive.org/1.jpg", "thumbnails": {"250": "http://coverartarchive.org/1-250.jpg"}},
+        {"front": False, "types": ["Booklet"], "comment": "p. 1", "image": "http://coverartarchive.org/2.jpg", "thumbnails": {"small": "http://coverartarchive.org/2-250.jpg"}},
+        {"front": False, "types": ["Back", "Spine"], "comment": "", "image": "http://coverartarchive.org/3.jpg", "thumbnails": {"250": "http://coverartarchive.org/3-250.jpg", "1200": "https://coverartarchive.org/3-1200.jpg"}},
+        {"front": False, "types": []}]}
+
+    def get(url, **_):
+        asked.append(url)
+        response = requests.Response()
+        response.status_code = 404 if answer is None else 200
+        if isinstance(answer, Exception):
+            raise answer
+        if answer is None:
+            raise requests.HTTPError("404", response=response)
+        response._content = json.dumps(answer).encode()
+        return response
+    monkeypatch.setattr(discography, "_api", lambda: SimpleNamespace(session=SimpleNamespace(get=get)))
+    with served(songs.site) as ask:
+        def scans():
+            status, text, _ = ask("/api/scans", {"album": 1})
+            return status, json.loads(text)
+        assert scans()[0] == 400  # Not from MusicBrainz.
+        album = library.get_album(1)
+        album.mb_albumid = ARTIST
+        album.store()
+        songs.site.state(), songs.site.album_info("1")
+        assert not asked  # Only after a press.
+        status, found = scans()
+        assert status == 200 and found["scans"] == [
+            {"what": "Back, Spine", "note": "", "small": "https://coverartarchive.org/3-250.jpg", "large": "https://coverartarchive.org/3-1200.jpg"},
+            {"what": "Booklet", "note": "p. 1", "small": "https://coverartarchive.org/2-250.jpg", "large": "https://coverartarchive.org/2.jpg"}]
+        assert scans()[1] == found and asked == [f"https://coverartarchive.org/release/{ARTIST}/"]  # Asked once.
+        for number, (new, code) in enumerate(((None, 200), (requests.ConnectionError("off"), 400), ({"error": "x"}, 400)), 1):
+            answer = new
+            album.mb_albumid = ARTIST[:-1] + str(number)
+            album.store()
+            status, found = scans()
+            assert status == code and (found == {"scans": []} if code == 200 else "Cover Art Archive" in found["error"]), (number, found)
+
+
+def test_the_page_names_a_song_to_translate(songs, monkeypatch):
+    """The service gets the lyrics of a song that is there, never a text that the page sends."""
+    from tunedex import others
+    asked = []
+    monkeypatch.setattr(others, "translate", lambda lines: asked.append(lines) or [line.upper() for line in lines])
+    monkeypatch.setattr(ui, "read_text", lambda *_: "[00:01.00]One <00:01.50>two\n[00:02.00]")
+    monkeypatch.setattr(ui, "MutagenFile", lambda path: path)
+    with served(songs.site) as ask:
+        status, found, _ = ask("/api/translate", {"id": 1, "lines": ["mine"]})
+        assert status == 200 and json.loads(found) == {"lines": ["ONE TWO", ""]} and asked == [["One two", ""]]
+        for wrong in ({}, {"id": 99}, {"id": 3}, {"folder": "/etc", "file": "passwd"}, {"lines": ["mine"]}):
+            assert ask("/api/translate", wrong)[0] == 400 and len(asked) == 1, wrong

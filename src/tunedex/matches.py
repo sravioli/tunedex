@@ -6,15 +6,17 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import records
-from .config import Failed, load_beets, make_config, user_setting
+from .config import Failed, load_beets, make_config, need_source, source_of, user_setting
 from .scan import audio_files
 
 NEAR = 2  # Points. Only releases this close may change places: a fact of the folder is a hint, not a proof.
 FACTS = ("barcode", "catalognum", "year", "country", "prefer_country", "prefer_original")  # The strongest first. The page has words for each.
+OTHERS = ("Bandcamp", "Discogs")  # Asked only on request.
 TEXTS, TEXT_FILES, TEXT_SIZE = {".txt", ".nfo", ".cue", ".log"}, 20, 64_000  # At most so many files of a folder, each of so many bytes.
 YEAR = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
 # A line of a text file that says it. Not "Rip date" or "Release date": often those of the copy.
@@ -115,11 +117,16 @@ def order(found: list, facts: Facts, countries: list[str] = [], original: bool =
     return ordered
 
 
+def source_name(info) -> str:
+    """beetcamp writes itself in small letters."""
+    return "Bandcamp" if info.data_source == "bandcamp" else info.data_source or "MusicBrainz"
+
+
 def describe(match, hint: list[str] = []) -> dict:  # noqa: B006
     """One candidate: the release, and how the files map to its tracks."""
-    info = match.info
+    info, source = match.info, source_name(match.info)
     return {
-        "release": info.album_id, "artist": info.artist, "album": info.album, "year": info.year or 0,
+        "release": info.album_id if source == "MusicBrainz" else info.data_url, "source": source, "artist": info.artist, "album": info.album, "year": info.year or 0,
         "details": [str(value) for value in (info.country, info.media, info.label, info.catalognum,
                                              info.albumdisambig) if value],
         "url": info.data_url or "", "score": score(match),
@@ -167,7 +174,9 @@ def find(items: list, folders: list[Path], library: Path, artist: str = "", albu
     # The folders of the library have the names that tunedex gave them: they say nothing about the edition.
     facts = facts_of([folder for folder in folders if not folder.is_relative_to(library)])
     countries = [COUNTRIES.get(code.lower(), code) for code in user_setting("prefer_country").split(",")]
-    return [describe(match, hint) for match, hint in order(proposal.candidates, facts, countries, user_setting("prefer_original") == "yes")]
+    # A page of Bandcamp under another name: `import --release` would not know its link.
+    candidates = [match for match in proposal.candidates if source_name(match.info) not in OTHERS or source_of(match.info.data_url or "")[0]]
+    return [describe(match, hint) for match, hint in order(candidates, facts, countries, user_setting("prefer_original") == "yes")]
 
 
 class Errors(logging.Handler):
@@ -181,22 +190,27 @@ class Errors(logging.Handler):
         self.said.append(record.getMessage())
 
 
-def run(library: Path, library_db: Path, folders: list[Path], artist: str, album: str, release: str, only_songs: bool = False) -> int:
+def run(library: Path, library_db: Path, folders: list[Path], artist: str, album: str, release: str, only_songs: bool = False, also: Iterable[str] = ()) -> int:
     """beets keeps its settings and plugins in globals: only once in a process."""
+    sources = sorted({*also, source_of(release)[0]} - {""})
+    for name in sources:
+        need_source(name)
     items = read(folders)
     records.data(song_list=(songs := song_list(items)))
     if only_songs:
         print(songs)
         return 0
-    load_beets(make_config(library, library_db, preview=True))
+    load_beets(make_config(library, library_db, preview=True, sources=sources))
     logging.getLogger("beets").addHandler(errors := Errors())
     found = find(items, folders, library, artist, album, release)
+    unanswered = [name for name in ("MusicBrainz", *OTHERS) if any(name in line for line in errors.said)]
+    if errors.said:
+        print("\n".join(dict.fromkeys(errors.said)), file=sys.stderr)
     if not found and errors.said:  # A failed request is not "no such release".
-        print("\n".join(errors.said), file=sys.stderr)
-        raise Failed("MusicBrainz did not answer (it may be busy). Try again in a minute")
-    records.data(matches=found)
+        raise Failed(f"{' and '.join(unanswered) or 'MusicBrainz'} did not answer (it may be busy). Try again in a minute")
+    records.data(matches=found, unanswered=unanswered)
     for match in found:
-        print(f"{match['score']:5.1f}%  {match['artist']} - {match['album']} ({', '.join([str(match['year'] or '?'), *match['details']])}), "
+        print(f"{match['score']:5.1f}%  {'' if match['source'] == 'MusicBrainz' else match['source'] + ': '}{match['artist']} - {match['album']} ({', '.join([str(match['year'] or '?'), *match['details']])}), "
               f"{match['total']} tracks\n        {match['release']}")
         for name, words in (("points lost", [f"{reason['name']} {reason['share']}" for reason in match["reasons"]]), ("higher in the list for", match["hint"])):
             if words:

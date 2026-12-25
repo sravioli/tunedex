@@ -27,10 +27,12 @@ from .config import (
     WAITING,
     Failed,
     added_since,
+    elsewhere,
     locks,
     make_config,
     organizer_library_db,
     run_beets,
+    source_of,
     user_setting,
     user_sources,
     write_config,
@@ -259,7 +261,7 @@ def preview_albums(album_dirs: list[Path], final_destination: Path,
         config_path = temp_root / "beets.yaml"
         config_path.write_text(
             make_config(final_destination, temp_root / "library.db", preview=True, auto=auto or bool(release),
-                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release), as_is=as_is),
+                        fingerprint=fingerprint, partial=partial, incomplete=incomplete, chosen=bool(release), as_is=as_is, sources=source_of(release)[:1]),
             encoding="utf-8",
         )
         print("Matching releases...", flush=True)
@@ -382,7 +384,7 @@ def sort_singles(singles: list[strays.Album], library: list[strays.Album],
                  config_path: Path) -> tuple[list[tuple[strays.Album, int]], list[Path], list[Path]]:
     """Ask MusicBrainz which folders are songs that an album lacks. Returns those with the ID of
     their album, the folders that are releases of their own, and those it gave no answer for."""
-    albums_for = {single.path: {album.id for album in strays.maybe_songs_of(single, library) if album.release}
+    albums_for = {single.path: {album.id for album in strays.maybe_songs_of(single, library) if album.release and not elsewhere(album.release)}
                   for single in singles}
     holed = sorted(set().union(*albums_for.values()))
     missing = missing_by_album(config_path, holed) if holed else {}
@@ -586,7 +588,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         ) as run_config:
             run_config.write(make_config(
                 destination, library_db, move=options.move, auto=options.auto or bool(release),
-                fingerprint=options.fingerprint, **settings,
+                fingerprint=options.fingerprint, sources=source_of(release)[:1], **settings,
             ))
         try:
             returncode = run_beets(beet_import_command(Path(run_config.name), folders, import_log, release))
@@ -629,7 +631,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         for stray in plan.strays:
             # Read again: the album may have been imported just now.
             albums_now = strays.library_albums(library_db, destination)
-            album = (next((one for one in albums_now if one.release == release), None) if release
+            album = (next((one for one in albums_now if one.release == (source_of(release)[1] or release)), None) if release
                      else strays.album_for(stray, albums_now))
             if album is None:
                 homeless.append(stray.path)
@@ -641,8 +643,10 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
             # Never with force: it would replace the whole album by these songs.
             strays.forget(statefile, [stray.path])
             # Copies of its songs are sure. An album that was imported as-is has no release to match: its songs join it as they are.
-            failures |= beets_import([stray.path], album.release, force=False, partial=True, target=album.id,
-                                     chosen=stray.path in known or strays.copies(stray, album), as_is=as_is or not album.release)
+            # Nor has one from Bandcamp or Discogs: they are asked only if the person gave the link just now.
+            known_release = release if source_of(release)[0] else "" if elsewhere(album.release) else album.release
+            failures |= beets_import([stray.path], known_release, force=False, partial=True, target=album.id,
+                                     chosen=stray.path in known or strays.copies(stray, album), as_is=as_is or not known_release)
         library = Library(str(library_db), directory=str(destination))
         finished = {  # All three run, even if one fails.
             "one folder for each album": gather_albums(config_path, library_db, destination, import_started),

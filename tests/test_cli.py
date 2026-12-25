@@ -351,7 +351,7 @@ def test_each_command_has_the_options_of_the_contract():
     found = {name: {option for option in options_of(command) if option.startswith("--")} for name, command in COMMANDS.items()}
     assert found.keys() == listed.keys()
     for name, options in listed.items():
-        general = ({"--json"} if name not in ("ui", "setup") else set()) | ({"--library"} if name not in ("auto", "config", "setup") else set())
+        general = ({"--json"} if name not in ("ui", "setup") else set()) | ({"--library"} if name not in ("auto", "config", "setup", "server") else set())
         assert found[name] == options | general, name
 
 
@@ -499,7 +499,7 @@ ALONE = {
     "tags --from-files": 0, "tags --from-files --yes": 0, "tags {lib}/Art/Alb --from-files": 2,
     "inbox": 0, "inbox --hide {in}/New": 0, "inbox --show {in}/Hidden": 0, "inbox --trash {in}/New": 2, "inbox --trash {in}/New --yes": 0,
     "inbox --trash {in}/New --dry-run": 0, "inbox --clear": 2, "inbox --clear --dry-run": 1,
-    "discography Muse": 1, "discography {ID} --download {ID}": 1,
+    "discography Muse": 1, "discography": 2, "discography --all": 0, "discography --all --eps --singles": 0, "discography Muse --all": 2, "discography Muse --eps": 2, "discography {ID} --download {ID}": 1,
     "hi-res": 0, "hi-res --hide Art_-_Alb": 0, "hi-res --show Art_-_Old": 0,
     "dedupe": 2, "dedupe --dry-run --no-fingerprint": 0, "dedupe --yes --no-fingerprint": 0,
     "replaced": 0, "replaced --restore Art/Old/1.flac": 0, "replaced --delete Art/Old/1.flac": 2, "replaced --delete Art/Old/1.flac --yes": 0,
@@ -508,10 +508,11 @@ ALONE = {
     "new": 0, "new --notify": 0, "new --hidden": 0, "new --hide {ID}": 2, "new --show {ID}": 2,
     "discover": 0, "discover --hidden": 0, "discover --hide {ID}": 2, "discover --show {ID}": 2,
     "discover --saved": 0, "discover --save {ID}": 2, "discover --unsave {ID}": 2, "discover --save {ID} --saved": 2,
-    "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2, "playlist --mix 5": 0, "playlist --mix 5 --rule yera:1": 2, "playlist --rule x": 2, "playlist --listenbrainz": 1, "playlist --listenbrainz --smart": 2,
+    "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2, "playlist --concert https://www.setlist.fm/setlist/a/2007/b-63de4613.html": 2, "playlist --mix 5": 0, "playlist --mix 5 --rule yera:1": 2, "playlist --rule x": 2, "playlist --listenbrainz": 1, "playlist --listenbrainz --smart": 2,
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
     "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "search Art --save Mine": 0, "search Art --save Mine --output x.csv": 2, "listens": 1, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
+    "server": 2, "share acoustid": 2, "share musicbrainz --yes": 2, "share acoustid --yes": 2, "share nowhere": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,
 }
 

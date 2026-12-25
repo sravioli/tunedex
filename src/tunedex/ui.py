@@ -33,16 +33,18 @@ from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, discography, discover, edit, facts, inbox, query, records, setup, soulseek, strays
+from . import auto, discography, discover, edit, facts, inbox, others, query, records, setup, soulseek, strays
 from .check import FOREIGN, embedded_cover
 from .config import (
     CONFIG_PATH,
+    NOT_FROM_THE_PAGE,
     PREFERENCES,
     SECRETS,
     SETTINGS,
     Failed,
     checked,
     configured_library,
+    elsewhere,
     missing_list,
     organizer_library_db,
     output_dir,
@@ -124,14 +126,19 @@ TOOLS = {
     "clean": (("dry-run",), {}),
     "listenbrainz": (("yes",), {}),
     "listens": ((), {}),
+    "concert": (("yes",), {}),
     "download": ((), {}),
     "discography": ((), {}),
+    "lacking": (("eps", "singles"), {}),
     "better": ((), {}),
     "repair": ((), {}),
     "search": ((), {}),
     "rule": ((), {}),
     "mix": ((), {}),
+    "server": ((), {}),
+    "share": ((), {}),
 }
+SHARED = ("acoustid", "musicbrainz")  # Where `tunedex share` can send something.
 ALBUM_LIST = "albums.csv"  # What "Save the list" writes.
 
 
@@ -507,7 +514,8 @@ class Site:
             known = by_id.get(album.id)
             albums.append({
                 "id": album.id, "folder": os.path.dirname(os.path.join(self.library, os.fsdecode(items[0]["path"]))) if items else "",
-                "release": album.mb_albumid or "", "artistId": album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
+                "release": "" if elsewhere(album.mb_albumid or "") else album.mb_albumid or "", "elsewhere": elsewhere(album.mb_albumid or ""),
+                "artistId": "" if elsewhere(album.mb_albumid or "") else album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_of(kinds),
                 "vinyl": any("vinyl" in own.get(item["id"], {}) for item in items),
                 "rating": songs[0]["rating"] if len({song["rating"] for song in songs}) == 1 else 0, "favorite": bool(songs) and all(song["favorite"] for song in songs),
@@ -668,7 +676,7 @@ class Site:
         def found(record: dict) -> None:
             if record["outcome"] in ("ok", "problems"):
                 data = record["data"]
-                for song in (song for one in data.get("playlists", ()) for song in one["missing"]):
+                for song in (song for one in ([data] if tool == "concert" else data.get("playlists", ())) for song in one["missing"]):
                     song["search"] = qobuz_search_url(song["artist"], song["title"])
                 self.results = self.results | {tool: data | more | {"when": time.time()}}
         return found
@@ -946,8 +954,18 @@ class Site:
             return self.run_commands(tool, ["search", self.named, f" {body['query']}", f"--save={body['name']}"])
         if tool == "mix":
             return self.run_commands(tool, ["playlist", self.named, f"--mix={int(body['minutes'])}", *(f"--{name}={value}" for name in ("rule", "name") if (value := body.get(name)))])
+        if tool == "concert":
+            return self.run_commands(tool, ["playlist", self.named, f"--concert={body.get('link') or ''}", *options], found=self.keep_result(tool))
         if tool == "search":  # The space: a search that begins with - is no option. "--" would hide the --json that follows.
             return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
+        if tool == "lacking":
+            return self.run_commands(tool, ["discography", self.named, "--all", *options], found=self.keep_result(tool))
+        if tool == "share":
+            if body.get("where") not in SHARED:
+                raise ValueError("tunedex cannot send anything there")
+            return self.run_commands(tool, [tool, body["where"], self.named, "--yes"])  # The page has asked.
+        if tool == "server":
+            return self.run_commands(tool, [tool])
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
@@ -1026,7 +1044,7 @@ class Site:
     def want(self, only: list[str]) -> None:
         """Keep these songs of the playlists that the page shows: a download may run, or be tried again, when other ones are there."""
         path, chosen = playlist_songs(self.library_db), self.checked_playlist()
-        known = [as_wanted(song) for one in self.results.get("listenbrainz", {}).get("playlists", ()) for song in one["missing"] + one["found"]]
+        known = [as_wanted(song) for one in (*self.results.get("listenbrainz", {}).get("playlists", ()), *filter(None, [self.results.get("concert")])) for song in one["missing"] + one["found"]]
         with tempfile.TemporaryDirectory() as folder, self.read_locks["want"]:
             if chosen:
                 copy = Path(folder) / "checked.csv"
@@ -1045,6 +1063,7 @@ class Site:
         else:
             self.check_folders(folders)
         words = [f"--{name}={value}" for name in ("artist", "album", "release") if (value := str(body.get(name) or "").strip())]
+        words += [f"--also={name}" for name in body.get("also") or () if name in ("bandcamp", "discogs")]
         self.newest = mine = object()  # The page shows only the newest search.
         if before := self.search:
             before.terminate()
@@ -1065,7 +1084,7 @@ class Site:
             return found
 
     def settings(self) -> dict:
-        values = {name: user_setting(name) for name in SETTINGS if name != "source"}
+        values = {name: user_setting(name) for name in SETTINGS if name != "source" and name not in NOT_FROM_THE_PAGE}
         values["source"] = "\n".join(map(str, user_sources()))  # One per line on the page.
         values |= {name: bool(values[name]) for name in SECRETS}  # The page never gets the secrets themselves.
         return {"path": str(CONFIG_PATH), "values": values, "auto": auto.is_on()}
@@ -1073,6 +1092,8 @@ class Site:
     def save_settings(self, values: dict) -> None:
         automatic = values.pop("auto", None)
         values = {name: str(value).strip() for name, value in values.items()}
+        if wrong := [name for name in NOT_FROM_THE_PAGE if name in values]:
+            raise ValueError(f"only the terminal can change this: tunedex config {wrong[0]}=…")
         if self.job.occupied():
             raise Busy
         sources = [line.strip() for line in values.pop("source").splitlines() if line.strip()] if "source" in values else None
@@ -1164,6 +1185,14 @@ class Site:
             raise ValueError("not in the library")
         value = f"--rating={int(body['rating'])}" if "rating" in body else "--favorite" if body["favorite"] is True else "--no-favorite"
         call("mark", self.named, str(item.filepath if "song" in body else item.filepath.parent), value)
+
+    def scans(self, number: int) -> list[dict]:
+        """The pictures of the release of an album but for its front."""
+        library = self.open_library()
+        album = library.get_album(number) if library else None
+        if not album or not discography.UUID.fullmatch(album.mb_albumid or ""):
+            raise ValueError("this album has no release at MusicBrainz")
+        return discography.scans(album.mb_albumid)
 
     def album_info(self, number: str) -> dict | None:
         """What the page of an album shows beside its songs."""
@@ -1418,6 +1447,14 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(site.covers(str(body["folder"])))
                 elif self.path == "/api/mark":
                     site.mark(body)
+                elif self.path == "/api/open":
+                    others.open_album(site.library, site.library_db, int(body["album"]))
+                elif self.path == "/api/translate":
+                    if (lines := site.lyrics({name: str(value) for name, value in body.items()})) is None:
+                        raise ValueError("this song is not there")
+                    return self.json({"lines": others.translate(["".join(text for _, text in line["parts"]) for line in lines])})
+                elif self.path == "/api/scans":
+                    return self.json({"scans": site.scans(int(body["album"]))})
                 elif self.path == "/api/artists":
                     return self.json(discography.find_artists(str(body["name"])))
                 elif self.path == "/api/discography":
@@ -1436,6 +1473,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/listen":
                     return self.json({"songs": discover.listen(str(body["artist"]))})
                 elif self.path == "/api/picture":
+                    if body.get("library") is True and user_setting("artist_pictures") != "yes":  # Else nobody has asked for it.
+                        raise ValueError("the pictures of artists are off in Settings")
                     return self.json(discography.picture(str(body["artist"])))
                 elif self.path == "/api/editions":
                     return self.json([edition._asdict() for edition in discography.editions(str(body["album"]))])

@@ -14,7 +14,7 @@ from beets.library import Album, Library
 
 from . import ask, follow, playlist, records, replaced
 from .check import run_check
-from .config import BEET, Failed, make_config, run_beets, write_config
+from .config import BEET, Failed, elsewhere, make_config, run_beets, write_config
 from .fields import open_library
 from .importer import level_albums, lock_library, preview_albums
 from .lyrics import lyrics_pass
@@ -130,7 +130,7 @@ def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | Non
     query = []
     if folder:
         album = album_in(Library(str(library_db), directory=str(root)), folder)
-        if not album.mb_albumid:
+        if not album.mb_albumid or elsewhere(album.mb_albumid):
             raise Failed(f"{album.albumartist} - {album.album} has no MusicBrainz match: choose one with `tunedex album rematch`")
         query = [f"id:{album.id}"]
 
@@ -159,7 +159,7 @@ def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | Non
         after = songs(database)
     print(*lines, sep="\n", file=sys.stderr)
     # beets ends with 0 after these, too.
-    unanswered = [found[1] for line in lines if (found := re.search(r"Release ID \S+ not found for album (.+)", line))]
+    unanswered = [found[1] for line in lines if (found := re.search(r"Release ID (?!https:|\d+ )\S+ not found for album (.+)", line))]
     unwritten = [line for line in lines if "error writing" in line]
     for name in unanswered:
         records.problem("service", None, f"MusicBrainz did not give the release of {name}")

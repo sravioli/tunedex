@@ -23,7 +23,8 @@ from typing import NamedTuple
 
 from beets.library import Library
 from beetsplug._utils.musicbrainz import MusicBrainzAPI
-from requests.exceptions import RequestException
+from requests.exceptions import ConnectionError as NoConnection
+from requests.exceptions import HTTPError, RequestException, Timeout
 
 from beetsplug.quality_upgrade import quality
 
@@ -274,6 +275,31 @@ def picture(artist: str) -> str:
         except (KeyError, ValueError):
             pass  # No picture there.
     return f"https://commons.wikimedia.org/wiki/Special:FilePath/{name}?width=240" if name else ""
+
+
+def scans(release: str) -> list[dict]:
+    """The pictures of a release at the Cover Art Archive but for its front: what each one is, a small one and a large one."""
+    def ask() -> list[dict]:
+        try:
+            images = _api().session.get(f"https://coverartarchive.org/release/{check_id(release)}/").json()["images"]
+        except HTTPError as exc:
+            if exc.response is None or exc.response.status_code != 404:
+                raise
+            return []  # It has none.
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RequestException("no answer of the Cover Art Archive") from exc
+        found = []
+        for image in images:
+            sizes = image.get("thumbnails") or {}
+            small, large = sizes.get("250") or sizes.get("small"), sizes.get("1200") or sizes.get("large") or image.get("image")
+            if small and large and not image.get("front"):
+                found.append({"what": ", ".join(image.get("types") or []) or "Other", "note": image.get("comment") or "",
+                              "small": re.sub("^http:", "https:", small), "large": re.sub("^http:", "https:", large)})
+        return sorted(found, key=lambda one: "Back" not in one["what"])
+    try:
+        return _remembered(f"scans {release}", ask)
+    except Failed as exc:
+        raise Failed("The Cover Art Archive did not answer. Try again in a minute.") from exc
 
 
 class Found(NamedTuple):
@@ -985,6 +1011,39 @@ def repair(library: Path, library_db: Path, sources: list[Path]) -> int:
     except BlockingIOError:
         print("Another tunedex task downloads now, so this one asked for nothing. Run it again later.")
     return 0
+
+
+def run_all(kinds: tuple[str, ...], library: Path, library_db: Path, sources: list[Path]) -> int:
+    """List the releases of these KINDS that the library lacks, of all its artists."""
+    from .discover import artists  # It needs this module.
+    mine, have = sorted(artists(library, library_db).items(), key=lambda one: one[1].name.casefold()), owned(library, library_db, sources)
+    lacking, failed = [], []
+    for done, (artist, about) in enumerate(mine, 1):
+        records.progress("artist", None, done, len(mine))
+        try:
+            groups = albums_by(artist)
+        except (Failed, KeyError) as exc:
+            failed.append(about.name)
+            if isinstance(exc.__cause__, (NoConnection, Timeout)):  # beets has tried for half a minute: the others would wait as long.
+                failed += [other.name for _, other in mine[done:]]
+                break
+            continue
+        marked = marks(groups, about.name, have)
+        some = [{key: group[key] for key in ("id", "title", "kind", "date")} | {"artist": about.name, "artist_id": artist}
+                for group in groups if group["kind"] in kinds and group["id"] not in marked]
+        if some:
+            print(f"\n{about.name}")
+        for group in some:
+            print(f"  {group['id']}  {group['date'][:4] or '    '}  {group['title']}{ {'EPs': ' (EP)', 'Singles': ' (single)'}.get(group['kind'], '')}")
+        lacking += some
+    unique = list({group["id"]: group for group in lacking}.values())  # Two artists may have made one together.
+    records.data(albums=unique)
+    print(f"\n{len(unique)} that you lack. Download one: tunedex discography ARTIST --download ID" if unique else "You lack nothing of your artists.")
+    for name in failed:
+        records.problem("service", text=f"MusicBrainz: {name}")
+    if failed:
+        print(f"MusicBrainz did not answer for {len(failed)} artist(s): {', '.join(failed)}", file=sys.stderr)
+    return int(bool(failed))
 
 
 def run(artist: str, chosen: list[str], library: Path, library_db: Path, sources: list[Path]) -> int:

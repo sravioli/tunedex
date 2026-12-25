@@ -47,3 +47,10 @@ in a browser). All are built. Add new ones here.
 | Inbox: "Damaged" with "Import anyway"; Maintenance: "Clean up leftover files"; "Check of the library": "The sound has changed", "Leftover files" | In the page, without a mockup | Asked for later. They use the parts of "Needs your choice" and of the tools |
 | Library: "?" with examples of searches, "Shuffle", "Save as playlist", "Group by broad genre"; Playlists: "A mix", "Playlists that follow a search"; Settings: "Only songs that fit" for the phone | In the page, without a mockup | Asked for later (007, story 4). They use the menu, the tools and the lists |
 | Playlists: "Update plays"; Library: "Most played first", the plays of songs and albums | In the page, without a mockup | Asked for later (007, story 6) |
+| Settings: "Music server" with "Ask it now"; a line in the box of a task for what went wrong beside it | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of Settings and of the tasks |
+| Album: "Open in player" and "Show back cover and booklet" in "More"; Library: a round picture of the artist at each group; Settings: "Other services" | In the page, without a mockup | Asked for later (007, story 9). The booklet uses the grid of "Change cover" |
+| Discover: tabs "For you" and "Albums you lack" | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of the tools and the lists |
+| Maintenance: "Share", with a question before anything is sent | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of the tools |
+| Playlists: "From a concert", with its songs on a page like that of ListenBrainz | In the page, without a mockup | Asked for later (007, story 9) |
+| Lyrics: "Translate", with the translation under each line | In the page, without a mockup | Asked for later (007, story 9). Only there if a key is set |
+| Choose a match: "Ask Bandcamp too" and "Ask Discogs too" under the list, and what such an album cannot do | In the page, without a mockup | Asked for later (007, story 9). Not in "Wrong match?": there only MusicBrainz releases work |

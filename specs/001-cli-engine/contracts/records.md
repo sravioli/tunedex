@@ -25,8 +25,9 @@ Fields and their rules: [data-model.md](../data-model.md).
 |---|---|
 | `import`, per album | `lookup`, `matched`, `gain`, `cover`, `files`; ends with `done`, `found` (a preview), `skip`, `unchanged` or `failed` |
 | `import`, whole task (`path` null) | `lyrics`, `check` |
-| `check`, `lyrics`, `download`, `phone` | `song`, with `done` and `total` |
+| `check`, `lyrics`, `download`, `phone`, `share` | `song`, with `done` and `total` |
 | `dedupe` | `album`, with `done` and `total` |
+| `discography --all` | `artist`, with `done` and `total` |
 
 The last step of a folder counts. Only `unchanged` and `failed` do not replace another end step: they come at the end
 of a beets run, for all its folders.
@@ -58,12 +59,13 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `check --clean` | `removed` (files) |
 | `download --list` | `songs` (ID, artist, album, title, seconds) |
 | `download`, `discography --download` | `asked`, `not_found` (IDs of songs or albums) |
-| `album matches` | `matches` (what the page's match list shows; see below), `song_list` (the text for the track parser of MusicBrainz; `--song-list` gives only this) |
+| `album matches` | `unanswered` (names of the services that did not answer), `matches` (what the page's match list shows; see below), `song_list` (the text for the track parser of MusicBrainz; `--song-list` gives only this) |
 | `album remove`, `inbox --trash`, `inbox --clear` | `removed` (folders) |
 | `album rematch` | `album` (artist, album, folder) |
 | `dedupe` | `albums` (folder, kept folder, reasons, lost titles, songs), `removed` |
 | `inbox` | `folders` (path, state) |
 | `discography` | `albums` (ID, title, kind, date, mark); if the name is not clear, `artists` |
+| `discography --all` | `albums` that the library lacks, of all its artists (ID, title, kind, date, artist, artist_id). An artist without an answer is a problem |
 | `replaced` | `files`, `covers` (both lists of paths), `restored` or `deleted` |
 | `hi-res` | `albums` (artist, album, search link) |
 | `config` | `settings`, secrets only as true or false |
@@ -90,11 +92,13 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `search --albums` | `albums` (number, artist, album, year, tracks, quality, genres, folder), `file` |
 | `stats` | `songs`, `seconds`, `bytes`, `by`: how many albums of each decade, format, genre and country of the artist; an empty name stands for unknown |
 | `album info` | `album` (number, artist, album, folder; credits: by field, each name, with what they played and the titles of their songs, none if all; links; and only if known: original date, barcode, titles of the discs, country of the artist, folders it came from, source of the cover), `songs` (number, disc, track, title, path, tags: name, value in the file or null if it cannot be read, value in the database, whether they differ; versions: other recordings of the same work in the library) |
+| `share` | `sent`: how many songs, or albums for MusicBrainz |
+| `server` | `answered`: true or false; with false there is also a problem |
 | `auto`, `album better` | As `import`, as `download` |
 
 Each of `matches` has `reasons` (`[{"name", "share"}]`, the largest first: the name in `distance_weights` of beets, and the points that it cost, of the same 100 as `score`),
 `song_reasons` (`[{"number", "title", "reasons"}]`, only songs that have some; their points are of 100 for the song itself), and `hint`: the facts that put it before a
-release within 2 points, of `barcode`, `catalognum`, `year`, `country`, `prefer_country` and `prefer_original`. `differs` has the names of the reasons without their shares.
+release within 2 points, of `barcode`, `catalognum`, `year`, `country`, `prefer_country` and `prefer_original`. `source` is MusicBrainz, Bandcamp or Discogs. `differs` has the names of the reasons without their shares.
 
 The reasons of `skipped` are `no sure match`, `album not in the library`, `downloading` and `damaged`. With `damaged`, `songs` has the
 names of the damaged songs in the folder. None of them, nor a video or a warning, is a problem: the exit code stays 0.
@@ -103,6 +107,9 @@ The states of `inbox` are `new`, `skipped`, `damaged`, `downloading` and `hidden
 
 Among the kinds of `warnings` are `leftover files` (files in the library folder that belong to nothing) and
 `sound changed without tunedex` (another program changed or exchanged the song since the first check).
+
+`notes` of any result, only there if there are some: `[{"kind", "text"}]`, what went wrong beside the work that was done. The kinds are
+`playlist` (cannot be written), `rule` (no longer right) and `server` (the music server does not answer). The code stays 0.
 
 Every command that has `--dry-run` also gives `dry_run`, true or false. If it is true, nothing was changed, and the other
 keys say what would be.

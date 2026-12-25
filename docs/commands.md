@@ -24,7 +24,7 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                   |
 | [`tunedex album remove FOLDER`](#album-remove)                | Remove an album                                          |
 | [`tunedex inbox`](#inbox)                                     | List the folders that wait for an import                 |
-| [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist                 |
+| [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist, or all you lack |
 | [`tunedex new`](#new)                                         | List the new releases of your artists                    |
 | [`tunedex discover`](#discover)                               | Suggest artists that fit yours                           |
 | [`tunedex hi-res`](#hi-res)                                   | List the albums under 24-bit                             |
@@ -42,11 +42,14 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
 | [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
 | [`tunedex listens`](#listens)                                 | Read how often you played each song                      |
+| [`tunedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs             |
+| [`tunedex share musicbrainz`](#share)                         | Add your albums to your collection at MusicBrainz        |
+| [`tunedex server`](#server)                                   | Tell your music server to look for new files             |
 
 ## Common options
 
-The commands work on the `library` of the settings, or on the one that you name with `--library DIR`. `auto`, `config`
-and `setup` do not have this option.
+The commands work on the `library` of the settings, or on the one that you name with `--library DIR`. `auto`, `config`,
+`server` and `setup` do not have this option.
 
 `--dry-run` shows what a command would do, and changes nothing. These commands have it:
 
@@ -189,6 +192,8 @@ If MusicBrainz lacks the release, `--song-list` prints the songs in the form tha
 [page for a new release](https://musicbrainz.org/release/add) reads. An empty line separates the discs, as the parser
 takes one disc at a time.
 
+`--also bandcamp` and `--also discogs` look [there too](services.md#bandcamp-and-discogs).
+
 ### album rematch
 
 Tags, names and moves the album in FOLDER again, as the MusicBrainz release that `--release ID` names. See
@@ -244,6 +249,9 @@ Lists the albums, EPs and singles of an artist, and shows which ones you have.
 | ------------------- | ----------------------------------------------- |
 | `--download ID`     | Download this one [from Soulseek](soulseek.md). |
 | `--download albums` | Download all studio albums that you lack.       |
+
+`tunedex discography --all`, without an artist, lists the studio albums that you lack of all artists in your library. See
+[Albums you lack](discover.md#albums-you-lack). `--eps` and `--singles` list those too.
 
 ### new
 
@@ -342,6 +350,7 @@ with Exportify.
 | `--listenbrainz` | Make the playlists that [ListenBrainz](playlists.md#playlists-from-listenbrainz) has for you. |
 | `--mix MINUTES`  | Make [a mix](playlists.md#a-mix) of that length.                                              |
 | `--rule QUERY`   | For `--mix`: only songs that fit this [search](#search).                                      |
+| `--concert LINK` | Make a playlist of the songs of [a concert](playlists.md#playlists-of-concerts).               |
 
 ### phone
 
@@ -388,6 +397,16 @@ If a field does not exist, tunedex says so, and names the one that you perhaps m
 
 Counts the songs, hours and size of your library, and its albums by decade, format, genre and country of the artist. With
 QUERY, it counts only the songs that fit, as for [`search`](#search).
+
+### server
+
+Tells your [music server](services.md#music-server) to look for new files, and says whether it answers. tunedex does this by
+itself after each change of the library.
+
+### share
+
+`tunedex share acoustid` sends the [fingerprints of your songs](services.md#acoustid) to AcoustID. `tunedex share musicbrainz`
+adds your albums to [your collection](services.md#your-collection-at-musicbrainz). Both say how many first, and ask.
 
 ## In scripts
 

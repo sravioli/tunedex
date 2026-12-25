@@ -37,7 +37,9 @@ wrong match, or remove the album.
 
 Beside the songs are facts about the edition, links to other services, and the credits. Press a name to see all songs of
 that person. "Show all tags" in the "More" menu lists the tags of each song, in the file and in the database, marks the
-differences, and names the other versions of the song in your library.
+differences, and names the other versions of the song in your library. In the same menu, "Open in player" starts
+[your own player](services.md#your-own-player), and "Show back cover and booklet" shows the
+[other pictures](services.md#pictures) of the release.
 
 ### Needs attention
 
@@ -103,7 +105,8 @@ in turn.
 ## Discover
 
 Before a search, this section shows what is new from your artists, and artists that you may like, with previews. "Save
-for later" keeps an artist in a separate list.
+for later" keeps an artist in a separate list. The tab "Albums you lack" lists what your library lacks [of all its
+artists](discover.md#albums-you-lack).
 
 After a search, it shows the albums, EPs, singles and live albums of an artist. You can download the ones that you lack.
 
@@ -118,7 +121,8 @@ Check a [playlist from Spotify](playlists.md#playlists-from-spotify) here, or ma
 ## Settings
 
 Your changes go to `config.toml`. [Configuration](configuration.md) lists the settings. This section also checks slskd, and
-names the helper programs that are not installed.
+names the helper programs that are not installed. "Ask it now" asks your [music server](services.md#music-server) to look for new
+files.
 
 ## Player
 
@@ -130,6 +134,7 @@ names the helper programs that are not installed.
 With the player you can check songs by ear. The space bar plays and pauses.
 
 "Lyrics" shows the words as they are sung, so you hear at once if they are wrong or late. Press a line to go there.
+"Translate" shows [a translation](services.md#translated-lyrics) under each line, if you have set a key for it.
 
 ## How the page is made
 

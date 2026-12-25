@@ -29,6 +29,7 @@ SAVED = "2c9f1380-2516-4fc9-a3e6-f9f61941d090"
 ACTIONS = {
     "analyze": ({}, ["check", "--new-audio"]),
     "matches": ({"folders": ["{in}/New"]}, ["album", "matches", "{in}/New"]),
+    "matches, also": ({"folders": ["{in}/New"], "also": ["bandcamp", "x"]}, ["album", "matches", "--also=bandcamp", "{in}/New"]),
     "settings": ({"library": "{lib}", "source": "{in}\n{more}", "old": "", "keep": "clean", "prefer_country": "gb,XE", "prefer_original": "yes", "slskd_url": "http://localhost:1", "genius_token": "key"},
                  ["config", "library={lib}", "source={in}", "source={more}", "old=", "keep=clean", "prefer_country=gb,XE", "prefer_original=yes", "slskd_url=http://localhost:1", "genius_token=-"]),
     "settings, automatic import": ({"auto": True}, ["auto", "--on"]),
@@ -80,6 +81,11 @@ ACTIONS = {
     "run search": ({}, ["search", "", "--albums", "--output", "{files}/albums.csv"]),
     "run search, by field": ({"query": "-album:Alb"}, ["search", "--albums", "--output", "{files}/albums.csv", " -album:Alb"]),
     "run backup": ({}, ["backup"]),
+    "run server": ({}, ["server"]),
+    "run share": ({"where": "acoustid"}, ["share", "acoustid", "--yes"]),
+    "run concert": ({"link": "https://example.org"}, ["playlist", "--concert=https://example.org"]),
+    "run share, musicbrainz": ({"where": "musicbrainz"}, ["share", "musicbrainz", "--yes"]),
+    "run lacking": ({"eps": True}, ["discography", "--all", "--eps"]),
     "run clear": ({}, ["inbox", "--clear", "--yes"]),
     "run clear, dry-run": ({"dry-run": True}, ["inbox", "--clear", "--dry-run"]),
     "run clean": ({}, ["check", "--clean", "--yes"]),
@@ -101,8 +107,8 @@ ACTIONS = {
     "run repair": ({"albums": [ID]}, ["download", "--repair", "--only", ID]),
 }
 # Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
-# remembering the artist that was opened. `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`, `playlist` one of `tunedex playlist --dry-run`.
-OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "songs", "playlist", "slskd"}
+# remembering the artist that was opened. `open`, `scans` and `translate`: playing, pictures and the translation are the page's own (FR-001). `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`, `playlist` one of `tunedex playlist --dry-run`.
+OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "songs", "playlist", "slskd", "open", "scans", "translate"}
 
 
 def test_every_action_has_a_command():
@@ -258,7 +264,7 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "run listens", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
-                           "run clean, dry-run", "covers", "run covers", "run changed", "run changed, yes") and "download" not in name
+    changes = name not in ("matches", "matches, also", "suggest", "run listenbrainz", "run listens", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
+                           "run clean, dry-run", "run server", "run concert", "run share", "run share, musicbrainz", "run lacking", "covers", "run covers", "run changed", "run changed, yes") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

@@ -32,7 +32,7 @@ html{--bar:0px}html:has(#player:not([hidden])){--bar:89px;scroll-padding-bottom:
 #lyrics>div{display:grid;gap:14px;max-width:900px;justify-items:start;position:static;font-size:20px;line-height:30px}
 #lyrics .timed{font-size:28px;line-height:36px;font-weight:600}
 #lyrics button,#lyrics .timed p{text-align:start;color:var(--muted-foreground);cursor:pointer;overflow-wrap:anywhere;border-radius:6px}#lyrics button:hover{color:var(--foreground)}#lyrics .timed p{cursor:auto}
-#lyrics button[aria-current]{color:var(--foreground)}#lyrics button[aria-current] .later{color:var(--muted-foreground)}#lyrics a{text-decoration:underline;text-underline-offset:3px}
+#lyrics button[aria-current]{color:var(--foreground)}#lyrics button[aria-current] .later{color:var(--muted-foreground)}#lyrics small{display:block;font-size:.65em;line-height:1.4;font-weight:400}#lyrics>.btn{position:sticky;top:0;margin-bottom:14px;color:var(--foreground)}#lyrics a{text-decoration:underline;text-underline-offset:3px}
 #activity{padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--background);display:grid;gap:4px}
 #activity .what{font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
 #activity .who{font-weight:500;overflow-wrap:anywhere}
@@ -56,7 +56,7 @@ nav.tabs small{font-size:12px;line-height:16px;font-weight:400}
 
 .group{display:grid;gap:14px;content-visibility:auto;contain-intrinsic-size:auto 300px;margin:-4px;padding:4px}
 .title{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
-.title .muted{flex:1}.group .title .muted{flex:none}
+.title .art{width:40px;border-radius:50%}.title .art svg{width:18px;height:18px}.title .muted{flex:1}.group .title .muted{flex:none}
 .covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:24px 25px}
 .album{display:grid;gap:10px;align-content:start;text-align:start;border-radius:8px;width:100%}
 button.album{cursor:pointer}button.album:disabled{cursor:default}
