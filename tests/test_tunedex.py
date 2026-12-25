@@ -962,7 +962,6 @@ def test_loudness_measured_too_late_reaches_the_file(tmp_path, monkeypatch):
 
 
 def test_albums_still_downloading_are_not_imported(tmp_path, monkeypatch):
-    
     from tunedex import auto, discography, strays
     from tunedex.config import organizer_library_db
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
