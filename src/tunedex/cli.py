@@ -25,6 +25,7 @@ from . import (
     ask,
     auto,
     backup,
+    care,
     config,
     dedupe,
     diff,
@@ -301,12 +302,13 @@ def import_command(
         "Import the folder as this MusicBrainz release (ID or URL) without asking. Other folders given with it must hold songs "
         "of the same album"))] = "",
     as_is: Annotated[bool, typer.Option("--as-is", help="Import with the tags of the files, without a MusicBrainz match")] = False,
+    damaged: Annotated[bool, typer.Option("--damaged", help="Import folders with damaged songs too. Without it, they are left out")] = False,
     dry_run: DryRun = False, force: Force = False, fingerprint: Fingerprint = False, partial: Partial = False, move: Move = False,
     no_lyrics: NoLyrics = False, no_check: NoCheck = False, lyrics_jobs: LyricsJobs = 4,
 ) -> int:
     """Copy SOURCE into the library, matched and tagged with MusicBrainz."""
     options = importer.Options(auto=auto, release=release, as_is=as_is, dry_run=dry_run, force=force, fingerprint=fingerprint,
-                               partial=partial, move=move, no_lyrics=no_lyrics, no_check=no_check, lyrics_jobs=lyrics_jobs)
+                               partial=partial, damaged=damaged, move=move, no_lyrics=no_lyrics, no_check=no_check, lyrics_jobs=lyrics_jobs)
     if skipped:
         for other, value in {"auto": auto, "notify": notify, "also": also, "only": only, "release": release, "as_is": as_is}.items():
             one_of(skipped=skipped, **{other: value})
@@ -358,18 +360,25 @@ def import_skipped(root: Path, options: importer.Options, only_list: bool) -> in
     return importer.run(sources, root, albums, options, organizer_data_dir())
 
 
-@command("check", "Check every song: sound, tags, cover, lyrics", form=marked("check", "fine", "not_fine"))
+@command("check", "Check every song: sound, tags, cover, lyrics", form=marked("check", "fine", "not_fine", "clean"))
 def check_command(
     library: LibraryOption = None,
     fast: Annotated[bool, typer.Option("--fast", help="Do not decode the audio: check only tags, covers, lyrics and the database "
                                                       "(seconds, not minutes)")] = False,
     new_audio: Annotated[bool, typer.Option("--new-audio", help="Only look for fake quality in the tracks that were not analyzed yet")] = False,
-    fine: Annotated[list[Path], typer.Option("--fine", metavar="FILE", help="The sound of this suspect track is fine: do not report it again (repeatable)")] = [],  # noqa: B006
+    fine: Annotated[list[Path], typer.Option("--fine", metavar="FILE", help="The sound of this track is fine: do not report it again as suspect or changed (repeatable)")] = [],  # noqa: B006
     not_fine: Annotated[list[Path], typer.Option("--not-fine", metavar="FILE", help="Take --fine back (repeatable)")] = [],  # noqa: B006
+    clean: Annotated[bool, typer.Option("--clean", help="Instead: move the leftover files, which belong to no album, to the trash of the computer")] = False,
+    yes: Yes = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", "-n", help="With --clean: only say what would go")] = False,
 ) -> int:
     """Decode every track and check basic tags, ReplayGain, embedded cover, lyrics, missing tracks and the beets database.
     Changes no music; exits 1 when a check fails."""
-    one_of(fast=fast, new_audio=new_audio, fine=fine, not_fine=not_fine)
+    one_of(fast=fast, new_audio=new_audio, fine=fine, not_fine=not_fine, clean=clean)
+    if (yes or dry_run) and not clean:
+        raise WrongUse("--yes and --dry-run are for --clean.")
+    if clean:
+        return care.clean(*imported_library(library), organizer_data_dir(), yes=yes, dry_run=dry_run)
     if fine or not_fine:
         with wrong_use():
             return mark_fine(*imported_library(library), fine or not_fine, bool(fine))

@@ -16,6 +16,28 @@ The check looks at 60 seconds of each song, so it can miss some. It also does no
 - 96 kHz audio that was upsampled to 192 kHz
 - most files made from MP3 V0 or AAC 256, because their spectrum looks like that of the original
 
+## Sound that changed
+
+The check remembers a sum of the sound of each song. If the sound is another one later, and tunedex did not exchange the
+song, it warns that the sound changed without tunedex. Another program may have changed the file, or it is damaged. New
+tags, lyrics and covers do not count, and neither do upgrades, a new match and restored files.
+
+The warning comes again until you say that the song is fine, with `tunedex check --fine FILE` or "It's fine" on the page.
+`check --fast` does not look at the sound.
+
+## Leftover files
+
+The check lists the files in your library folder that belong to no album, such as old texts and pictures. These are never
+leftovers:
+
+- songs, also those that the database lacks, and all that lies in the folders of such songs
+- your `source` folders, if they are in the library folder
+- the covers of your albums, and files with the name of a song beside them, such as `Song.lrc`
+- playlists, tunedex's own files, hidden files and those of the system
+
+`tunedex check --clean` shows the list, asks, and then moves these files to the trash of your computer. If you want to keep
+one of them, move it out of the library folder first. tunedex never does this by itself.
+
 ## Vinyl rips
 
 The numbers of a vinyl rip (24/192) say nothing about its sound. A rip therefore loses against any genuine lossless

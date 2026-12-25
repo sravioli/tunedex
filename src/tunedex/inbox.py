@@ -11,7 +11,7 @@ from send2trash import send2trash
 
 from . import ask, auto, discography, records, soulseek, strays
 from .config import Failed, verdicts_path
-from .importer import pending_albums, skipped_albums
+from .importer import damaged_songs, pending_albums, read_damage, skipped_albums
 from .playlist import Wanted, title_key
 from .scan import albums_of, audio_files, need_sources, still_downloading
 from .spectrum import Verdicts
@@ -25,7 +25,12 @@ def skipped(library_db: Path) -> list[Path]:
 def source_folders(sources: list[Path], library_db: Path) -> list[Path]:
     """The album folders of the sources, then those that imports from elsewhere skipped."""
     folders = albums_of(sources)
-    return [*folders, *(folder for folder in skipped(library_db) if folder not in folders)]
+    return list(dict.fromkeys([*folders, *skipped(library_db), *damaged(library_db)]))
+
+
+def damaged(library_db: Path) -> list[Path]:
+    """The folders that an import left for their damaged songs, also if those are other files by now."""
+    return [Path(name) for name, songs in read_damage(library_db).items() if any(song["error"] for song in songs.values()) and Path(name).is_dir()]
 
 
 def hidden_folders(library_db: Path) -> list[Path]:
@@ -80,7 +85,9 @@ def waiting(library_db: Path, sources: list[Path], have: list[strays.Album], aut
     for path in known:
         if path in rows:
             rows[path] |= {"known": True, "holes": [], "skipped": False}
+    tested = read_damage(library_db)
     for row in rows.values():  # The page hides them while these downloads go on.
+        row["damaged"] = [Path(name).name for folder in row["folders"] for name in damaged_songs(folder, tested.get(folder, {}))]
         row["downloads"] = sorted({downloads[path] for folder in row["folders"] if (path := Path(folder)) in downloads})
     for row in rows.values() if automatic else ():
         paths = [Path(folder) for folder in row["folders"]]
@@ -104,10 +111,10 @@ def hole_names(album: strays.Album) -> list[str]:
 
 
 def states(library: Path, library_db: Path, sources: list[Path], look: bool = True) -> list[dict]:
-    """Every folder with its state: new, skipped, downloading or hidden."""
+    """Every folder with its state: new, skipped, damaged, downloading or hidden."""
     found = [{"path": str(folder), "state": "hidden"} for folder in hidden_folders(library_db) if folder.is_dir()]
     for row in waiting(library_db, sources, strays.library_albums(library_db, library), look=look):
-        state = "downloading" if row["downloading"] else "skipped" if row["skipped"] else "new"
+        state = "downloading" if row["downloading"] else "damaged" if row["damaged"] else "skipped" if row["skipped"] else "new"
         found += [{"path": path, "state": state} for path in row.get("folders") or [row["path"]]]
     return sorted(found, key=lambda folder: folder["path"])
 
@@ -116,7 +123,7 @@ def show_list(library: Path, library_db: Path, sources: list[Path]) -> int:
     need_sources(sources)
     folders = states(library, library_db, sources)
     records.data(folders=folders)
-    for state, title in (("new", "Ready to import"), ("skipped", "No sure match"), ("downloading", "Still downloading"), ("hidden", "Hidden")):
+    for state, title in (("new", "Ready to import"), ("skipped", "No sure match"), ("damaged", "With damaged songs, use --damaged to import them all the same"), ("downloading", "Still downloading"), ("hidden", "Hidden")):
         if some := [folder["path"] for folder in folders if folder["state"] == state]:
             print(f"{title} ({len(some)}):", *(f"  {path}" for path in some), "", sep="\n")
     if not folders:

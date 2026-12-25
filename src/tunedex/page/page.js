@@ -119,7 +119,8 @@ const broken = () => downloads.error ? [] : Object.entries(downloads).filter(([,
 const retryOf = ([id, d]) => { const {title, art} = shownDownload(id, d); return {...(d.songs ? {tool: 'repair', albums: [id]} : {tool: 'download', songs: [id]}), title, art}; };
 // The folders to import. tunedex says which ones are ready; those just asked for are not.
 const arrived = () => state.waiting.filter(w => w.ready && !sending.some(r => r.folders?.some(folder => w.folders.includes(folder))));
-const ready = () => arrived().filter(w => !w.skipped);
+const hurt = w => w.damaged?.length > 0; // It has damaged songs.
+const ready = () => arrived().filter(w => !w.skipped && !hurt(w));
 // The import that runs: a bar for each album. The steps take turns, so the bar counts steps, not seconds.
 const isImport = request => request?.tool === 'import';
 const importsWaiting = () => queued().filter(isImport);
@@ -141,7 +142,7 @@ const PROBLEMS = {
   'missing tags': ['Missing details', 'The file lacks its title, artist, album or number.'], 'PMEDIA tags left': ['Leftover tags', 'The file still has advertising from where it was downloaded.'],
   'not in the beets database': ['Not known to tunedex', 'The file is in the library folder, but was not imported.'], 'in the beets database but the file is gone': ['File is gone', 'tunedex knows the song, but the file is not there.'],
   'never copied to the library, import the album again': ['Not in the library folder', 'An import was cut off before it copied the song. Import the album again.'],
-  'not imported': ['Not imported', 'The files are still where they were. Import them again once the reason is gone.'], 'not removed': ['Not removed', 'The album is still in your library.'],
+  'not imported': ['Not imported', 'The files are still where they were. Import them again once the reason is gone.'], 'not removed': ['Not removed', 'It is still where it was. The log says why.'],
   'not downloaded': ['Not found on Soulseek', 'tunedex looks again every day.'], service: ['No answer from a service', 'Try again in a few minutes.'],
   'not on the phone': ['Not in the copy for the phone', 'The other songs are. The log says why.'],
   'step failed': ['A step did not work', 'The rest was done. The log says more.']};
@@ -240,12 +241,12 @@ const pages = {
     if (!all.length && !coming.length && !bad.length && !now.length && !halted.length && !state.looking.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
       : empty('inbox', 'No source folder', 'Set the folders where your music arrives, and they show up here.', link('Open Settings', '#settings')));
     const words = (form.inbox || '').trim().toLowerCase(), fits = (...values) => values.some(v => (v || '').toLowerCase().includes(words));
-    const rows = all.filter(w => fits(w.artist, w.album, w.name, by(w.album, w.artist), ...w.extra)), choose = rows.filter(w => w.skipped), sure = rows.filter(w => !w.skipped);
+    const rows = all.filter(w => fits(w.artist, w.album, w.name, by(w.album, w.artist), ...w.extra)), damaged = rows.filter(hurt), choose = rows.filter(w => w.skipped && !hurt(w)), sure = rows.filter(w => !w.skipped && !hurt(w));
     const status = w => {
       const [artist, album] = [w.joins.split(' – ')[0], w.joins.split(' – ').slice(1).join(' – ')];
       const fake = w.joins && suspects().some(s => s.artist === artist && s.album === album && w.extra.some(t => t.toLowerCase() === s.title.toLowerCase()));
-      return [fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped ? '' : 'New album', plural(w.tracks, 'song')].filter(Boolean).join(' · '),
-        !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', turn(w)].filter(Boolean).join(' · ');
+      return [hurt(w) ? `Damaged: ${plural(w.damaged.length, 'song')} (${few(w.damaged)})` : '', fake ? `Replaces the suspect song in ${album}, if this copy is better` : w.joins ? `Adds ${list(w.extra)} to ${album}` : [w.skipped || hurt(w) ? '' : 'New album', plural(w.tracks, 'song')].filter(Boolean).join(' · '),
+        !w.joins && w.extra.length ? `includes ${list(w.extra)} from another folder` : '', w.holes.length ? `track ${w.holes.join(', ')} missing` : '', hurt(w) ? '' : turn(w)].filter(Boolean).join(' · ');
     };
     const heard = w => button(player?.key === `folder ${w.folders[0]}` ? 'Stop' : 'Play', 'ghost', `data-hearfolder="${e(w.folders[0])}"`);
     const row = (w, actions) => item(`/cover?folder=${encodeURIComponent(w.folders[0])}`, rowName(w), `${e(status(w))}<br>${e(w.folders.join(', '))}`, heard(w) + actions);
@@ -257,6 +258,7 @@ const pages = {
     const shown = (words ? '' : section('Did not start', 'They were in the queue when tunedex stopped. It tries them again at its next start', halted) + section('Importing', AFTER[job.after] || 'You can close this page, the import goes on', now)) + section('Did not arrive', 'The other person went offline or kept you waiting for a day, or the virus check stopped the file', broke.map(([id, d, {title, words, art}]) => item(art, title, e(progress(d)),
         menu(dots, [`<button type="button" data-copy="${e(words)}" data-said="Search words copied">Copy the search words</button>`, `<button type="button" data-hide="${e(id)}" data-tone="danger">Remove from the list</button>`], 'end-side') + ask(retryOf([id, d]), 'Try another copy', 'outline'), 'warn')),
         broke.length > 1 ? button(`Try ${many(broke.length)} again`, 'outline', 'data-retryall') : '')
+      + section('Damaged', 'Some songs do not play as they should. Get another copy, or import them as they are', damaged.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'outline') + take([w], 'Import anyway', 'outline'))))
       + section('Needs your choice', 'No match was sure enough', choose.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'primary'))))
       + section('Ready to import', sure.length && sure.every(w => w.auto) ? 'These import by themselves' : 'In your source folders', artists.map(([artist, some]) => (artists.length > 1 ? `<div class="sub"><b>${e(artist)}</b>${some.length > 1 ? take(some, `Import ${many(some.length)}`, 'ghost', `Import ${many(some.length)} by ${artist}`) : ''}</div>` : '') + some.map(w => row(w, more(e(JSON.stringify(w.folders))) + pick(w, 'outline') + take([w], w.auto ? 'Import now' : 'Import', w.auto ? 'outline' : 'primary'))).join('')),
         sure.length > 1 ? take(sure, `Import ${many(sure.length)}${sure.every(w => w.auto) ? ' now' : ''}`, 'outline') : '')
@@ -270,7 +272,7 @@ const pages = {
     const w = state.waiting.find(w => w.folders?.[0] === folder);
     if (!w) return pages.inbox();
     if (match?.folder !== folder) startMatch(w.folders, w.artist, w.album);
-    return releases({back: ['Inbox', '#inbox'], title: 'Which release is this?', about: `${by(w.album || w.name, w.artist)} · ${plural(w.tracks, 'song')} in the folder`,
+    return releases({back: ['Inbox', '#inbox'], title: 'Which release is this?', about: `${by(w.album || w.name, w.artist)} · ${plural(w.tracks, 'song')} in the folder${hurt(w) ? `, ${w.damaged.length} damaged` : ''}`,
       take: (x, variant) => button('Import as this', variant, `data-release="${e(x.release)}"`), extra: 'not on it, so not imported',
       aside: `<b>Import it as it is</b><p class="muted">Keeps the tags of the files, without MusicBrainz.</p>${button('Import as it is', 'outline', 'data-asis')}`});
   },
@@ -516,19 +518,23 @@ const WARNINGS = {
   'cover under 1000 px': ['Small cover', 'The picture is less than 1000 pixels wide or high'], 'no synced lyrics': ['No lyrics that follow the song', '“Get lyrics” in Maintenance looks for them'],
   'probably upsampled, or made from a lossy file': null, 'albums missing tracks': null,
   'albums sharing tracks with another album of the same artist': ['Songs that are on two albums', '“Find duplicate albums” in Maintenance lists the albums that you can remove'],
-  'albums holding the same track more than once': ['The same song more than once', 'In the same version, on one album'], 'albums with live tracks': ['Live songs', '']};
+  'albums holding the same track more than once': ['The same song more than once', 'In the same version, on one album'], 'albums with live tracks': ['Live songs', ''],
+  'sound changed without tunedex': ['The sound has changed', 'Another program changed these files, or they are damaged. Listen to them'],
+  'leftover files': ['Leftover files', 'They belong to no album. “Clean up leftover files” in Maintenance moves them to the trash']};
 function checkedLibrary() {
   return result('check', 'Check of the library', MAINTENANCE, 'Checking the library. This can take some minutes.', '“Check the library” in Maintenance fills this list.', r => `${plural(r.checked, 'song')} checked`, r => {
     const folders = new Map(state.albums.map(a => [a.folder, a])), names = new Map(state.albums.map(a => [`${a.artist} - ${a.album}`, a])), open = a => a ? link('Open album', `#album/${a.id}`, 'ghost') : '';
     // A warning about an album is "NAME: what", one about a song has its file. Those become a row for each album.
     const ofAlbum = ({text}) => { const at = [...text.matchAll(/: /g)].map(m => m.index).find(at => names.has(text.slice(0, at))), a = names.get(text.slice(0, at)); return a ? item(cover(a), by(a.album, a.artist), e(upper(text.slice(at + 2).split(', `tunedex')[0])), open(a)) : item('', text, ''); };
     const ofSongs = rows => Object.entries(Object.groupBy(rows, w => w.path.split('/').slice(0, -1).join('/'))).map(([folder, songs]) => {
-      const a = folders.get(`${state.library}/${folder}`), title = path => path.split('/').pop().replace(/\.\w{2,4}$/, '').replace(/^[\d-]+ - /, ''), sizes = [...new Set(songs.map(w => w.text).filter(Boolean))];
-      return item(a ? cover(a) : '', a ? by(a.album, a.artist) : folder || 'Library folder', e([a && songs.length === a.songs.length ? 'All songs' : few(songs.map(w => title(w.path))), few(sizes).replace(/(\d)x(\d)/g, '$1 × $2')].filter(Boolean).join(' · ')), open(a)); });
+      const a = folders.get(`${state.library}/${folder}`), title = path => rows[0].kind === 'leftover files' ? path.split('/').pop() : path.split('/').pop().replace(/\.\w{2,4}$/, '').replace(/^[\d-]+ - /, ''), sizes = [...new Set(songs.map(w => w.text).filter(Boolean))];
+      return item(a ? cover(a) : '', a ? by(a.album, a.artist) : folder || 'Library folder', e([a && songs.length === a.songs.length && rows[0].kind !== 'leftover files' ? 'All songs' : few(songs.map(w => title(w.path))), few(sizes).replace(/(\d)x(\d)/g, '$1 × $2')].filter(Boolean).join(' · ')), open(a)); });
+    const ofChanged = rows => rows.map(({path}) => { const [name, ...folder] = path.split('/').reverse(), a = folders.get(`${state.library}/${folder.reverse().join('/')}`), song = name.replace(/\.\w{2,4}$/, '').replace(/^[\d-]+ - /, '');
+      return item(a ? cover(a) : '', song, e(a ? by(a.album, a.artist) : folder.join('/')), button('It’s fine', 'ghost', `data-sound="${e(path)}"`) + open(a), 'muted', path); });
     const kinds = Object.entries(Object.groupBy(r.warnings, w => w.kind)).filter(([kind]) => WARNINGS[kind] !== null);
     const {word = 0, line = 0, plain = 0, none = 0} = r.lyrics, other = r.warnings.some(w => WARNINGS[w.kind] === null);
     return `<p class="muted">Lyrics: ${word} word by word, ${line} line by line, ${plain} without times, ${none} without lyrics.${other ? ' Suspect and missing songs are under <a class="inline" href="#library/attention">Needs attention</a>.' : ''}</p>`
-      + (kinds.map(([kind, rows]) => { const [title, about] = WARNINGS[kind] || [upper(e(kind)), '']; return section(title, about, rows[0].path === null ? rows.map(ofAlbum) : ofSongs(rows)); }).join('')
+      + (kinds.map(([kind, rows]) => { const [title, about] = WARNINGS[kind] || [upper(e(kind)), '']; return section(title, about, rows[0].path === null ? rows.map(ofAlbum) : kind === 'sound changed without tunedex' ? ofChanged(rows) : ofSongs(rows)); }).join('')
       || empty('check', 'Nothing to improve', 'Every song has its match, a large cover and lyrics that follow it.'));
   });
 }
@@ -622,7 +628,8 @@ const maintenance = () => section('Checks', 'What is wrong, missing or double', 
   tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.'))),
   tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], ''))),
   tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them'], ['dry-run', 'Only say what would change']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"'))),
-  tool('tags', 'Get tags', 'Takes the tags of every album from MusicBrainz again: names, dates, genres, and credits such as composers, producers and performers. Replaces tags that you changed by hand. Lyrics, covers and folders stay.', [['dry-run', 'Only say what would change']], 'Get tags')])
+  tool('tags', 'Get tags', 'Takes the tags of every album from MusicBrainz again: names, dates, genres, and credits such as composers, producers and performers. Replaces tags that you changed by hand. Lyrics, covers and folders stay.', [['dry-run', 'Only say what would change']], 'Get tags'),
+  tool('clean', 'Clean up leftover files', 'Moves the files in the library folder that belong to no album to the trash, such as old texts and pictures. Songs, covers and playlists stay. “Check the library” lists them.', [['dry-run', 'Only say what would go']], 'Clean up')])
   + section('Copies', 'Of the library, or to compare it with', [
   tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up'),
   tool('unzip', 'Restore a backup from a file', 'For a backup that you keep elsewhere, such as on another disk. Those made here are below.', [], 'Restore', field('unzip-path', 'Backup', 'Only use backups that you made.', 'placeholder="/mnt/…/tunedex-backup.zip" required')),
@@ -693,7 +700,7 @@ function keepFocus(change) {
   if (at != null && now.setSelectionRange) try { now.setSelectionRange(at, at); } catch {} // Not every input has a caret.
 }
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', tags: 'Getting tags from MusicBrainz', playlist: 'Making a playlist',
-  smart: 'Making playlists', clear: 'Clearing imported downloads', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', remove: 'Removing an album', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';
@@ -943,6 +950,7 @@ async function loadMatches(folders, library) {
 async function startImport(folders, more = {}) {
   const chosen = options('import'), rows = state.waiting.filter(w => folders.includes(w.folders?.[0]));
   const title = rows.length === 1 ? rowName(rows[0]) : plural(rows.length, 'album'), direct = !job.running;
+  if (rows.some(hurt)) more = {...more, damaged: true}; // The page has said so.
   setImport({});
   if (route()[0] === 'match') location.hash = '#inbox';
   const refused = await askFor([{tool: 'import', folders, ...chosen, ...more, title, art: rows.length === 1 ? `/cover?folder=${encodeURIComponent(folders[0])}` : ''}]);
@@ -1248,6 +1256,7 @@ document.addEventListener('click', async event => {
   else if (d.spectrum) openSpectrum(d.spectrum);
   else if ('checkSlskd' in d) hold(b, checkSlskd);
   else if (d.ok) { $('spectrum').close(); mark(d.ok, true); hide('/api/ok', {path: d.ok, ok: true}, {path: d.ok, ok: false}, `“${state.suspects.find(s => s.path === d.ok)?.title}”`); }
+  else if (d.sound) { if (await act('/api/ok', {path: `${state.library}/${d.sound}`, ok: true})) say('It is not reported again'); }
   else if (d.notok) { mark(d.notok, false); act('/api/ok', {path: d.notok, ok: false}); }
   else if (d.nohires) { state.noHires.push(d.nohires); draw(); hide('/api/no-hires', {name: d.nohires, recorded: true}, {name: d.nohires, recorded: false}, `“${d.nohires}”`); }
   else if (d.hires) { state.noHires = state.noHires.filter(name => name !== d.hires); draw(); act('/api/no-hires', {name: d.hires, recorded: false}); }
@@ -1354,6 +1363,7 @@ document.addEventListener('submit', async event => {
     const tool = f.dataset.tool;
     if (tool === 'phone' && form['phone-push'] && !form['phone-dry-run'] && !await sure('Send the copy to the phone?', 'Music/tunedex on the phone gets the new and changed files. Files there that left your library are deleted, but only those that tunedex put there.', 'Send')) return;
     if (tool === 'clear' && !form['clear-dry-run'] && !await sure('Clear the imported downloads?', 'Their folders go to the trash of this computer, and Soulseek users can no longer get the files from there. The songs in your library stay.', 'Clear')) return;
+    if (tool === 'clean' && !form['clean-dry-run'] && !await sure('Clean up the leftover files?', 'All files in the library folder that belong to no album go to the trash of this computer. “Check the library” lists them. Your songs, covers and playlists stay.', 'Clean up')) return;
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
     if (tool === 'dedupe') ticks.clear();
     if (RESULTS[tool]) location.hash = RESULTS[tool]; else openLog();

@@ -22,12 +22,13 @@ Rules: `quality_upgrade` hands `rating`, `favorite`, `edited`, `plays`, `last_pl
 
 ## Records beside the database
 
-Both are written whole, are in `backup.RECORDS`, and count as empty when absent.
+All are written whole and count as empty when absent. The first two are in `backup.RECORDS`.
 
 | File | Holds |
 |---|---|
 | `Listens`: `<library>.listens.json` | `user`, `until` (the newest listen read), `from` (set while older ones still lack), `songs`: by recording ID, or artist and title: `{"plays", "last", "artist", "title"}`. Another user name starts anew |
-| `Sums`: `<library>.sums.json` | By path: `{"sum", "added"}` |
+| `Sums`: `<library>.sums.json` | By path: `{"sum", "added"}`. A song that goes to `.replaced` loses its entry, so the next check takes a new sum of what comes in its place, also after a restore |
+| `Damage`: `<library>.damaged.json` | What the test before an import found in the folders that still wait. By folder and song: `{"stamp", "error"}`; `stamp` is the size and time of the file, and with another one it is tested again |
 
 `<library>.unpacked/`: the content of zips during their import only.
 

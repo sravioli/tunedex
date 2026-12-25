@@ -42,7 +42,7 @@ An old form in the first column that differs from the second one prints the new 
 
 | Command | Options |
 |---|---|
-| `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
+| `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--damaged`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
 | `check` | `--fast` |
 | `download` | `--only SONG`: a song of the last search, without a new one, or of `--from` or `--suspects`; with `--repair` the ID of an album. `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
 | `discography` | `--download ID` or `albums` |
@@ -68,7 +68,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 
 | Command | Options |
 |---|---|
-| `check` | `--new-audio`, `--fine FILE`, `--not-fine FILE` |
+| `check` | `--new-audio`, `--fine FILE`, `--not-fine FILE`, `--clean`, with it `--yes`, `--dry-run` |
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
 | `album matches` | More than one FOLDER, `--artist`, `--album`, `--release` |

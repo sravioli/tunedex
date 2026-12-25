@@ -52,9 +52,10 @@ As long as an old command still runs, it uses the name and the `data` of its new
 
 | Command | `data` |
 |---|---|
-| `status` | Numbers: `waiting` (folders with the state `new`), `skipped` (those with the state `skipped`), `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`, `new_releases` (null if nobody has looked yet). `auto`: true or false |
-| `import` | `added` (artist, album, folder), `skipped` (folder, reason), `videos` (files left out) |
+| `status` | Numbers: `waiting` (folders with the state `new`), `skipped` (those with the state `skipped`), `damaged` (those with the state `damaged`), `missing` (null if nobody has looked yet), `suspect`, `failed_downloads`, `new_releases` (null if nobody has looked yet). `auto`: true or false |
+| `import` | `added` (artist, album, folder), `skipped` (folder, reason; if damaged, also songs), `videos` (files left out) |
 | `check` | `checked`, `lyrics` (counts by kind), `warnings` (kind, path, text) |
+| `check --clean` | `removed` (files) |
 | `download --list` | `songs` (ID, artist, album, title, seconds) |
 | `download`, `discography --download` | `asked`, `not_found` (IDs of songs or albums) |
 | `album matches` | `matches` (what the page's match list shows today) |
@@ -80,8 +81,13 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `tags` | `songs` (how many have other tags now) |
 | `auto`, `album better` | As `import`, as `download` |
 
-The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a
-warning, is a problem: the exit code stays 0.
+The reasons of `skipped` are `no sure match`, `album not in the library`, `downloading` and `damaged`. With `damaged`, `songs` has the
+names of the damaged songs in the folder. None of them, nor a video or a warning, is a problem: the exit code stays 0.
+
+The states of `inbox` are `new`, `skipped`, `damaged`, `downloading` and `hidden`.
+
+Among the kinds of `warnings` are `leftover files` (files in the library folder that belong to nothing) and
+`sound changed without tunedex` (another program changed or exchanged the song since the first check).
 
 Every command that has `--dry-run` also gives `dry_run`, true or false. If it is true, nothing was changed, and the other
 keys say what would be.

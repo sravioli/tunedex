@@ -104,13 +104,13 @@
 
 **Goal**: leftovers, foreign changes and damage are named. **Independent test**: row 7 of `quickstart.md`.
 
-- [ ] T055 [P] [US7] Test in `tests/test_care.py`: leftovers without covers, playlists, extras and songs; `--clean` to the trash only; sums of FLAC and MP3, the same after new tags, lyrics and cover; an upgrade, a rematch and a restore are no foreign change; the drive is away
-- [ ] T056 [P] [US7] Test in `tests/test_inbox.py`: a cut FLAC and MP3 in a folder; `--auto` leaves it with the reason `damaged` and the name of the song; `--damaged` imports it; the other folders are imported
-- [ ] T057 [US7] Add `src/tunedex/care.py` with `Sums.sum` and `Sums.added` of `data-model.md`; the record in `src/tunedex/backup.py`; its paths in `src/tunedex/follow.py`, and a restored file gets a new sum (needs T007, T055)
-- [ ] T058 [US7] Both warnings, and `--clean` under `lock_library` and after `need_drive`, in `src/tunedex/check.py`, `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T057)
-- [ ] T059 [US7] Decode before the import in `src/tunedex/importer.py`, the reason in `src/tunedex/inbox.py`, `--damaged` in `src/tunedex/cli.py` (needs T056)
-- [ ] T060 [US7] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: the warnings, "Leftover files", "Damaged" with "Import anyway"; tests in `tests/test_page.py` and `tests/test_accessibility.py` (needs T058, T059)
-- [ ] T061 [US7] Documents (those named at the top), all tests, commit (needs T060)
+- [X] T055 [P] [US7] Test in `tests/test_care.py`: leftovers without covers, playlists, extras and songs; `--clean` to the trash only; sums of FLAC and MP3, the same after new tags, lyrics and cover; an upgrade, a rematch and a restore are no foreign change; the drive is away
+- [X] T056 [P] [US7] Test in `tests/test_inbox.py`: a cut FLAC and MP3 in a folder; `--auto` leaves it with the reason `damaged` and the name of the song; `--damaged` imports it; the other folders are imported
+- [X] T057 [US7] Add `src/tunedex/care.py` with `Sums.sum` and `Sums.added` of `data-model.md`; the record in `src/tunedex/backup.py`; its paths in `src/tunedex/follow.py`, and a restored file gets a new sum (needs T007, T055)
+- [X] T058 [US7] Both warnings, and `--clean` under `lock_library` and after `need_drive`, in `src/tunedex/check.py`, `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T057)
+- [X] T059 [US7] Decode before the import in `src/tunedex/importer.py`, the reason in `src/tunedex/inbox.py`, `--damaged` in `src/tunedex/cli.py` (needs T056)
+- [X] T060 [US7] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: the warnings, "Leftover files", "Damaged" with "Import anyway"; tests in `tests/test_page.py` and `tests/test_accessibility.py` (needs T058, T059)
+- [X] T061 [US7] Documents (those named at the top), all tests, commit (needs T060)
 
 ## Phase 10: User Story 8 - Import more kinds of things (P3)
 

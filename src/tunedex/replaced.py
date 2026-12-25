@@ -20,6 +20,7 @@ from beets import config
 from beets.library import Album, Item, Library, ReadError
 from beets.util import prune_dirs
 
+from .care import Sums, sums_path
 from .config import write_whole
 from .playlist import title_key
 from .scan import audio_files
@@ -85,6 +86,10 @@ def keep(source: Path, library: Path, folder: Path, *, vinyl: bool = False) -> P
         # Out of the library's record: another file takes this path, perhaps of the same length and rate.
         entry = verdicts.take(source)
         verdicts.save()
+        sums = Sums(sums_path(folder))  # As `_verdicts`.
+        if str(source) in sums.entries:
+            sums.take(source)
+            sums.save()
         write_record(folder, read_record(folder) | {
             str(target.relative_to(folder)): {"path": str(relative), "vinyl": vinyl, "verdict": entry}})
     except OSError:  # A full disk: the caller does not know yet that the file has moved.

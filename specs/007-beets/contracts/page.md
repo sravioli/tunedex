@@ -22,5 +22,5 @@ Where things are:
 - **Inbox**: rows for zips and loose songs; "Damaged: 2 songs" with "Import anyway".
 - **Discover**: "Albums you lack" as a tab.
 - **Playlists**: one row for each smart playlist with its rule, "A mix", "From a concert", "Update plays".
-- **Maintenance**: "Find covers", "Tags changed elsewhere", "Leftover files", "Share".
+- **Maintenance**: "Find covers", "Tags changed elsewhere", "Clean up leftover files", "Share". "Check of the library" lists "Leftover files" and "The sound has changed", the second with "It's fine" at each song.
 - **Settings**: "Music server", "Preferred editions", "Other services".

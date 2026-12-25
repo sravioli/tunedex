@@ -47,6 +47,7 @@ and `setup` do not have this option.
 - `replaced --restore` and `replaced --delete`
 - `backup --restore`
 - `inbox --trash` and `inbox --clear`
+- `check --clean`
 
 A short option means the same in each command that has it:
 
@@ -81,7 +82,8 @@ Asks for the folders, slskd, Genius and the automatic import. It needs a termina
 
 Shows what needs attention, with the command for it, and asks no service. It covers:
 
-- folders to import, and albums without a [sure match](import.md#skipped-albums)
+- folders to import, and albums without a [sure match](import.md#skipped-albums) or with
+  [damaged songs](import.md#damaged-songs)
 - missing songs, and [suspect songs](library.md#fake-quality)
 - failed downloads
 - new releases
@@ -101,14 +103,17 @@ Decodes every song, and changes nothing. It checks:
 - missing songs, live songs, and songs that an album holds twice
 - albums that share songs, such as a deluxe edition next to the standard one
 - audio that is [probably fake](library.md#fake-quality)
+- songs whose sound [another program changed](library.md#sound-that-changed)
+- [leftover files](library.md#leftover-files)
 - the database
 
 | Option            | Effect                                                              |
 | ----------------- | ------------------------------------------------------------------- |
 | `--fast`          | Do not decode the songs. This takes seconds instead of minutes.     |
 | `--new-audio`     | Only look for fake quality in the songs that were not analyzed yet. |
-| `--fine FILE`     | Say that a suspect song is genuine.                                 |
-| `--not-fine FILE` | Take `--fine` back.                                                 |
+| `--fine FILE`     | Say that the sound of a suspect or changed song is fine.            |
+| `--not-fine FILE` | Say again that a song is suspect.                                   |
+| `--clean`         | Ask, then move the leftover files to the trash. Checks nothing.     |
 
 ### download
 
@@ -169,7 +174,8 @@ Asks first, then removes the album in FOLDER. Its files go to the `.replaced` fo
 
 ### inbox
 
-Lists the album folders of `source` that wait: ready, without a sure match, still downloading, or hidden.
+Lists the album folders of `source` that wait: ready, without a sure match, with damaged songs, still downloading, or
+hidden.
 
 | Option           | Effect                                                                                         |
 | ---------------- | ---------------------------------------------------------------------------------------------- |
@@ -294,8 +300,9 @@ names the option to use instead, such as `--yes` or `--auto`.
 | 2         | Wrong use, such as an unknown option or a folder that is not there. Nothing was done. |
 | 130       | It was stopped: Ctrl+C, `kill`, or a shutdown. The next run does the rest.            |
 
-If an import skips albums because no match was sure, or because they still download, the code is still 0. If MusicBrainz
-does not answer during an import, the code is 1, and the album does not count as one without a match.
+If an import skips albums because no match was sure, because songs are damaged, or because they still download, the code
+is still 0. If MusicBrainz does not answer during an import, the code is 1, and the album does not count as one without
+a match.
 
 ### JSON output
 

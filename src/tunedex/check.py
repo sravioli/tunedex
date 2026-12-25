@@ -17,7 +17,7 @@ from mutagen import File as MutagenFile
 from mutagen.flac import Picture
 from PIL import Image
 
-from . import records
+from . import care, records, strays
 from .config import BEET, Failed, organizer_library_db, verdicts_path, write_config
 from .lyrics.formats import LRC_LINE_RE, is_word_synced
 from .lyrics.tags import read_embedded_lyrics
@@ -42,6 +42,8 @@ PICTURE_KEYS = ("apic", "covr", "metadata_block_picture", "cover art", "wm/pictu
 MIN_COVER_PX = 1000  # Same floor fetchart uses on import.
 VIDEO = "a video, not a song"
 FAKE = "probably upsampled, or made from a lossy file"
+FOREIGN = "sound changed without tunedex"
+LEFT = "leftover files"
 
 
 # Only the header is read: never refuse a large scan as a "decompression bomb".
@@ -131,6 +133,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     Without `decode`, only tags are read: seconds instead of minutes.
     """
 
+    whole, library_db = not tracks, organizer_library_db(library)
     tracks = sorted(tracks or audio_files(library))
     # By problem: the files, with a detail for some.
     failures: dict[str, list[tuple[Path, str]]] = {name: [] for name in (
@@ -139,24 +142,33 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
     )}
     warnings: dict[str, list[tuple[Path, str]]] = {name: [] for name in (
         "no MusicBrainz match (imported as-is)", f"cover under {MIN_COVER_PX} px",
-        "no synced lyrics", FAKE,
+        "no synced lyrics", FAKE, FOREIGN,
     )}
+    if whole:
+        warnings[LEFT] = [(path, "") for path in care.leftovers(library, library_db)]
     lyrics_counts = {"word": 0, "line": 0, "plain": 0, "none": 0}
 
     if decode and not (shutil.which("flac") or shutil.which("ffmpeg")):
         print("Neither flac nor ffmpeg found: skipping the decode check.", file=sys.stderr)
     print(f"Checking {len(tracks)} track(s){', decoding each one' if decode else ' (audio not decoded)'}...",
           flush=True)
-    verdicts = Verdicts(verdicts_path(organizer_library_db(library)))
+    verdicts, sums = Verdicts(verdicts_path(library_db)), care.Sums(care.sums_path(library_db))
+    added = {str(song.filepath): song.added for song in strays.library_songs(library_db, library)}
+    if whole:
+        for path in sums.entries.keys() - added.keys():
+            sums.take(path)
     # Decoding is local and CPU-bound, so one job per CPU thread.
     try:
         with thread_pool(os.cpu_count() or 4) as pool:
-            decode_results = pool.map(decode_error, tracks) if decode else (None for _ in tracks)
+            # Both read the whole file, so one right after the other.
+            decode_results = pool.map(lambda path: (decode_error(path), care.sound(path)), tracks) if decode else ((None, None) for _ in tracks)
             fakes = pool.map(verdicts.notes, tracks) if decode else ([] for _ in tracks)
-            for number, (path, error, notes) in enumerate(zip(tracks, decode_results, fakes, strict=True), 1):
+            for number, (path, (error, sound), notes) in enumerate(zip(tracks, decode_results, fakes, strict=True), 1):
                 records.progress("song", relative(path, library), number, len(tracks))
                 if notes:
                     warnings[FAKE].append((path, "; ".join(notes)))
+                if str(path) in added and sums.foreign(path, added[str(path)], sound):
+                    warnings[FOREIGN].append((path, ""))
                 if decode and is_video(path):
                     failures[VIDEO].append((path, ""))
                 if error:
@@ -187,6 +199,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
                     warnings["no synced lyrics"].append((path, ""))
     finally:  # Also after Ctrl+C: the analysis takes minutes.
         verdicts.save()
+        sums.save()
 
     for title, groups in (("FAILED", failures), ("WARNING", warnings)):
         for problem, entries in groups.items():
@@ -196,7 +209,7 @@ def check_tracks(library: Path, tracks: list[Path] | None = None, *, decode: boo
                     print(f"  {relative(path, library)}{': ' if detail else ''}{detail}")
     print(f"\nChecked {len(tracks)} track(s) in {library}")
     for problem, entries in (*failures.items(), *warnings.items()):
-        print(f"  {problem}: {len(entries) if decode or problem not in ('decode errors', VIDEO, FAKE) else 'not checked'}")
+        print(f"  {problem}: {len(entries) if decode or problem not in ('decode errors', VIDEO, FAKE, FOREIGN) else 'not checked'}")
     # Missing lyrics, small covers, suspect audio and as-is albums are allowed, so they never fail the check.
     print(f"  lyrics: word-synced {lyrics_counts['word']}, line-synced {lyrics_counts['line']}, "
           f"unsynced {lyrics_counts['plain']}, none {lyrics_counts['none']}")
@@ -387,18 +400,25 @@ def analyze_new(library: Path, library_db: Path) -> int:
 
 
 def mark_fine(library: Path, library_db: Path, files: list[Path], fine: bool) -> int:
-    """Keep the person's word that the sound of these tracks is fine, or take it back."""
-    verdicts, changed = Verdicts(verdicts_path(library_db)), []
+    """Keep the person's word that the sound of these tracks is fine, also if another program changed it, or take it back."""
+    verdicts, sums, changed = Verdicts(verdicts_path(library_db)), care.Sums(care.sums_path(library_db)), []
     for file in files:
         path = file.expanduser() if file.expanduser().is_absolute() else library / file  # As the check writes them.
-        if str(path) not in verdicts.entries:
+        if str(path) not in verdicts.entries.keys() | sums.entries.keys():
             path = path.resolve()
-        if not (entry := verdicts.entries.get(str(path))):
+        entry, before = verdicts.entries.get(str(path)), sums.entries.get(str(path))
+        if not entry and not before:
             raise ValueError(f"not a track whose sound was checked: {file}")
-        if entry["ok"] != fine:
+        now = care.sound(path) if before and fine else None
+        if other := bool(now) and now != before["sum"]:
+            sums.put(path, before | {"sum": now})
+        if entry and entry["ok"] != fine:
             verdicts.set_ok(path, fine)
+            other = True
+        if other:
             changed.append(str(path))
     verdicts.save()
+    sums.save()
     records.data(changed=changed)
     print("\n".join(f"{'Marked as fine' if fine else 'Suspect again'}: {path}" for path in changed) or "Nothing to change.")
     return 0

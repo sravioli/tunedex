@@ -10,6 +10,7 @@ from pathlib import Path
 from beets.library import Item, Library, ReadError
 
 from . import playlist, records, replaced
+from .care import Sums, sums_path
 from .config import verdicts_path
 from .spectrum import Verdicts
 
@@ -34,12 +35,12 @@ def moved(library: Path, library_db: Path, moves: dict[Path, Path] | None = None
     """Call this at the end of each command that moves, replaces or removes songs. `moves`: old path to new path.
     Without it, only songs that took the place of a replaced file, or came back, are found."""
     if moves:
-        verdicts = Verdicts(verdicts_path(library_db))
-        entries = {new: verdicts.take(old) for old, new in moves.items()}  # All before the first `put`: songs may swap their names.
-        for path, entry in entries.items():
-            if entry:
-                verdicts.put(path, entry)
-        verdicts.save()
+        for known in (Verdicts(verdicts_path(library_db)), Sums(sums_path(library_db))):
+            entries = {new: known.take(old) for old, new in moves.items()}  # All before the first `put`: songs may swap their names.
+            for path, entry in entries.items():
+                if entry:
+                    known.put(path, entry)
+            known.save()
     _change_lines(library, library_db, moves or {})
     playlist.refresh(library, library_db)
 

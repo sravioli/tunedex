@@ -70,6 +70,8 @@ ACTIONS = {
     "run backup": ({}, ["backup"]),
     "run clear": ({}, ["inbox", "--clear", "--yes"]),
     "run clear, dry-run": ({"dry-run": True}, ["inbox", "--clear", "--dry-run"]),
+    "run clean": ({}, ["check", "--clean", "--yes"]),
+    "run clean, dry-run": ({"dry-run": True}, ["check", "--clean", "--dry-run"]),
     "run smart": ({}, ["playlist", "--smart"]),
     "run listenbrainz": ({"yes": True}, ["playlist", "--listenbrainz", "--yes"]),
     "run phone": ({}, ["phone"]),
@@ -117,6 +119,7 @@ def world(tmp_path, monkeypatch):
         for number, title in enumerate(titles, 1):
             noise(root / f"Art/{name}/{number}.flac", title=title, track=number, album=name)
         Library(str(db), directory=str(root)).add_album([Item.from_path(os.fsencode(path)) for path in sorted((root / "Art" / name).glob("*.flac"))])
+    (root / "Art/Alb/notes.txt").write_text("a leftover")
     noise(source / "New/1.flac", title="Three", track=1, album="New")
     noise(source / "Hidden/1.flac", title="Four", track=1, album="Hidden")
     more.mkdir()
@@ -239,6 +242,6 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run clean, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

@@ -60,7 +60,7 @@ def test_the_hook_imports_without_a_question(tmp_path, installed, calls):
     assert hook("music", download) == 0
     assert "Albums found: 1" in log.read_text() and "--auto: strong matches are applied" in log.read_text()
     assert [call for call in calls() if call.startswith("notify-send")] == [
-        "notify-send --app-name=tunedex tunedex 1 folder not imported: choose the match in tunedex ui"]
+        "notify-send --app-name=tunedex tunedex 1 folder not imported: see the Inbox in tunedex ui"]
 
 
 def test_the_timer(tmp_path, monkeypatch):

@@ -40,6 +40,7 @@ Here you can:
 - find missing songs
 - find [duplicate albums](library.md#duplicate-albums), and choose which ones to remove
 - get lyrics and [tags](import.md#tags)
+- move the [leftover files](library.md#leftover-files) of your library to the trash
 - make [backups](library.md#data-and-backups), restore them or download them
 - make [the copy for the phone](phone.md)
 - compare your library with another folder
@@ -57,6 +58,7 @@ The Inbox lists the folders to import. "Play" lets you hear a folder first.
 - "Import" works like `tunedex import --auto`: it takes sure matches only.
 - "Choose a match" is for the other albums. It shows the MusicBrainz releases with their songs. It is the page's form of
   `tunedex import --skipped`, and also lists the albums that imports from other folders skipped.
+- "Import anyway" takes a folder with [damaged songs](import.md#damaged-songs) as it is.
 - "Import options" has the options of [`tunedex import`](import.md). They count for the next import only.
 - "Remove from the list" hides a folder for good, also from the [automatic import](import.md#automatic-import).
 - "Delete the files" moves a folder to the trash.

@@ -127,7 +127,8 @@ STATE = {
     "library": "/lib", "found": True, "programs": [], "version": "1.2.3", "looked": True, "sources": [{"path": "/in", "found": True}], "old": "/old", "oldKnown": True, "albums": [album(1, "Showbiz"), album(2, "Drones"), album(3, "Absolution")],
     "suspects": [suspect(1, "Showbiz"), suspect(2, "Drones"), suspect(3, "Fine", ok=True), suspect(4, "Good", ok=True)], "unchecked": 3,
     "files": [{"name": name, "when": 1e9 + at * 1e5} for at, name in enumerate(("tunedex-backup-1.zip", "tunedex-backup-2.zip", "a.m3u8", "missing.csv"))],
-    "waiting": [folder("One"), folder("Two"), folder("Three", artist="Tool"), folder("Four", skipped=True), folder("Five", skipped=True)],
+    "waiting": [folder("One"), folder("Two"), folder("Three", artist="Tool"), folder("Four", skipped=True), folder("Five", skipped=True),
+                folder("Six", damaged=["2.flac"]), folder("Seven", damaged=["1 <i>.mp3", "2.mp3"], skipped=True)],
     "looking": [{"id": ID.format(at), "title": f"Rare {at}", "artist": "Muse", "album": "", "last": 1e9, "search": "https://www.qobuz.com/search?q=r"} for at in (5, 6)],
     "hiddenDownloads": [{"id": "Low / Far / Out", "title": "Out", "artist": "Low"}, {"id": ID.format(3), "title": "Whole", "artist": "Low"}],
     "hidden": [{"folder": f"/in/{name}", "name": name} for name in ("H1", "H2")], "left": [{"artist": "Tool", "album": name, "tracks": 9, "done": False, "search": "https://www.qobuz.com/search?q=t"} for name in ("L1", "L2")],
@@ -207,6 +208,8 @@ RESULTS = {
         *({"kind": "no synced lyrics", "path": f"Muse/Showbiz/01-0{at} - {title}.flac", "text": ""} for at, title in ((1, "Uno"), (2, "<i>To"))),
         {"kind": "cover under 1000 px", "path": "Tool/Lateralus/01-01 - Grudge.flac", "text": "600x500"}, {"kind": "probably upsampled, or made from a lossy file", "path": "a.flac", "text": "x"},
         {"kind": "albums sharing tracks with another album of the same artist", "path": None, "text": "Muse - Drones: all its tracks are also in Muse - B: Sides, `tunedex dedupe` can remove it"},
+        *({"kind": "sound changed without tunedex", "path": path, "text": ""} for path in ("Muse/Showbiz/01-01 - Uno.flac", "Muse/Drones/01-01 - Uno.flac", "<i>x/y.mp3")),
+        *({"kind": "leftover files", "path": path, "text": ""} for path in ("Muse/Showbiz/a.txt", "Muse/Showbiz/a.log", "<i>.nfo")),
         {"kind": "<i>a new kind", "path": None, "text": "Nobody - <i>knows: x"}]},
     "diff": {"when": 1.7e9, "other": "/<i>old", "only_first": [{"name": "Muse - Mine", "tracks": 1, "quality": "16-bit/44.1 kHz"}], "only_second": [{"name": "Muse - <i>Theirs", "tracks": 2, "quality": "MP3"}],
              "missing": [{"name": "Muse - Both", "first": [], "second": ["<i>Two"]}], "better": [{"name": "Muse - Both", "first": "16-bit", "second": "24-bit", "best": "second"}]},
@@ -233,7 +236,8 @@ def test_the_results_of_the_tasks():
     code = "job.running = false; return [pages.library('checked'), pages.library('compared'), pages.playlists('listenbrainz'), pages.playlists('listenbrainz/1'), pages.library('maintenance')];"
     check, diff, jams, new, tools = page(code, results=RESULTS)
     assert not any("<i>" in html for html in (check, diff, jams, new))
-    assert re.findall("<h2>(.*?)</h2>", check) == ["No lyrics that follow the song", "Small cover", "Songs that are on two albums", "&#60;i&#62;a new kind"]
+    assert re.findall("<h2>(.*?)</h2>", check) == ["No lyrics that follow the song", "Small cover", "Songs that are on two albums", "The sound has changed", "Leftover files", "&#60;i&#62;a new kind"]
+    assert "a.txt and a.log" in check and "&#60;i&#62;.nfo" in check and Names(check).found == ["It’s fine: Muse/Showbiz/01-01 - Uno.flac", "It’s fine: Muse/Drones/01-01 - Uno.flac", "It’s fine: <i>x/y.mp3"]
     assert "Showbiz by Muse" in check and "600 × 500" in check and "All its tracks are also in Muse - B: Sides<" in check and 'href="#library/attention"' in check and "tunedex dedupe" not in check
     assert re.findall("<h2>(.*?)</h2>", diff) == ["Only in the other folder", "Only in your library", "Not the same songs", "Better in the other folder"]
     assert "Only in your library: &#60;i&#62;Two" in diff and "Only on the other side" not in diff
@@ -241,6 +245,15 @@ def test_the_results_of_the_tasks():
     assert [tools.count(f'href="{address}"') for address in ("#library/checked", "#library/compared")] == [1, 1]
     code = "job.running = %s; job.title = 'check'; return pages.library('checked');"
     assert "No result yet" in page(code % "false") and 'role="status"' in (runs := page(code % "true", results=RESULTS)) and "Showbiz" not in runs
+
+
+def test_damaged_folders_in_the_inbox():
+    inbox, match, ready, sent = page("""const sent = []; askFor = async requests => { sent.push(...requests); return []; }; job.running = false;
+      const html = [pages.inbox(), pages.match('/in/Six'), ready().map(w => w.name)]; await startImport(['/in/Six'], {release: 'x'}); await startImport(['/in/One']); return [...html, sent];""")
+    part = inbox.split("<h2>Damaged</h2>")[1].split("</section>")[0]
+    assert "Damaged: 1 song (2.flac)" in part and "Damaged: 2 songs (1 &#60;i&#62;.mp3 and 2.mp3)" in part and part.count("Import anyway") == 2 and "<i>" not in part
+    assert "Six" not in inbox.split("<h2>Ready to import</h2>")[1] and "Seven" not in inbox.split("<h2>Needs your choice</h2>")[1] and "1 damaged" in match
+    assert ready == ["One", "Two", "Three"] and [request.get("damaged") for request in sent] == [True, None]
 
 
 def test_past_imports():
@@ -712,7 +725,7 @@ def test_the_inbox_shows_the_folders():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
