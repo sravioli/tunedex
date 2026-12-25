@@ -8,6 +8,10 @@ Newest at the end of each list.
 | # | Question | What I did | To change it |
 |---|---|---|---|
 | 3 | Does `tunedex phone --push` work with your phone, and does Namida show lyrics, covers and playlists of the Opus files? | **Not tried**: no phone was connected. It is tested with a stand-in for `adb` only. The copy in the folder is tested with real files | Connect the phone with "USB debugging" on, and run `tunedex phone --push --dry-run`, then without `--dry-run` |
+| 4 | Do the services of 007 answer as tunedex expects? | **Not tried**, only tested with stand-ins: a real Navidrome, Jellyfin, Emby, Plex, Kodi or MPD; AcoustID; your collection at MusicBrainz; setlist.fm; the translator; Bandcamp and Discogs with a real album; your plays from ListenBrainz | Set the one that you use in Settings, and try it. `share` publishes under your name, so it asks first |
+| 5 | Do zips, loose songs and `--by-tags` find their album at MusicBrainz? | **Not tried** with the real service: tested without a match (`--as-is`) and with stand-ins | Put a zip in a source folder, and look at it in the Inbox |
+| 6 | Does the page look right with everything of 007? | **Not looked at in a browser**, also not in the width of a phone. Its tests read the text and the names, not the look | Open `tunedex ui`, and go through Library, an album, Playlists, Discover and Settings |
+| 7 | Does Namida play a playlist that follows a search, and a mix? | **Not tried**: no phone was connected | `tunedex phone --push`, then open the playlist |
 
 ## Made, for you to know
 
@@ -26,3 +30,7 @@ Newest at the end of each list.
 | 11 | Deleting all smart playlists is how you turn them off. There is no setting | One thing less to find |
 | 12 | Singles count as new releases | You decided so on 2026-12-25. I leave out a single whose song you have already, for example on the album |
 | 13 | ListenBrainz playlists need only your name there, not a token | You said yes to them on 2026-12-25. These playlists are public, and the service answers without a token. So tunedex has no key that could change your account |
+| 14 | The automatic import also takes zips and loose songs from your source folders | They need the same sure match as a folder. Before, loose songs were passed over with a warning |
+| 15 | A play counts only with the same MusicBrainz ID, or the same artist and title | A title that is only close may be another song. A play that your player sends late, after newer ones were read, is not seen |
+| 16 | Your own Emby, Jellyfin or Plex gets a request of tunedex itself, not of the beets plugin | Jellyfin 12 refuses the login of that plugin, and the one for Plex knows only a library named "Music" |
+| 17 | `share musicbrainz` works until August 2027 | MusicBrainz ends the login that beets has then |

@@ -145,8 +145,8 @@
 
 ## Phase 12: Polish
 
-- [ ] T083 Go through all of `specs/007-beets/quickstart.md` with a made-up library, and write what nobody could try (servers, AcoustID, player of the phone) into `specs/DECISIONS.md`
-- [ ] T084 [P] Remove what is done from `specs/BEETS.md`; keep its section "Not" with the reasons
+- [X] T083 Go through all of `specs/007-beets/quickstart.md` with a made-up library, and write what nobody could try (servers, AcoustID, player of the phone) into `specs/DECISIONS.md`
+- [X] T084 [P] Remove what is done from `specs/BEETS.md`; keep its section "Not" with the reasons
 
 ## Dependencies
 
