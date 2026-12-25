@@ -1,0 +1,22 @@
+from_latest_tag = true
+tag_prefix = "v"
+branch_whitelist = ["main"]
+ignore_merge_commits = true
+
+# The package version follows the tag. cog adds pyproject.toml and uv.lock to the bump commit.
+pre_bump_hooks = ["uv version {{version}}"]
+
+post_bump_hooks = ["git push origin {{version_tag}}", "git push"]
+
+[commit_types]
+chore = { changelog_title = "Misc", omit_from_changelog = true }
+hotfix = { changelog_title = "Hotfixes" }
+release = { changelog_title = "Releases" }
+
+[changelog]
+path = "CHANGELOG.md"
+template = "remote"
+remote = "github.com"
+repository = "tunedex"
+owner = "sravioli"
+authors = [{ signature = "sravioli", username = "sravioli" }]
