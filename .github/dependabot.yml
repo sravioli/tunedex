@@ -1,6 +1,8 @@
 ---
-# Keeps the actions in .github/workflows current. One grouped pull request a
-# week; the "ci" prefix keeps its commits conventional for cog.
+# Keeps the actions in .github/workflows and the packages in uv.lock current,
+# with grouped pull requests each week. The prefixes keep the commits
+# conventional for cog. Actions are pinned by commit: Dependabot moves the SHA
+# and the version comment together.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -12,3 +14,24 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    # Wait a week, so that a bad release can be pulled first.
+    cooldown:
+      default-days: 7
+    ignore:
+      # Its image cannot be pulled (ossf/scorecard-action#1752).
+      - dependency-name: ossf/scorecard-action
+        versions: ["2.6.0"]
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    groups:
+      python:
+        patterns: ["*"]
+        # Pinned exactly in pyproject.toml, so it gets a pull request of its own.
+        exclude-patterns: ["beets"]
+    cooldown:
+      default-days: 7
