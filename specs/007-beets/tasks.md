@@ -36,16 +36,16 @@
 
 **Goal**: credits, facts, links, tags and numbers. **Independent test**: row 2 of `quickstart.md`.
 
-- [ ] T012 [P] [US2] Test in `tests/test_more_tags.py`: the country of the first album artist, and an answer without one
-- [ ] T013 [P] [US2] Test in `tests/test_facts.py`: credits of a whole album and of single songs; links only for known IDs, only `https`; other versions by work; tags of the file beside the database, with the differences; numbers of the library and of a search; an album without any of it
-- [ ] T014 [P] [US2] Test in `tests/test_config.py`: `importsource` without `suggest_removal`, `store_source`, and neither in a preview
-- [ ] T015 [US2] `Song.artist_country` of `data-model.md` in `src/beetsplug/more_tags.py` (needs T004, T012)
-- [ ] T016 [US2] `Song.source_path` and `Album.art_source` of `data-model.md`: the plugins and `store_source` in `make_config` of `src/tunedex/config.py` (needs T014)
-- [ ] T017 [US2] Add `src/tunedex/facts.py`: `credits`, `links`, `versions`, `tags`, `stats` (needs T004, T005, T013)
-- [ ] T018 [US2] Commands `search` (`--albums`, `--output` as CSV), `stats` and `album info` in `src/tunedex/cli.py` and `src/tunedex/records.py`, with tests in `tests/test_cli.py` and `tests/test_json.py` (needs T005, T017)
-- [ ] T019 [US2] `GET /api/album`, `/api/search`, `/api/stats`, and `types` and `country` in `/api/state` of `src/tunedex/ui.py`; tests in `tests/test_page.py`, one with 10,000 made-up songs: `/api/state` at most 10% slower than measured before this task, a search within 1 s (SC-002) (needs T018)
-- [ ] T020 [US2] `src/tunedex/page/page.js`: "Credits" with names that open their songs, facts, links, "Show all tags", other versions, marks and filter for kinds of albums, "Numbers", "Save the list", grouping by country; tests in `tests/test_accessibility.py` (needs T019)
-- [ ] T021 [US2] Documents (those named at the top), all tests, commit (needs T015, T016, T020)
+- [X] T012 [P] [US2] Test in `tests/test_more_tags.py`: the country of the first album artist, and an answer without one
+- [X] T013 [P] [US2] Test in `tests/test_facts.py`: credits of a whole album and of single songs; links only for known IDs, only `https`; other versions by work; tags of the file beside the database, with the differences; numbers of the library and of a search; an album without any of it
+- [X] T014 [P] [US2] Test in `tests/test_config.py`: `importsource` without `suggest_removal`, `store_source`, and neither in a preview
+- [X] T015 [US2] `Song.artist_country` of `data-model.md` in `src/beetsplug/more_tags.py` (needs T004, T012)
+- [X] T016 [US2] `Song.source_path` and `Album.art_source` of `data-model.md`: the plugins and `store_source` in `make_config` of `src/tunedex/config.py` (needs T014)
+- [X] T017 [US2] Add `src/tunedex/facts.py`: `credits`, `links`, `versions`, `tags`, `stats` (needs T004, T005, T013)
+- [X] T018 [US2] Commands `search` (`--albums`, `--output` as CSV), `stats` and `album info` in `src/tunedex/cli.py` and `src/tunedex/records.py`, with tests in `tests/test_cli.py` and `tests/test_json.py` (needs T005, T017)
+- [X] T019 [US2] `GET /api/album`, `/api/search`, `/api/stats`, and `types` and `country` in `/api/state` of `src/tunedex/ui.py`; tests in `tests/test_page.py`, one with 10,000 made-up songs: `/api/state` at most 10% slower than measured before this task, a search within 1 s (SC-002) (needs T018)
+- [X] T020 [US2] `src/tunedex/page/page.js`: "Credits" with names that open their songs, facts, links, "Show all tags", other versions, marks and filter for kinds of albums, "Numbers", "Save the list", grouping by country; tests in `tests/test_accessibility.py` (needs T019)
+- [X] T021 [US2] Documents (those named at the top), all tests, commit (needs T015, T016, T020)
 
 ## Phase 5: User Story 3 - Understand and settle a match (P1)
 

@@ -29,6 +29,7 @@ from tunedex import (
     dedupe,
     diff,
     discography,
+    facts,
     hires,
     importer,
     inbox,
@@ -97,7 +98,7 @@ def ran(monkeypatch):
             (auto, "switch", "switch"), (ui, "run", "ui"), (cli, "analyze_new", "analyze"), (cli, "mark_fine", "fine"),
             (discography, "hide", "hide download"), (hires, "hide", "hide album"), (matches, "run", "matches"), (inbox, "show_list", "inbox"),
             (inbox, "hide", "hide folder"), (inbox, "trash", "trash"), (config, "run", "config"),
-            (status, "run", "status")):
+            (status, "run", "status"), (facts, "search", "search"), (facts, "show_stats", "stats"), (facts, "show_album", "info")):
         watch(module, name, shown)
     return found
 
@@ -242,6 +243,11 @@ FORMS = [
     ("playlist {csv} -ny", "playlist", {"dry_run": True, "assume_yes": True}),
     ("hi-res -a", "hi-res", {"include_recorded": True}),
     ("ui -p 0", "ui", {"port": 0}),
+    ("search year:1999", "search", {"text": "year:1999", "only_albums": False, "output": None}),
+    ("search --albums -o {tmp}/l.csv -- -year:1999", "search", {"text": "-year:1999", "only_albums": True, "output": "{tmp}/l.csv"}),
+    ("stats", "stats", {"text": ""}),
+    ("stats year:1999 --library {lib}", "stats", {"text": "year:1999"}),
+    ("album info {album}", "info", {"folder": "{album}"}),
 ]
 
 
@@ -299,7 +305,7 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
     "download --from {csv} --output a", "download --only a --live", "diff", "check --jobs 2", "check --port 1", "check -x", "-x", "better", "remove",
     "check --fast --new-audio", "check --fine a --not-fine b", "download --hide a --show b", "download --only a",
     "hi-res --hide a --open", "album", "album matches", "album matches {tmp}/gone", "inbox --hide a --trash b",
-    "inbox --yes", "replaced --dry-run", "backup --dry-run"])
+    "inbox --yes", "replaced --dry-run", "backup --dry-run", "search", "search a -o {tmp}/a.txt", "album info"])
 def test_wrong_use(places, ran, monkeypatch, capsys, form):
     assert run(monkeypatch, *words(form, places)) == 2
     assert not ran and capsys.readouterr().err
@@ -307,7 +313,7 @@ def test_wrong_use(places, ran, monkeypatch, capsys, form):
 
 @pytest.mark.parametrize("form", [
     "check --fine a", "download --hide nothing", "download --show nothing", "hi-res --hide nobody", "hi-res --show nobody", "inbox --hide {tmp}/gone",
-    "config nothing", "config keep=loud", "config slskd_key=visible", "config keep=clean library"])
+    "config nothing", "config keep=loud", "config slskd_key=visible", "config keep=clean library", "search yera:1999", "search year:abc", "stats yera:1999", "album info {in}"])
 def test_wrong_names(places, monkeypatch, capsys, form):
     assert run(monkeypatch, *words(form, places)) == 2 and capsys.readouterr().err
 
@@ -362,7 +368,7 @@ def test_the_help(monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "80")
     assert run(monkeypatch, "-h") == 0
     text = capsys.readouterr().out
-    assert len(text.rstrip().splitlines()) <= 40 and "Exit codes" in text  # SC-003
+    assert len(text.rstrip().splitlines()) <= 50 and "Exit codes" in text  # SC-003
     everyday, album, library = (text.index(f" {name} ─") for name in ("Everyday", "One album", "Library"))
     assert everyday < album < library
     shown = [re.findall(r"^│ ([a-z-]+) ", part, re.MULTILINE) for part in (text[everyday:album], text[album:library], text[library:])]
@@ -500,6 +506,7 @@ ALONE = {
     "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2, "playlist --listenbrainz": 1, "playlist --listenbrainz --smart": 2,
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
+    "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,
 }
 

@@ -37,6 +37,13 @@ def test_writer_is_the_composer_only_if_there_is_none():
     assert more_tags.writers(song()) == more_tags.writers({}) == {}
 
 
+def test_the_country_of_the_first_artist():
+    def release(*artists):
+        return {"artist_credit": [{"artist": {"name": "x"} | artist} for artist in artists]}
+    assert more_tags.country(release({"country": "GB"}, {"country": "US"})) == {"artist_country": "GB"}
+    assert more_tags.country(release({"country": None}, {"country": "US"})) == more_tags.country(release({})) == more_tags.country({}) == {}
+
+
 @pytest.fixture(scope="module")
 def plugin():
     before = Item._types
@@ -62,6 +69,12 @@ def test_they_are_written_to_the_file(tmp_path, plugin, kind):
     file = MediaFile(path)
     assert {field: getattr(file, field) for field in values} == values
     assert {field: Item.from_path(str(path))[field] for field in values} == values
+
+
+def test_the_country_reaches_the_songs(tmp_path, plugin):
+    from beets.autotag.hooks import AlbumInfo
+    assert {"artist_country": "GB"} in plugins.send("mb_album_extract", data={"artist_credit": [{"artist": {"country": "GB"}}]})
+    assert AlbumInfo(tracks=[], artist_country="GB").item_data["artist_country"] == "GB"  # What beets gives each song.
 
 
 def test_the_import_uses_the_plugin(tmp_path):

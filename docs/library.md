@@ -23,6 +23,14 @@ digital copy, and never replaces one.
 
 tunedex recognizes a rip when it imports it, by the word "vinyl" in the folder name or in the MEDIA tag.
 
+## Where an album came from
+
+An import keeps the path of each source file and the service that the cover came from. `tunedex album info FOLDER` and the
+page of the album show them. Albums from before this was kept do not have them.
+
+The country of the artist comes with the tags from MusicBrainz. For the albums that you have already, get it with
+`tunedex tags`.
+
 ## Duplicate albums
 
 `tunedex dedupe` removes an album when all its songs are in a larger album of the same artist. For example, a deluxe

@@ -91,7 +91,9 @@ def make_config(
     # Either way, the replaced files go to replaced_dir, never deleted.
     # rematch: the files are in the library already, so none is replaced.
     if not preview and not rematch:
-        plugin_names.append("quality_upgrade")
+        # importsource: keeps where each song came from. Not for a rematch: that is the library itself. Never its
+        # `suggest_removal`, which offers to delete the source.
+        plugin_names += ["quality_upgrade", "importsource"]
     if not preview:
         plugin_names += [
             # more_tags: writers, producers, performers and other credits, which beets does not read.
@@ -126,6 +128,8 @@ fetchart:
   # JPEG and a size cap (resized with ImageMagick) keep every cover embeddable.
   cover_format: JPEG
   max_filesize: 8000000
+  # Which source the cover came from, in `art_source` of the album.
+  store_source: yes
 # Replace the bundled low-res embedded cover; kept as-is if nothing better was found.
 embedart:
   auto: yes

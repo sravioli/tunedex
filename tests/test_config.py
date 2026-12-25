@@ -36,6 +36,18 @@ def test_folders_of_settings_data_and_units(tmp_path, own):
         str(settings / "tunedex" / "config.toml"), str(data / "tunedex"), str(settings / "systemd" / "user")]
 
 
+def test_where_songs_and_covers_come_from():
+    import yaml
+    library, db = Path("/d"), Path("/x.db")
+    normal = yaml.safe_load(config.make_config(library, db))
+    assert "importsource" in normal["plugins"] and normal["fetchart"]["store_source"] is True
+    assert "suggest_removal" not in normal.get("importsource", {})  # It would offer to delete the source.
+    preview = yaml.safe_load(config.make_config(library, db, preview=True))
+    assert "importsource" not in preview["plugins"] and "fetchart" not in preview
+    # The files of a rematch are in the library: that is not where they came from.
+    assert "importsource" not in yaml.safe_load(config.make_config(library, db, rematch=True))["plugins"]
+
+
 def test_comments_of_the_settings_stay(tmp_path, monkeypatch):
     path = tmp_path / "dotfiles.toml"
     (tmp_path / "config.toml").symlink_to(path)

@@ -78,6 +78,10 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `diff` | `only_first`, `only_second` (name, tracks, quality), `missing` (name, and the titles that the first and the second one lack), `better` (name, the quality of both, and which one is the best) |
 | `lyrics` | `word`, `line`, `plain`, `none`, `kept` (counts) |
 | `tags` | `songs` (how many have other tags now) |
+| `search` | `songs` (number in the library, artist, album, title, seconds, path), `file` (the CSV, or null) |
+| `search --albums` | `albums` (number, artist, album, year, tracks, quality, genres, folder), `file` |
+| `stats` | `songs`, `seconds`, `bytes`, `by`: how many albums of each decade, format, genre and country of the artist; an empty name stands for unknown |
+| `album info` | `album` (number, artist, album, folder; credits: by field, each name, with what they played and the titles of their songs, none if all; links; and only if known: original date, barcode, titles of the discs, country of the artist, folders it came from, source of the cover), `songs` (number, disc, track, title, path, tags: name, value in the file or null if it cannot be read, value in the database, whether they differ; versions: other recordings of the same work in the library) |
 | `auto`, `album better` | As `import`, as `download` |
 
 The reasons of `skipped` are `no sure match`, `album not in the library` and `downloading`. None of them, nor a video or a

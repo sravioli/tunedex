@@ -67,6 +67,8 @@ ACTIONS = {
     "run rematch": ({"folder": "{lib}/Art/Alb", "release": ID}, ["album", "rematch", "{lib}/Art/Alb", "--release", ID]),
     "run replaced, restore": ({"action": "restore", "paths": ["Art/Old/1.flac"]}, ["replaced", "--restore", "Art/Old/1.flac", "--yes"]),
     "run replaced, delete": ({"action": "delete", "paths": ["Art/Old/1.flac"]}, ["replaced", "--delete", "Art/Old/1.flac", "--yes"]),
+    "run search": ({}, ["search", "", "--albums", "--output", "{files}/albums.csv"]),
+    "run search, by field": ({"query": "-album:Alb"}, ["search", "--albums", "--output", "{files}/albums.csv", " -album:Alb"]),
     "run backup": ({}, ["backup"]),
     "run clear": ({}, ["inbox", "--clear", "--yes"]),
     "run clear, dry-run": ({"dry-run": True}, ["inbox", "--clear", "--dry-run"]),

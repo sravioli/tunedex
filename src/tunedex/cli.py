@@ -30,6 +30,7 @@ from . import (
     diff,
     discography,
     discover,
+    facts,
     hires,
     importer,
     inbox,
@@ -128,7 +129,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "diff", "playlist", "phone", "backup", "config"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "diff", "playlist", "phone", "backup", "config", "search", "stats"),
 }
 
 
@@ -142,7 +143,7 @@ app = typer.Typer(
     help="Import music into a clean beets library. Without a command, open the page.",
     epilog="Exit codes: 0 it worked; 1 it failed, found problems, or you said no; 2 wrong use, nothing was done; 130 stopped.")
 album_app = typer.Typer(no_args_is_help=True)
-app.add_typer(album_app, name="album", rich_help_panel="One album", help="Work with one album: better, matches, rematch, remove")
+app.add_typer(album_app, name="album", rich_help_panel="One album", help="Work with one album: better, info, matches, rematch, remove")
 
 
 def show_version(wanted: bool) -> None:
@@ -690,6 +691,39 @@ def matches_command(
             if not folder.expanduser().is_dir():
                 raise ValueError(f"no such directory: {folder}")
         return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release)
+
+
+@command("album info", "Show the credits, the facts and all tags of an album")
+def info_command(folder: AlbumFolder, library: LibraryOption = None) -> int:
+    """Who wrote, produced and played, where the album came from, its pages at other services, and the tags of each song: those of the
+    database, and those of the file where they differ. Changes nothing."""
+    with wrong_use():
+        return facts.show_album(*imported_library(library), folder)
+
+
+@command("search", "Find songs by any field, such as year:1990..1999", form=marked("search", "albums"))
+def search_command(
+    query: Annotated[str, typer.Argument(metavar="QUERY", help=(
+        "Words, or fields: 'year:1990..1999 bitdepth:24', 'producers:\"Butch Vig\"'. \"\" finds all. Put -- before one that begins with -"))],
+    library: LibraryOption = None,
+    albums: Annotated[bool, typer.Option("--albums", help="List the albums of the songs that fit")] = False,
+    output: Annotated[Path | None, typer.Option("--output", "-o", metavar="FILE.csv", help="Also write the list to this file")] = None,
+) -> int:
+    """List the songs that fit, in the search language of beets. Changes nothing."""
+    if output and output.suffix.lower() != ".csv":
+        raise WrongUse("--output writes CSV: name a .csv file.")
+    with wrong_use():
+        return facts.search(*imported_library(library), query, albums, output and output.expanduser())
+
+
+@command("stats", "Count the songs, hours and albums of the library")
+def stats_command(
+    query: Annotated[str, typer.Argument(metavar="[QUERY]", show_default=False, help="Only the songs that fit, as for `tunedex search`")] = "",
+    library: LibraryOption = None,
+) -> int:
+    """Songs, hours and size, and the albums by decade, format, genre and country of the artist. Changes nothing."""
+    with wrong_use():
+        return facts.show_stats(*imported_library(library), query)
 
 
 @command("inbox", "List the album folders of the sources that wait to be imported", form=marked("inbox", "hide", "show", "trash", "clear"))

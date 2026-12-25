@@ -32,7 +32,7 @@ from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
 
-from . import auto, discography, discover, inbox, records, setup, soulseek, strays
+from . import auto, discography, discover, facts, inbox, query, records, setup, soulseek, strays
 from .check import embedded_cover
 from .config import (
     CONFIG_PATH,
@@ -54,6 +54,7 @@ from .config import (
     write_whole,
 )
 from .dedupe import quality_of, quality_text
+from .fields import open_library
 from .hires import qobuz_search_url, recorded_no_hires
 from .importer import album_names
 from .lyrics.formats import timed_lines
@@ -110,7 +111,9 @@ TOOLS = {
     "discography": ((), {}),
     "better": ((), {}),
     "repair": ((), {}),
+    "search": ((), {}),
 }
+ALBUM_LIST = "albums.csv"  # What "Save the list" writes.
 
 
 QUEUED = ("import", "download", "discography", "better", "repair")  # These wait for their turn.
@@ -164,8 +167,8 @@ def csv_name(filename: str) -> str:
     name = Path(filename).name.lstrip(".")
     if not name.lower().endswith(".csv"):
         raise ValueError("choose the CSV file that Exportify made")
-    if name.lower() == "missing.csv":  # tunedex keeps its own list under that name.
-        raise ValueError("missing.csv is the name of tunedex's own list: rename the file first")
+    if name.lower() in ("missing.csv", ALBUM_LIST):  # tunedex keeps its own lists under these names.
+        raise ValueError(f"{name.lower()} is the name of tunedex's own list: rename the file first")
     return name
 
 
@@ -391,7 +394,7 @@ class Site:
         return f"--library={self.library}"
 
     def open_library(self) -> Library | None:
-        return Library(str(self.library_db), directory=str(self.library)) if self.library_db.exists() else None
+        return open_library(self.library, self.library_db) if self.library_db.exists() else None
 
     def read(self) -> tuple[list[strays.Album], tuple[list[dict], list[dict], int]]:
         """The library as `strays.library_albums` and as `albums`. Read again only after a change."""
@@ -452,6 +455,8 @@ class Site:
         songs_of: dict[int, list] = {}
         with library.transaction() as database:  # As strays.library_albums: only what the page shows.
             vinyl = {row["entity_id"] for row in database.query("SELECT entity_id FROM item_attributes WHERE key = 'vinyl' AND value != ''")}
+            countries = {row["album_id"]: row["value"] for row in database.query(
+                "SELECT album_id, value FROM item_attributes JOIN items ON items.id = entity_id WHERE key = 'artist_country' GROUP BY album_id")}
             for row in database.query("SELECT id, album_id, path, disc, track, title, artist, length, bitdepth, samplerate, format, media "
                                       "FROM items ORDER BY disc, track, id"):
                 songs_of.setdefault(row["album_id"], []).append(row)
@@ -479,6 +484,7 @@ class Site:
                 "release": album.mb_albumid or "", "artistId": album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_of(kinds),
                 "vinyl": any(item["id"] in vinyl for item in items),
+                "types": list(album.albumtypes or []), "country": countries.get(album.id, ""),  # That of the artist.
                 "holes": inbox.hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((bits for bits, _, _ in kinds), default=0),
                 "songs": sorted(songs, key=lambda song: (song["disc"], song["number"])), "genres": list(album.genres or []),
@@ -870,6 +876,8 @@ class Site:
             if not user_setting("listenbrainz_user"):
                 raise ValueError("enter your ListenBrainz name in Settings first")
             return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
+        if tool == "search":  # The space: a search that begins with - is no option. "--" would hide the --json that follows.
+            return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
@@ -1064,6 +1072,20 @@ class Site:
         source = art if art and Path(art).is_file() else os.fsdecode(item.path) if item else ""
         return thumbnail(source, Path(source).stat().st_mtime) if source and Path(source).is_file() else None
 
+    def album_info(self, number: str) -> dict | None:
+        """What the page of an album shows beside its songs."""
+        library = self.open_library()
+        album = library.get_album(int(number)) if library and re.fullmatch("[0-9]{1,18}", number) else None
+        return facts.info(library, album) if album else None
+
+    def found(self, text: str, make) -> dict:
+        """What `make` returns for the songs that fit a search, or what is wrong with the search."""
+        library = self.open_library()
+        try:
+            return make(query.songs(library, text) if library else [])
+        except query.WrongQuery as exc:
+            return {"error": str(exc), "meant": exc.meant}
+
     def waiting_folder(self, name: str) -> Path | None:
         """A folder of a source, or one that an import skipped. No other folder."""
         folder = Path(name).resolve()
@@ -1243,6 +1265,13 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(discography.recent_artists())
                 if url.path == "/api/discover":
                     return self.json(site.discover())
+                if url.path == "/api/album" and (found := site.album_info(query.get("id", ""))):
+                    return self.json(found)
+                if url.path == "/api/search":
+                    return self.json(site.found(query.get("q", ""), lambda songs: {
+                        "songs": [song.id for song in songs], "albums": list(dict.fromkeys(song.album_id for song in songs))}))
+                if url.path == "/api/stats":
+                    return self.json(site.found(query.get("q", ""), facts.stats))
                 if url.path == "/api/imported":
                     return self.json([str(folder) for folder in inbox.imported(site.library_db, site.sources)])
                 if url.path == "/api/downloads":

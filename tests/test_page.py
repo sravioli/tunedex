@@ -29,6 +29,7 @@ from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac, noise
 
 from tunedex import auto, cli, config, discography, discover, importer, playlist, records, replaced, setup, ui
+from tunedex.fields import open_library
 
 
 @pytest.fixture
@@ -634,7 +635,7 @@ def test_the_queue_of_an_earlier_version(person, monkeypatch):
 def test_other_sites_cannot_read_the_page(person):
     site = opened(person)
     for name in ("cross-site", "same-site"):
-        for path in ("/", "/api/state", "/cover?id=1"):
+        for path in ("/", "/api/state", "/cover?id=1", "/api/album?id=1", "/api/search?q=x", "/api/stats"):
             assert asks(site, path, Sec_Fetch_Site=name)[0] == 403
         assert asks(site, "/api/no-hires", {"name": "x", "recorded": True}, Sec_Fetch_Site=name)[0] == 403
     for headers in ({}, {"Sec_Fetch_Site": "same-origin"}, {"Sec_Fetch_Site": "none"}):
@@ -663,6 +664,51 @@ def test_the_first_view_of_a_large_library(person):
     state = ui.Site(person / "lib", [person / "in"], person / "old").state()
     assert len(state["albums"]) == len(state["left"]) == 1000 and len(state["albums"][0]["songs"]) == 12
     assert time.monotonic() - start < 2
+
+
+def test_what_the_page_asks_about_the_library(person):
+    site = opened(person)
+    with served(site) as ask:
+        assert json.loads(ask("/api/search?q=x")[1]) == {"songs": [], "albums": []} and ask("/api/album?id=1")[0] == 404  # Nothing was imported yet.
+        song = Item(title="Uno", album="Showbiz", albumartist="Muse", year=1999, path=os.fsencode(person / "lib/1.flac"))
+        song.update({"producers": ['John "Mutt" Lange'], "artist_country": "GB"})
+        album = open_library(person / "lib", site.library_db).add_album([song])
+        album.albumtypes = ["album", "live"]
+        album.store()
+        for text in ('producers:"John \\"Mutt\\" Lange"', "year:1990..1999", ""):
+            assert json.loads(ask(f"/api/search?q={urllib.parse.quote(text)}")[1]) == {"songs": [song.id], "albums": [album.id]}, text
+        for name in ("search", "stats"):
+            wrong = json.loads(ask(f"/api/{name}?q=yera:1999")[1])
+            assert wrong["meant"] == "year" and "yera" in wrong["error"]
+        assert json.loads(ask("/api/stats?q=year:1999")[1])["by"]["country"] == {"GB": 1}
+        found = json.loads(ask(f"/api/album?id={album.id}")[1])
+        assert found["album"]["credits"][0]["people"][0]["name"] == 'John "Mutt" Lange' and found["songs"][0]["id"] == song.id
+        for number in ("2", "x", "", "9" * 30):
+            assert ask(f"/api/album?id={number}")[0] == 404
+    [shown] = site.state()["albums"]
+    assert (shown["types"], shown["country"]) == (["album", "live"], "GB")
+
+
+def test_a_search_in_a_large_library(person):  # SC-002
+    db = config.organizer_library_db(person / "lib")
+    Library(str(db), directory=str(person / "lib"))._close()
+    with closing(sqlite3.connect(db)) as database:
+        database.executemany("INSERT INTO albums (id, albumartist, album) VALUES (?, 'x', ?)", [(album, f"Album {album}") for album in range(1, 1001)])
+        database.executemany("INSERT INTO items (id, album_id, path, title, year) VALUES (?, ?, ?, 'Song', ?)", [
+            (number, number // 10 + 1, f"{number}.flac".encode(), 1950 + number % 70) for number in range(1, 10_000)])
+        database.executemany("INSERT INTO item_attributes (entity_id, key, value) VALUES (?, ?, ?)", [
+            (number, key, value) for number in range(1, 10_000) for key, value in (("producers", f"Person {number % 100}"), ("artist_country", "GB"))])
+        database.commit()
+    site = opened(person)
+
+    def seconds(work, *arguments):
+        start = time.perf_counter()
+        work(*arguments)
+        return time.perf_counter() - start
+    for text in ('producers:"Person 7"', "year:1990..1999"):
+        assert min(seconds(site.found, text, lambda songs: [song.id for song in songs]) for _ in range(3)) < 1, text
+    assert min(seconds(opened(person).state) for _ in range(3)) < 2
+    assert {album["country"] for album in site.state()["albums"]} == {"GB"}
 
 
 @pytest.mark.parametrize("deaf", ["tunedex", "a program of it"])

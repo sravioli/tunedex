@@ -4,15 +4,17 @@ Every change runs a command of [commands.md](commands.md) through `POST /api/run
 
 | Request | Answer |
 |---|---|
-| `GET /api/album?id=` | Credits, facts, links, tags, other versions, marks. Not in `/api/state`, which is asked for often |
-| `GET /api/search?q=` | `songs` and `albums` (IDs), or `error` with `meant` |
+| `GET /api/album?id=` | As `album info`: credits, facts, links, tags, other versions; from story 5 also marks. Not in `/api/state`, which is asked for often |
+| `GET /api/search?q=` | `songs` and `albums` (IDs), or `error` with `meant`, also for `/api/stats` |
 | `GET /api/stats?q=` | As `stats` |
 | `POST /api/covers` | Candidates of one album, each with a number |
 | `GET /cover?candidate=` | The small picture of one of these. No other address is ever fetched |
 | `POST /api/translate` | Lines of a song |
 | `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command |
 
-`/api/state` gets for each album: `types` and `country` (story 2), `broad` (4), `rating` and `favorite` (5), `plays` (6).
+"Save the list of albums" is on the page "Numbers" and runs `search --albums --output` (`search` in `TOOLS`).
+
+`/api/state` gets for each album: `types` and `country`, that of the artist (story 2), `broad` (4), `rating` and `favorite` (5), `plays` (6).
 
 Where things are:
 

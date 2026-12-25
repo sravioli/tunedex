@@ -35,6 +35,11 @@ CREDITS = {
     "conductors": (("conductor",), "CONDUCTOR", MP3ListStorageStyle("TPE3")),
     "performers": (("performer", "instrument", "vocal", "performing orchestra"), "PERFORMER", MP3ListDescStorageStyle("PERFORMER")),
 }
+# How a file holds each field that beets does not know. tunedex/facts.py reads them without the plugin.
+MEDIA = {field: ListMediaField(mp3, MP4ListStorageStyle(f"----:com.apple.iTunes:{tag}"), ListStorageStyle(tag), ASFStorageStyle(f"WM/{tag.title()}"))
+         for field, (_, tag, mp3) in CREDITS.items()} | {
+    f"{service}_album_id": MediaField(MP3DescStorageStyle(tag), MP4StorageStyle(f"----:com.apple.iTunes:{tag}"), StorageStyle(tag), ASFStorageStyle(tag))
+    for service in SERVICES for tag in [f"{service.upper()}_ALBUM_ID"]}
 
 
 def performer(relation) -> str:
@@ -62,17 +67,19 @@ def writers(recording) -> dict:
             "composer_sort": ", ".join(artist["sort_name"] for artist in artists)} if artists else {}
 
 
+def country(release) -> dict[str, str]:
+    """The country of the first album artist. Not that of the release, which beets has."""
+    code = next((credit["artist"].get("country") for credit in release.get("artist_credit") or []), None)
+    return {"artist_country": code} if code else {}
+
+
 class MoreTagsPlugin(BeetsPlugin):
     item_types: ClassVar = TYPES
     album_types: ClassVar = ALBUM_TYPES
 
     def __init__(self) -> None:
         super().__init__()
-        for field, (_, tag, mp3) in CREDITS.items():
-            self.add_media_field(field, ListMediaField(
-                mp3, MP4ListStorageStyle(f"----:com.apple.iTunes:{tag}"), ListStorageStyle(tag), ASFStorageStyle(f"WM/{tag.title()}")))
-        for service in SERVICES:
-            tag = f"{service.upper()}_ALBUM_ID"
-            self.add_media_field(f"{service}_album_id", MediaField(
-                MP3DescStorageStyle(tag), MP4StorageStyle(f"----:com.apple.iTunes:{tag}"), StorageStyle(tag), ASFStorageStyle(tag)))
+        for field, media in MEDIA.items():
+            self.add_media_field(field, media)
         self.register_listener("mb_track_extract", lambda data: credits(data) | writers(data))
+        self.register_listener("mb_album_extract", lambda data: country(data))

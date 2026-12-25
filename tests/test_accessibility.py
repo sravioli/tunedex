@@ -86,7 +86,7 @@ def song(title, number=1, notes=()):
 def album(number, title, **more):
     return {"id": number, "folder": f"/lib/Muse/{title}", "release": ID.format(number), "artistId": ID.format(9), "artist": "Muse", "album": title, "year": 1999,
             "tracks": 2, "quality": "16/44.1", "vinyl": False, "holes": ["3"], "fakes": 1, "bits": 16, "songs": [song("Uno", 1, ["stops at 16.0 kHz"]), song("Two", 2)],
-            "genres": ["rock"], "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "search": "https://www.qobuz.com/search?q=muse"} | more
+            "genres": ["rock"], "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "types": ["album"], "country": "GB", "search": "https://www.qobuz.com/search?q=muse"} | more
 
 
 def suspect(number, on, ok=False):
@@ -214,10 +214,10 @@ RESULTS = {
                                                     "found": [{"id": "Muse / Showbiz / Uno", "title": "Uno", "artist": "Muse", "album": "Showbiz", "item": 11, "how": "title"},
                                                               {"id": "Muse / Showbiz / To", "title": "Too", "artist": "Muse", "album": "Showbiz", "item": 12, "how": "close title"}]} for name, file in (("Jams", "/lib/j.m3u8"), ("New", None))]}}
 PAGES = {
-    "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
+    "library": "''", "numbers": "'numbers'", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
     "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'",
     "other folders": "'folders'", "check": "'checked'", "comparison": "'compared'", "listenbrainz": "'listenbrainz/1'"}
-FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "other folders": "inbox", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
+FUNCTION = {"for you": "discover", "numbers": "library", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "other folders": "inbox", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -226,7 +226,7 @@ def test_each_button_says_what_it_is_for(name):
     html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});", results=RESULTS)
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
-    assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2, "check": 0, "comparison": 0}.get(name, 3), names
+    assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2, "check": 0, "comparison": 0, "numbers": 1}.get(name, 3), names
 
 
 def test_the_results_of_the_tasks():
@@ -727,3 +727,72 @@ def test_each_link_of_the_page_leads_somewhere():
     script = (ui.PAGE / "page.js").read_text()
     assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz"}
     assert not re.search(r"\bin Tools\b|Open Tools", script)
+
+
+# ---- What tunedex knows (007, story 2)
+
+KNOWN = {
+    "album": {"id": 1, "original": "1999-10-04", "barcode": "123", "discs": [{"disc": 1, "title": "<i>Day"}], "sources": ["/in/<b>Showbiz"], "art_source": "iTunes",
+              "links": [{"name": "Spotify", "url": "https://open.spotify.com/album/x"}],
+              "credits": [{"field": "producers", "people": [{"name": 'John "Mutt" <b>Lange', "what": "", "songs": []}, {"name": "Paul", "what": "", "songs": ["Uno"]}]},
+                          {"field": "djmixers", "people": [{"name": "Paul", "what": "", "songs": []}]},
+                          {"field": "performers", "people": [{"name": "Paul", "what": "guitar", "songs": ["Two"]}, {"name": "Paul", "what": "bass", "songs": []}]}]},
+    "songs": [{"id": 11, "number": 1, "title": "Uno", "versions": [{"id": 12, "album_id": 2, "title": "Uno <live>", "artist": "Muse", "album": "Drones"}],
+               "tags": [{"name": "title", "file": "<i>Old", "database": "Uno", "differs": True}, {"name": "year", "file": "1999", "database": "1999", "differs": False}]},
+              {"id": 12, "number": 2, "title": "Two", "versions": [], "tags": [{"name": "title", "file": None, "database": "Two", "differs": False}]}]}
+ANSWERED = SERVER + f"answers['/api/album'] = {json.dumps(KNOWN)}; const settle = async () => {{ draw(); for (let i = 0; i < 20; i++) await null; }};"
+
+
+def test_an_album_shows_who_made_it():
+    html = page(ANSWERED + "location.hash = '#album/1'; await settle(); return view();")
+    names = Names(html).found
+    assert {'John "Mutt" <b>Lange: Producers', "Paul: Producers", "Paul: DJ mixers", "Paul: Performers, guitar", "Paul: Performers, bass", "Show all tags"} <= set(names)
+    assert len(set(names)) == len(names)
+    assert "on Uno" in html and "4 October 1999" in html and "United Kingdom" in html and "1: &#60;i&#62;Day" in html and "/in/&#60;b&#62;Showbiz" in html
+    assert 'href="https://open.spotify.com/album/x"' in html and "<b>Lange" not in html
+    searches = [unescape(one) for one in re.findall(r'data-search="([^"]*)"', html)]
+    assert searches[0] == r'producers:"John \"Mutt\" <b>Lange"' and searches[2] == 'djmixers:"Paul"'
+    bare = page("return pages.album('1');")  # Before the answer.
+    assert "<h2>Credits" not in bare and "disabled>Show all tags" in bare
+
+
+def test_all_tags_of_a_song():
+    code = ANSWERED + "location.hash = '#album/1'; await settle(); const box = document.getElementById('tags'); box.showModal = () => {}; openTags('1'); const first = box.innerHTML; drawTags(1); return [first, box.innerHTML];"
+    one, two = page(code)
+    assert one.count(">Different<") == 1 and "&#60;i&#62;Old" in one and "Uno (1 difference)" in one and 'href="#album/2"' in one and "&#60;live&#62;" in one
+    assert "The file cannot be read" in two and "Different" not in two and "Other versions" not in two
+
+
+def test_a_search_with_a_field_asks_tunedex():
+    search = ANSWERED + "answers['/api/search'] = %s; form.find = %s; draw(); const before = view(); await settle(); return [before, view(), asked_for];"
+    before, html, asked = page(search % ({"songs": [12], "albums": [1]}, json.dumps('producers:"Paul"')))
+    assert "Searching" in before and [name for name, _ in asked] == ["/api/search"]
+    assert 'href="#album/1"' in html and 'href="#album/2"' not in html and Names(html).found == ["Play: Two, Showbiz"]
+    _, html, _ = page(search % (json.dumps({"error": "There is no field 'yera'. Did you mean 'year'? <b>", "meant": "year"}), "'yera:1999'"))
+    assert "Did you mean &#39;year&#39;? &#60;b&#62;" in html
+    _, html, _ = page(search % ({"songs": [], "albums": []}, "'year:1800'"))
+    assert "Nothing fits" in html and Names(html).found == ["Clear the search"]
+    _, html, asked = page(search % ({"songs": [], "albums": []}, "'drones'"))
+    assert asked == [] and 'href="#album/2"' in html and 'href="#album/1"' not in html
+
+
+def test_kinds_of_albums_have_a_mark_and_a_filter():
+    plain, marked, live = page("""const plain = pages.library(''); state.albums[0].types = ['album', 'live']; state.albums[1].types = ['ep'];
+        const marked = pages.library(''); form.kind = 'live'; return [plain, marked, pages.library('')];""")
+    assert 'id="kind"' not in plain and "Live" not in plain
+    assert 'id="kind"' in marked and "Live albums" in marked and "Compilations" not in marked and "· Live<" in marked and "· EP<" in marked
+    assert re.findall(r'class="album" href="#album/(\d)"', live) == ["1"]
+
+
+def test_groups_by_the_country_of_the_artist():
+    assert "<h2>United Kingdom</h2>" in (html := page("state.albums[0].country = ''; form.group = 'country'; return pages.library('');")) and "<h2>Unknown country</h2>" in html
+
+
+def test_the_numbers():
+    stats = {"songs": 9, "seconds": 7200, "bytes": 3e9, "by": {"decade": {"1990s": 2, "": 1}, "format": {"FLAC": 3}, "genre": {"<i>rock": 3}, "country": {"GB": 2, "": 1}}}
+    code = ANSWERED + f"answers['/api/stats'] = {json.dumps(stats)}; location.hash = '#library/numbers'; await settle(); return view();"
+    files = [{"name": "albums.csv", "when": 1e9}]
+    html = page(code, files=files, job=NEW["job"])
+    assert all(text in html for text in ("2.0 hours", "3.0 GB", "1990s", "Unknown year", "&#60;i&#62;rock", "United Kingdom", "Unknown country", 'href="/file?name=albums.csv"'))
+    assert Names(html).found == ["Save the list of albums"]
+    assert "albums.csv" not in page("return pages.playlists('');", files=files)
