@@ -24,7 +24,7 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                   |
 | [`tunedex album remove FOLDER`](#album-remove)                | Remove an album                                          |
 | [`tunedex inbox`](#inbox)                                     | List the folders that wait for an import                 |
-| [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist                 |
+| [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist, or all you lack |
 | [`tunedex new`](#new)                                         | List the new releases of your artists                    |
 | [`tunedex discover`](#discover)                               | Suggest artists that fit yours                           |
 | [`tunedex hi-res`](#hi-res)                                   | List the albums under 24-bit                             |
@@ -244,6 +244,9 @@ Lists the albums, EPs and singles of an artist, and shows which ones you have.
 | ------------------- | ----------------------------------------------- |
 | `--download ID`     | Download this one [from Soulseek](soulseek.md). |
 | `--download albums` | Download all studio albums that you lack.       |
+
+`tunedex discography --all`, without an artist, lists the studio albums that you lack of all artists in your library. See
+[Albums you lack](discover.md#albums-you-lack). `--eps` and `--singles` list those too.
 
 ### new
 

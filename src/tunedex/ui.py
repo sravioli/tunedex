@@ -117,6 +117,7 @@ TOOLS = {
     "listenbrainz": (("yes",), {}),
     "download": ((), {}),
     "discography": ((), {}),
+    "lacking": (("eps", "singles"), {}),
     "better": ((), {}),
     "repair": ((), {}),
     "search": ((), {}),
@@ -926,6 +927,8 @@ class Site:
             return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
         if tool == "search":  # The space: a search that begins with - is no option. "--" would hide the --json that follows.
             return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
+        if tool == "lacking":
+            return self.run_commands(tool, ["discography", self.named, "--all", *options], found=self.keep_result(tool))
         if tool == "server":
             return self.run_commands(tool, [tool])
         if tool == "backup":

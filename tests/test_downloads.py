@@ -300,3 +300,39 @@ def test_repair_says_nothing_if_nothing_is_to_do(lacks_two, monkeypatch, capsys)
     slskd, *_ = lacks_two
     assert person_runs(monkeypatch, "download", "--repair") == 0
     assert capsys.readouterr() == ("", "") and slskd.searches == []
+
+
+def test_the_albums_that_the_library_lacks(tmp_path, monkeypatch, capfd):
+    """Of all artists. One that MusicBrainz does not answer for is named, and the others go on."""
+    from requests.exceptions import ConnectionError as NoConnection
+    from requests.exceptions import HTTPError
+    root, db = tmp_path / "lib", config.organizer_library_db(tmp_path / "lib")
+    root.mkdir()
+    db.parent.mkdir(parents=True, exist_ok=True)
+    config.save_user_settings({"library": str(root)})
+    ids = {name: f"{at}c9f1380-2516-4fc9-a3e6-f9f61941d090" for at, name in enumerate(("Air", "Low", "Muse", "Tool"), 1)}
+    library = Library(str(db), directory=str(root))
+    for name, one in ids.items():
+        library.add_album([Item(title="Uno", album="Mine", artist=name, albumartist=name, mb_albumartistid=one, mb_albumartistids=[one], track=1, length=200.0, path=os.fsencode(root / name / "01.flac"))])
+    broken: dict[str, Exception] = {}
+
+    def ask_now(path, artist, **_):
+        if artist in broken:
+            raise broken[artist]
+        groups = [{"id": f"{artist[0]}{kind}", "title": title, "primary_type": kind, "first_release_date": "1999"} for kind, title in (("Album", "Mine"), ("Album2", "Other"), ("EP", "Short"), ("Single", "Song"))]
+        groups[1]["primary_type"] = "Album"
+        return {"release_group_count": 4, "release_groups": groups}
+    monkeypatch.setattr(discography, "ask_now", ask_now)
+
+    def lacks(*words):
+        code = person_runs(monkeypatch, "discography", "--all", "--json", *words)
+        found = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+        return code, [(one["artist"], one["title"]) for one in found[-1]["data"]["albums"]], [one["text"] for one in found if one["type"] == "problem"]
+    broken[ids["Low"]] = HTTPError("503")
+    assert lacks() == (1, [("Air", "Other"), ("Muse", "Other"), ("Tool", "Other")], ["MusicBrainz: Low"])
+    broken.clear()
+    assert lacks("--eps", "--singles") == (0, [(name, title) for name in ids for title in ("Other", "Short", "Song")], [])
+    # No connection: the others would wait as long. What is saved counts all the same.
+    monkeypatch.setattr(discography, "saved", lambda question: None if ids["Muse"] in question or ids["Tool"] in question else (ask_now("", question.partition("artist=")[2][:36]), False) if "release-group" in question else None)
+    broken[ids["Muse"]] = NoConnection("off")
+    assert lacks() == (1, [("Air", "Other"), ("Low", "Other")], ["MusicBrainz: Muse", "MusicBrainz: Tool"])

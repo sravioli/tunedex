@@ -136,7 +136,7 @@
 - [X] T074 [US9] The five music servers: `src/tunedex/others.py`, once at the end of each command that changed the library, from `src/tunedex/cli.py`, `tunedex server`, "Music server" in Settings of `src/tunedex/page/page.js` (needs T072, T073)
 - [X] T075 [US9] "Open in player": `POST /api/open` in `src/tunedex/ui.py`, which takes the number of an album only; tests in `tests/test_page.py` (needs T073)
 - [X] T076 [US9] Back covers and booklet pages after a press, and artists' pictures in the library only with `Setting.artist_pictures` of `data-model.md`, one request a second, in `src/tunedex/config.py`, `src/tunedex/discography.py` and `src/tunedex/page/page.js`; tests in `tests/test_page.py`, also that nothing is asked for without them (needs T073)
-- [ ] T077 [US9] "Albums you lack": `discography --all` in `src/tunedex/discography.py` and `src/tunedex/cli.py`, a tab in Discover of `src/tunedex/page/page.js`; tests in `tests/test_downloads.py`, with artists that MusicBrainz does not answer for
+- [X] T077 [US9] "Albums you lack": `discography --all` in `src/tunedex/discography.py` and `src/tunedex/cli.py`, a tab in Discover of `src/tunedex/page/page.js`; tests in `tests/test_downloads.py`, with artists that MusicBrainz does not answer for
 - [ ] T078 [US9] `share acoustid` in `src/tunedex/others.py` and `src/tunedex/cli.py`: songs with a recording ID only, no tag written, asks first (needs T072, T073)
 - [ ] T079 [US9] `playlist --concert` in `src/tunedex/others.py`, `src/tunedex/playlist.py` and `src/tunedex/cli.py` (needs T072, T073)
 - [ ] T080 [US9] Translation in the player: `POST /api/translate` in `src/tunedex/ui.py`, `src/tunedex/others.py`; never in a file (needs T072, T073)

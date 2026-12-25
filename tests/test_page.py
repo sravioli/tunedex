@@ -134,7 +134,7 @@ def test_the_page_has_a_text_for_every_name():
     assert set(records.PROBLEMS) <= keys("PROBLEMS")
     assert {check.FOREIGN, check.LEFT} <= keys("WARNINGS")
     assert keys("ENDS") == set(records.ENDS)
-    assert set(records.STEPS) - {"song", "album"} <= keys("STEPS") | keys("ENDS") | keys("AFTER")
+    assert set(records.STEPS) - {"song", "album", "artist"} <= keys("STEPS") | keys("ENDS") | keys("AFTER")
 
 
 # ---- What the page asks of the commands, and what its state says.

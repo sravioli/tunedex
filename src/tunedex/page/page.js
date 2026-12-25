@@ -363,12 +363,14 @@ const pages = {
   },
 
   discover(rest = '') {
-    const [who, ...kindPath] = rest.split('/'), tab = kindPath.join('/'), known = who && disco?.artist?.id !== who && !disco?.loading && artistOf(who);
+    const [who, ...kindPath] = rest.split('/'), tab = kindPath.join('/'), all = who === 'lacking', known = who && !all && disco?.artist?.id !== who && !disco?.loading && artistOf(who);
     if (known) loadDiscography(known); // A bookmark, or the way back in the browser.
     const d = disco || {}, get = hasKey(), searches = !d.artist && (d.loading || d.error || d.artists);
-    let html = (who ? `<a class="back" href="#discover">${icon('back')}Discover</a>` : '') + head('Discover', 'Find what an artist has made and get the albums you lack', `<form id="artist">${finder('artist-name', 'Search for an artist')}</form>`)
+    let html = (who && !all ? `<a class="back" href="#discover">${icon('back')}Discover</a>` : '') + head('Discover', 'Find what an artist has made and get the albums you lack', `<form id="artist">${finder('artist-name', 'Search for an artist')}</form>`)
       + (recent.length ? `<div class="actions"><span class="muted">Recent</span>${recent.slice(0, 8).map(a => button(e(a.name), 'outline', `data-artist="${e(a.id)}" title="${e(a.details.join(', '))}"`)).join('')}</div>` : '') + noKey();
-    if (who ? d.artist?.id !== who && !d.loading : !searches) return html + forYou();
+    const parts = tabs('Discover', [['', '#discover', 'For you'], ['lacking', '#discover/lacking', 'Albums you lack']], all ? who : '');
+    if (all) return html + parts + waitNote() + lackingAlbums();
+    if (who ? d.artist?.id !== who && !d.loading : !searches) return html + parts + forYou();
     if (d.loading) return html + LOADING;
     if (d.error) return html + `<p class="bad">${e(d.error)}</p>`;
     if (d.artists && !d.groups) {
@@ -414,9 +416,9 @@ const hearOld = (f, r) => hear(oldSong(f, r)) + (f.now_id ? button(player?.key =
 
 // Someone that a list of Discover names.
 const artistOf = id => {
-  const r = music?.releases.find(r => r.artist_id === id), a = music && [...music.artists, ...music.saved].find(a => a.id === id);
+  const lack = state.results?.lacking?.albums.find(g => g.artist_id === id), r = music?.releases.find(r => r.artist_id === id), a = music && [...music.artists, ...music.saved].find(a => a.id === id);
   return [...(disco?.artists || []), ...recent].find(a => a.id === id) || a && {id, name: a.name, details: a.about ? [a.about] : []}
-    || r && {id, name: state.albums.find(a => a.artistId === id)?.artist || r.artist, details: []};
+    || r && {id, name: state.albums.find(a => a.artistId === id)?.artist || r.artist, details: []} || lack && {id, name: lack.artist, details: []};
 };
 const listenTo = artist => button(player?.key === `artist ${artist.id}` ? 'Stop' : 'Listen', 'outline', `data-listen="${e(artist.id)}"`);
 const dated = value => value.length > 7 ? day(new Date(`${value}T12:00`) / 1000) : new Date(`${value}-15T12:00`).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
@@ -442,6 +444,17 @@ function forYou() {
     + section('Saved for later', 'Artists to come back to', music.saved.map(a => item('', a.name, '',
       listenTo(a) + button('Show albums', 'outline', `data-artist="${e(a.id)}"`) + button('Remove', 'ghost', `data-showmusic="${hiding('saved', a.id, a.name)}"`))))
     + section('Hidden by you', 'These stay off the lists', music.hidden.map(h => item(null, h.name, h.kind === 'artist' ? 'Artist' : 'Release', button('Show again', 'ghost', `data-showmusic="${hiding(h.kind, h.id, h.name)}"`))));
+}
+
+// The albums that the library lacks, of all its artists. MusicBrainz takes one request a second, so only on request.
+function lackingAlbums() {
+  const r = state.results?.lacking, running = job.running && job.title === 'lacking', rows = (r?.albums || []).filter(g => !albumOf(g.artist, g.title)), some = rows.slice(0, MOST);
+  const row = g => { const d = downloads[g.id], now = d && d.state !== 'done' ? progress(d) : '';
+    return item(front(g.id), g.title, e([upper(NOUNS[g.kind]), g.date.slice(0, 4), now].filter(Boolean).join(' · ')), (hasKey() && !now ? ask({tool: 'discography', artist: g.artist_id, albums: [g.id], title: by(g.title, g.artist), art: front(g.id)}, 'Download', 'outline') : '')
+      + button('Show albums', 'ghost', `data-artist="${e(g.artist_id)}"`), 'muted', by(g.title, g.artist)); };
+  return tool('lacking', 'Look for them', 'Asks MusicBrainz for the albums of all artists in your library, about one artist a second at the first time. The answers are kept for 30 days.', [['eps', 'EPs too'], ['singles', 'Singles too']], 'Look')
+    + (running ? '<p class="muted" role="status">Asking MusicBrainz. You can close this page.</p>' : !r ? '' : !rows.length ? empty('check', 'You lack nothing', 'Your library has all albums of its artists that MusicBrainz knows.')
+      : `<p class="muted">${e(moment(r.when))} · ${rows.length > MOST ? `the first ${MOST} of ` : ''}${plural(rows.length, 'release')}</p>` + Object.entries(Object.groupBy(some, g => g.artist)).map(([artist, groups]) => section(e(artist), plural(groups.length, 'release'), groups.map(row))).join(''));
 }
 
 const NOUNS = {Albums: 'album', EPs: 'EP', Singles: 'single', Live: 'live album', Compilations: 'compilation', Other: 'release'};
@@ -723,7 +736,7 @@ const versions = [['', 'As in Settings'], ['explicit', 'Explicit'], ['clean', 'C
 const isBackup = ({name}) => name.endsWith('.zip'), ofLibrary = file => isBackup(file) || isAlbumList(file) || /^missing\.(csv|m3u8)$/.test(file.name);
 const files = (which, about) => section('Files made here', about, state.files.filter(which).map(file => { const {name, when} = file, backup = isBackup(file); return item(null, backup ? `Backup of ${day(when)}` : name, e(backup ? `Library database, import history and your marks · ${name}` : /\.m3u8?$/.test(name) ? 'Playlist' : name === 'missing.csv' ? 'List of missing songs' : isAlbumList(file) ? 'List of albums' : 'List of songs'),
   (backup ? button('Restore', 'outline', `data-unzip="${e(name)}"`, busy()) : '') + `<a class="btn" data-variant="outline" download="${e(name)}" href="/file?name=${encodeURIComponent(name)}">Download</a>`); }));
-const RESULTS = {dedupe: '#library/duplicates', check: '#library/checked', diff: '#library/compared', listenbrainz: '#playlists/listenbrainz'};
+const RESULTS = {dedupe: '#library/duplicates', check: '#library/checked', diff: '#library/compared', listenbrainz: '#playlists/listenbrainz', lacking: '#discover/lacking'};
 const lastOf = tool => state.results?.[tool] ? ` <a class="inline" href="${RESULTS[tool]}">See the last result</a>` : '';
 const maintenance = () => section('Checks', 'What is wrong, missing or double', [
   tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.' + lastOf('check'), [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check'),
@@ -808,7 +821,7 @@ function keepFocus(change) {
 // What went wrong beside a task that did its work. The log has more.
 const NOTES = {playlist: 'A playlist could not be brought up to date', rule: 'The rule of a playlist is no longer right', server: 'The music server did not take the news'};
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', tags: 'Getting tags from MusicBrainz', playlist: 'Making a playlist',
-  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', search: 'Saving the list of albums', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', server: 'Asking the music server', remove: 'Removing an album', edit: 'Changing tags', cover: 'Changing the cover', covers: 'Looking for covers', changed: 'Reading the tags of the files', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', search: 'Saving the list of albums', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', server: 'Asking the music server', lacking: 'Looking for the albums you lack', remove: 'Removing an album', edit: 'Changing tags', cover: 'Changing the cover', covers: 'Looking for covers', changed: 'Reading the tags of the files', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';

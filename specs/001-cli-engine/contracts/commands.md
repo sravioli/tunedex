@@ -45,7 +45,7 @@ An old form in the first column that differs from the second one prints the new 
 | `import` | `--auto`, `--notify`, `--also DIR`, `--only FOLDER`, `--release ID` or `--as-is`, `--dry-run`, `--force`, `--fingerprint`, `--partial`, `--damaged`, `--move`, `--no-lyrics`, `--no-check`, `--jobs` |
 | `check` | `--fast` |
 | `download` | `--only SONG`: a song of the last search, without a new one, or of `--from` or `--suspects`; with `--repair` the ID of an album. `--suspects`; from `missing`: `--live`, `--keep`, `--no-fingerprint`, `--output` |
-| `discography` | `--download ID` or `albums` |
+| `discography` | `--download ID` or `albums`; without ARTIST `--all`, with it `--eps` and `--singles` |
 | `album rematch` | `--release ID`, `--jobs` |
 | `album remove` | `--yes` |
 | `dedupe` | `--dry-run`, `--force`, `--yes`, `--keep`, `--prefer`, `--no-fingerprint` |

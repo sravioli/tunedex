@@ -298,6 +298,17 @@ def test_the_back_cover_and_the_player_of_an_album():
     assert "Show back cover" not in page("return pages.album('1');", albums=[album(1, "Showbiz", release="")])
 
 
+def test_the_albums_you_lack():
+    rows = [{"id": ID.format(at), "title": title, "kind": kind, "date": "1999-01", "artist": "Low <i>", "artist_id": ID.format("7e")} for at, title, kind in (("1", "Hey", "Albums"), ("2", "Ho", "EPs"))]
+    rows.append(rows[0] | {"id": ID.format("3"), "title": "Showbiz", "artist": "Muse"})  # It came in since.
+    code = "job.running = %s; job.title = 'lacking'; return [pages.discover('lacking'), pages.discover(''), artistOf('%s')?.name];"
+    html, home, artist = page(code % ("false", ID.format("7e")), results={"lacking": {"when": 1.7e9, "albums": rows}}, job=STATE["job"] | {"waiting": [], "request": None})
+    assert "<i>" not in html and artist == "Low <i>" and 'href="#discover/lacking"' in home and "2 releases" in html
+    assert {"Download: Hey by Low <i>", "Show albums: Ho by Low <i>"} <= set(names := Names(html).found) and len(names) == len(set(names)) and "Showbiz" not in html
+    empty, _, _ = page(code % ("false", "x"), results={"lacking": {"when": 1.7e9, "albums": []}})
+    assert "You lack nothing" in empty and "Asking MusicBrainz." in page(code % ("true", "x"))[0]
+
+
 def test_what_went_wrong_beside_a_task_is_said():
     job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
     html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)

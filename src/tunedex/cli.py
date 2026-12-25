@@ -477,16 +477,26 @@ def download_command(
 
 
 @command("discography", "List the albums of an artist, or download them from Soulseek",
-         form=lambda options: "discography --download" if options["download"] else "discography")
+         form=marked("discography", "download", "all"))
 def discography_command(
-    artist: Annotated[str, typer.Argument(metavar="ARTIST", help="A name or a MusicBrainz artist ID")],
+    artist: Annotated[str | None, typer.Argument(metavar="ARTIST", help="A name or a MusicBrainz artist ID")] = None,
     library: LibraryOption = None,
     download: Annotated[list[str], typer.Option("--download", metavar="ID", help=(
         'The ID of an album in the list (repeatable), or "albums": all studio albums you do not have'))] = [],  # noqa: B006
+    all: Annotated[bool, typer.Option("--all", "-a", help="Instead of ARTIST: the studio albums that you lack of all artists of the library")] = False,
+    eps: Annotated[bool, typer.Option("--eps", help="With --all: EPs too")] = False,
+    singles: Annotated[bool, typer.Option("--singles", help="With --all: singles too")] = False,
 ) -> int:
     """List the albums, EPs and singles that MusicBrainz knows of ARTIST, and which of them you have. With --download, ask slskd for
     them, each one whole and lossless from one person (see `tunedex download`)."""
+    one_of(all=all, download=download)
+    if bool(artist) == all:
+        raise WrongUse("name the ARTIST, or use --all for all artists of the library, not both.")
+    if (eps or singles) and not all:
+        raise WrongUse("--eps and --singles are for --all.")
     root = library_folder(library, new=True)  # A new library can start with this.
+    if all:
+        return discography.run_all(("Albums", *["EPs"][:eps], *["Singles"][:singles]), root, organizer_library_db(root), user_sources())
     with wrong_use():
         return discography.run(artist, download, root, organizer_library_db(root), user_sources())
 

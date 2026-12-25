@@ -498,7 +498,7 @@ ALONE = {
     "tags --from-files": 0, "tags --from-files --yes": 0, "tags {lib}/Art/Alb --from-files": 2,
     "inbox": 0, "inbox --hide {in}/New": 0, "inbox --show {in}/Hidden": 0, "inbox --trash {in}/New": 2, "inbox --trash {in}/New --yes": 0,
     "inbox --trash {in}/New --dry-run": 0, "inbox --clear": 2, "inbox --clear --dry-run": 1,
-    "discography Muse": 1, "discography {ID} --download {ID}": 1,
+    "discography Muse": 1, "discography": 2, "discography --all": 0, "discography --all --eps --singles": 0, "discography Muse --all": 2, "discography Muse --eps": 2, "discography {ID} --download {ID}": 1,
     "hi-res": 0, "hi-res --hide Art_-_Alb": 0, "hi-res --show Art_-_Old": 0,
     "dedupe": 2, "dedupe --dry-run --no-fingerprint": 0, "dedupe --yes --no-fingerprint": 0,
     "replaced": 0, "replaced --restore Art/Old/1.flac": 0, "replaced --delete Art/Old/1.flac": 2, "replaced --delete Art/Old/1.flac --yes": 0,

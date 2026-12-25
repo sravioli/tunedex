@@ -101,7 +101,8 @@ in turn.
 ## Discover
 
 Before a search, this section shows what is new from your artists, and artists that you may like, with previews. "Save
-for later" keeps an artist in a separate list.
+for later" keeps an artist in a separate list. The tab "Albums you lack" lists what your library lacks [of all its
+artists](discover.md#albums-you-lack).
 
 After a search, it shows the albums, EPs, singles and live albums of an artist. You can download the ones that you lack.
 

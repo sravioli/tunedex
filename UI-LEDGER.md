@@ -47,3 +47,4 @@ in a browser). All are built. Add new ones here.
 | Inbox: "Damaged" with "Import anyway"; Maintenance: "Clean up leftover files"; "Check of the library": "The sound has changed", "Leftover files" | In the page, without a mockup | Asked for later. They use the parts of "Needs your choice" and of the tools |
 | Settings: "Music server" with "Ask it now"; a line in the box of a task for what went wrong beside it | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of Settings and of the tasks |
 | Album: "Open in player" and "Show back cover and booklet" in "More"; Library: a round picture of the artist at each group; Settings: "Other services" | In the page, without a mockup | Asked for later (007, story 9). The booklet uses the grid of "Change cover" |
+| Discover: tabs "For you" and "Albums you lack" | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of the tools and the lists |

@@ -27,6 +27,7 @@ Fields and their rules: [data-model.md](../data-model.md).
 | `import`, whole task (`path` null) | `lyrics`, `check` |
 | `check`, `lyrics`, `download`, `phone` | `song`, with `done` and `total` |
 | `dedupe` | `album`, with `done` and `total` |
+| `discography --all` | `artist`, with `done` and `total` |
 
 The last step of a folder counts. Only `unchanged` and `failed` do not replace another end step: they come at the end
 of a beets run, for all its folders.
@@ -64,6 +65,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `dedupe` | `albums` (folder, kept folder, reasons, lost titles, songs), `removed` |
 | `inbox` | `folders` (path, state) |
 | `discography` | `albums` (ID, title, kind, date, mark); if the name is not clear, `artists` |
+| `discography --all` | `albums` that the library lacks, of all its artists (ID, title, kind, date, artist, artist_id). An artist without an answer is a problem |
 | `replaced` | `files`, `covers` (both lists of paths), `restored` or `deleted` |
 | `hi-res` | `albums` (artist, album, search link) |
 | `config` | `settings`, secrets only as true or false |

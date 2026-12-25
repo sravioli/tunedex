@@ -21,7 +21,7 @@ VERSION = 1
 VARIABLE = "TUNEDEX_RECORDS"  # For beets: the number of the open output, and the lock file.
 
 ENDS = ("done", "found", "skip", "unchanged", "failed")  # "found" is the "done" of a preview.
-STEPS = ("lookup", "matched", "gain", "cover", "files", *ENDS, "lyrics", "check", "song", "album")
+STEPS = ("lookup", "matched", "gain", "cover", "files", *ENDS, "lyrics", "check", "song", "album", "artist")
 PROBLEMS = (
     "no track gain", "no album gain", "no cover", "decode errors", "unreadable", "missing tags", "PMEDIA tags left",
     "a video, not a song", "not in the beets database", "in the beets database but the file is gone",
@@ -47,6 +47,7 @@ DATA = {
     "download --hide": _CHANGED,
     "download --show": _CHANGED,
     "discography": {"albums": [], "artists": []},
+    "discography --all": {"albums": []},
     "discography --download": _DOWNLOADED,
     "album better": _DOWNLOADED,
     "album matches": {"matches": [], "song_list": ""},
