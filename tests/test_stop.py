@@ -93,8 +93,8 @@ def test_a_long_command_stops(tmp_path, library, name, command):
 
 @pytest.mark.parametrize("name", ["SIGINT", "SIGTERM", "SIGHUP"])
 def test_an_import_stops_and_goes_on(tmp_path, name):
-    # beets measures an album on each core: with more albums than that, some are always left at the stop.
-    root, source, count = tmp_path / "lib", tmp_path / "in", min(2 * os.cpu_count(), 80)
+    # beets measures an album on each core: with many more albums than that, some are always left at the stop.
+    root, source, count = tmp_path / "lib", tmp_path / "in", min(max(2 * os.cpu_count(), 32), 80)
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=60:r=44100", "-metadata", "title=One", "-metadata", "artist=Art",
                     "-metadata", "album_artist=Art", "-metadata", "track=1", tmp_path / "one.flac"], check=True)
     for number in range(10, 10 + count):

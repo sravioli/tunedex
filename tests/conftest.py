@@ -11,7 +11,7 @@ _session = tempfile.TemporaryDirectory(prefix="tunedex-tests-")
 SESSION = Path(_session.name)
 os.environ["XDG_CONFIG_HOME"] = str(SESSION / "config")
 os.environ["XDG_DATA_HOME"] = str(SESSION / "data")
-for name in ("SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "JOURNAL_STREAM", "INVOCATION_ID"):
+for name in ("SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "JOURNAL_STREAM", "INVOCATION_ID", "GITHUB_ACTIONS"):  # The last one gives the help colors.
     os.environ.pop(name, None)
 # A request that a test forgot to replace fails at once instead of reaching a service.
 for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY"):
