@@ -344,12 +344,13 @@ imports with their logs, as long as systemd keeps those.
 
 ## The page
 
-`tunedex ui` runs the commands above from the browser: each button is a command that you can also type. Without a library it shows only the setup. It has four sections:
+`tunedex ui` runs the commands above from the browser: each button is a command that you can also type. Without a library it shows only the setup. It has four sections, and a player to check songs by ear: the
+space bar plays and pauses, and "Lyrics" shows the words as they are sung, so you hear at once if they are wrong or late. Press a line to go there.
 
 - **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
   (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
   cover for the album's songs and edition, to hear them, get a better copy, correct a wrong match or remove it.
-- **Inbox**: the folders to import, how far each album of an import is, the queue of imports and downloads (imports go first, and it goes on
+- **Inbox**: the folders to import, with "Play" to hear them first, how far each album of an import is, the queue of imports and downloads (imports go first, and it goes on
   after a restart of the page; what cannot start then stays there with the reason), and the replaced files, where "Compare" lets you hear the old and the present file in turn. "Remove from the list" hides a folder for good, also from
   the automatic import; "Delete the files" moves it to the trash. "Import options" has the options of `tunedex import`; they count for the next import only.
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".

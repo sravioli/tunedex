@@ -1922,6 +1922,21 @@ def test_stop_ends_an_import_that_measures_the_loudness(tmp_path):
     assert len(list((tmp_path / "lib").rglob("*.flac"))) < 8
 
 
+def test_the_quality_of_most_songs_comes_first():
+    from tunedex.dedupe import quality_of
+    cd, hires, mp3 = (16, 44100, "FLAC"), (24, 96000, "FLAC"), (0, 44100, "MP3")
+    assert quality_of([hires, cd, cd]) == "16/44.1, 24/96" and quality_of([cd, hires, hires]) == "24/96, 16/44.1"
+    assert quality_of(iter([mp3, cd, hires])) == "24/96, 16/44.1, MP3"  # As many of each: the best first.
+    assert quality_of([hires, (24, 96000, "ALAC"), cd, cd, cd, (24, 96000, "FLAC"), (24, 96000, "ALAC")]) == "24/96, 16/44.1" and quality_of([]) == ""
+
+
+def test_lyrics_with_their_times():
+    lines = formats.timed_lines("\n[ar:Muse]\n[00:02.50]<00:02.50>First <00:03.00>line<00:03.90>\n[00:05.00]\n[00:12.00][00:06.00]Twice\n\n")
+    assert lines == [{"at": 2.5, "parts": [[2.5, "First "], [3.0, "line"]]}, {"at": 5.0, "parts": []}, {"at": 6.0, "parts": [[None, "Twice"]]}, {"at": 12.0, "parts": [[None, "Twice"]]}]
+    assert formats.timed_lines("One\n\n[Chorus]\nTwo\n") == [{"at": None, "parts": [[None, text]] if text else []} for text in ("One", "", "[Chorus]", "Two")]
+    assert formats.timed_lines("Untimed\n[01:00.00]Timed")[0]["at"] is None and formats.timed_lines("") == formats.timed_lines(" \n") == []
+
+
 def test_job_sends_only_new_lines_and_a_stop_is_no_failure():
     from tunedex import ui
     job, gate = ui.Job(), threading.Event()

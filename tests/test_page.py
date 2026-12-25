@@ -14,6 +14,7 @@ import threading
 import time
 import tracemalloc
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +25,7 @@ import pytest
 from beets.library import Item, Library
 from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
-from test_tunedex import flac
+from test_tunedex import flac, noise
 
 from tunedex import auto, cli, config, discography, discover, importer, records, replaced, setup, ui
 
@@ -832,6 +833,43 @@ def test_only_what_the_page_lists_can_be_heard(songs, person):
             assert fetch(ask, f"/audio?{query}")[0] == 404, query
         assert ask("/audio?id=1", Sec_Fetch_Site="cross-site")[0] == ask("/audio?id=1", Host="example.org")[0] == 403
         assert "media-src 'self' https://*.dzcdn.net;" in fetch(ask, "/audio?id=1")[2]["Content-Security-Policy"]
+    assert {path: path.stat().st_mtime_ns for path in before} == before
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_the_lyrics_of_a_song(songs, person):
+    (person / "lib/Alb/1.flac").unlink()
+    noise(person / "lib/Alb/1.flac", seconds=1, title="One", lyrics="[00:01.00]<00:01.00>One <00:01.50>two")
+    with served(songs.site) as ask:
+        status, found, _ = fetch(ask, "/api/lyrics?id=1")
+        assert (status, json.loads(found)) == (200, {"lines": [{"at": 1.0, "parts": [[1.0, "One "], [1.5, "two"]]}]})
+        assert json.loads(fetch(ask, "/api/lyrics?replaced=Art/Old/1%20%26%202.mp3")[1]) == {"lines": []}  # Not a real song.
+        for query in ("id=2", "id=3", "id=99", "", "replaced=record.json", "path=1.flac"):  # As for the sound.
+            assert fetch(ask, f"/api/lyrics?{query}")[0] == 404, query
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_songs_that_wait_for_the_import(person):
+    site, new, other = opened(person), person / "in/New", person / "in/Other"
+    noise(new / "b.flac", title="Uno", track=1)
+    noise(new / "CD2/a & b.flac", title="Two", track=1, disc=2, artist="Guest", lyrics="Hi")
+    noise(other / "x.mp3", title="", track=None)
+    (new / "broken.flac").write_bytes(b"no song")
+    (person / "private.flac").write_bytes(b"private")
+    (new / "link.flac").symlink_to(person / "private.flac")
+    before = {path: path.stat().st_mtime_ns for path in person.rglob("*") if path.is_file()}
+    with served(site) as ask:
+        status, found, _ = ask("/api/songs", {"folders": [str(new), str(other)]})
+        assert status == 200 and [(song["title"], song["artist"], song["quality"], song["folder"], song["file"]) for song in json.loads(found)["songs"]] == [
+            ("Uno", "Art", "16/44.1", str(new), "b.flac"), ("Two", "Guest", "16/44.1", str(new), "CD2/a & b.flac"), ("x", "Art", "MP3", str(other), "x.mp3")]
+        where = urllib.parse.urlencode({"folder": str(new), "file": "CD2/a & b.flac"})
+        assert fetch(ask, f"/audio?{where}", "bytes=0-3")[:2] == (206, b"fLaC")
+        assert json.loads(fetch(ask, f"/api/lyrics?{where}")[1]) == {"lines": [{"at": None, "parts": [[None, "Hi"]]}]}
+        for folder, file in ((new, "../../private.flac"), (new, str(person / "private.flac")), (new, "link.flac"), (person, "private.flac"), (new, ""), (new, "CD2"), (new, "gone.flac"), ("", "private.flac"),
+                             (person / "in/../", "private.flac")):
+            assert fetch(ask, f"/audio?{urllib.parse.urlencode({'folder': folder, 'file': file})}")[0] == 404, (folder, file)
+        assert fetch(ask, f"/audio?{urllib.parse.urlencode({'folder': new})}")[0] == 404
+        assert ask("/api/songs", {"folders": [str(person)]})[0] == 400
     assert {path: path.stat().st_mtime_ns for path in before} == before
 
 

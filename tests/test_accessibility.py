@@ -153,9 +153,9 @@ MUSIC = {"looked": 1.7e9, "asked": True, "hidden": [{"id": ID.format("a"), "kind
 HARNESS = """
 const vm = require('node:vm'), {readFileSync} = require('node:fs');
 const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
-const element = () => ({addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}});
+const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
 const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
-const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
+const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
 Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
   .then(found => { process.stdout.write(JSON.stringify(found)); process.exit(0); }, error => { console.error(error); process.exit(1); });
@@ -402,7 +402,7 @@ PLAYER = """
     const audio = document.getElementById('audio'), box = document.getElementById('player'), at = id => document.getElementById(id), did = [], seen = [];
     Object.assign(audio, {paused: true, currentTime: 0, play: async () => { audio.paused = false; did.push('play'); }, pause: () => { audio.paused = true; did.push('pause'); }, load: () => did.push('load'),
                           removeAttribute: name => { delete audio[name]; }});
-    const look = () => seen.push([box.hidden, audio.src, at('player-song').textContent, at('player-about').textContent, at('player-next').hidden, at('player-switch').hidden]);
+    const look = () => seen.push([box.hidden, audio.src, `${at('player-song').textContent} by ${at('player-artist').textContent}`, at('player-about').textContent, at('player-next').disabled, at('player-switch').hidden]);
     const first = state.albums[0], old = state.replaced[0], both = () => play('compare x', [oldSong(old.files[0], old), songAt('Song 1', 'Muse', '24/96', 'id=31')], 0, true);
 """
 
@@ -459,10 +459,10 @@ def test_a_song_that_cannot_be_played():
 
 def test_the_focus_stays_with_the_player():
     code = PLAYER + """
-        const got = []; for (const id of ['audio', 'view']) at(id).focus = () => got.push(id);
+        const got = []; for (const id of ['player-toggle', 'view']) at(id).focus = () => got.push(id);
         play('album 1', songsIn(first)); document.activeElement = at('player-next'); nextSong();
         box.contains = () => true; closePlayer(); return got;"""
-    assert page(code) == ["audio", "view"]
+    assert page(code) == ["player-toggle", "view"]
 
 
 def test_another_library_closes_the_player():
@@ -484,6 +484,95 @@ def test_compare():
     assert same == [90, "/audio?id=31", ["play"]]  # Two quick presses: the position is that of before the first one.
     assert paused == [50, []] and shorter == 0
     assert said[:2] == ["Playing: Song 1 by Muse, Old file · MP3", "Playing: Song 1 by Muse, Present file · 24/96"]
+
+
+def test_the_player_shows_the_album():
+    where = """const where = () => [at('player-album').textContent, at('player-song').href, at('player-album').href, at('player-art').innerHTML];"""
+    first, low, compared = page(PLAYER + where + """
+        play('album 1', songsIn(first)); const one = where(); play('', [{title: 'Days', artist: 'Low', quality: 'Preview', url: 'https://x.dzcdn.net/1'}]); const two = where();
+        state.albums[0].songs[0].id = 31; play('', [oldSong(old.files[0], old)]); return [one, two, where()];""")
+    assert first[:3] == ["Showbiz", "#album/1", "#album/1"] and 'src="/cover?id=1"' in first[3]
+    assert low[:3] == ["", None, None] and "<img" not in low[3]  # A preview is of no album here.
+    assert compared[:2] == ["Showbiz", "#album/1"]  # The album of the file that took its place.
+
+
+def test_a_folder_can_be_heard_before_its_import():
+    asked, seen, during, name, none = page(f"""{ASKED}{PLAYER}
+        const one = state.waiting[0]; answers['/api/songs'] = {{songs: [{{title: 'Uno', artist: 'Muse', quality: 'MP3', folder: '/in/One', file: 'CD 1/a&b.mp3'}}, {{title: 'Two', artist: 'Muse', quality: 'MP3', folder: '/in/One', file: 'c.mp3'}}]}};
+        await hearFolder(one); look(); const during = pages.inbox(), name = [at('player-album').textContent, at('player-art').innerHTML]; nextSong(); look();
+        answers['/api/songs'] = {{songs: []}}; await hearFolder(one); look(); return [sent, seen, during, name, said];""")
+    assert asked == [["/api/songs", {"folders": ["/in/One"]}]] * 2
+    assert [one[1:3] for one in seen[:2]] == [["/audio?folder=%2Fin%2FOne&file=CD%201%2Fa%26b.mp3", "Uno by Muse"], ["/audio?folder=%2Fin%2FOne&file=c.mp3", "Two by Muse"]]
+    names = Names(during).found
+    assert "Stop: One by Muse" in names and "Play: Two by Muse" in names and "Play: Four by Muse" in names  # Also those that need a choice.
+    assert name[0] == "One" and "/cover?folder=%2Fin%2FOne" in name[1]
+    assert seen[2][0] and "There is no song to play in One" in none[-1]
+
+
+def test_the_play_button_of_a_song_is_at_its_number():
+    html = page("return pages.album('1');")
+    first = re.search(r"<tbody><tr>(<td.*?</td>)", html, re.DOTALL)[1]
+    assert 'data-at="0"' in first and Names(first).found == ["Play: Uno"] and "<span>1</span>" in first
+    assert html.count("<th ") == 5 and "Missing" in html
+
+
+def test_a_cover_names_two_qualities():
+    code = "state.albums[0].quality = '16/44.1, 24/96'; const two = pages.library(''); state.albums[0].quality = '24/96, 16/44.1, MP3'; return [two, pages.library('')];"
+    two, three = page(code)
+    assert "16/44.1, 24/96" in two and "Mixed quality" not in two and "Mixed quality" in three
+
+
+def test_space_plays_and_pauses():
+    """Everywhere, but not where the person writes or ticks a box."""
+    code = PLAYER + """
+        const press = (target, more = {}) => { let stopped = false; did.length = 0; spaceKey({type: 'keydown', key: ' ', target, preventDefault() { stopped = true; }, ...more}); return [stopped, ...did]; };
+        const button = {tagName: 'BUTTON'}, input = (type, value = '') => ({tagName: 'INPUT', type, value}), closed = press(button);
+        play('album 1', songsIn(first));
+        return [closed, press(button), press({tagName: 'BODY'}), press(input('range', '3')), press(input('search')), press(button, {repeat: true}), press(button, {type: 'keyup'}),
+          press(input('search', 'mu')), press(input('checkbox', 'on')), press({tagName: 'TEXTAREA', value: 'a'}), press({tagName: 'SELECT', value: ''}), press(button, {ctrlKey: true}), press(button, {key: 'Enter'})];"""
+    closed, *plays, held, up, typed, ticked, area, choice, ctrl, enter = page(code)
+    assert plays == [[True, "pause"], [True, "play"], [True, "pause"], [True, "play"]]  # An empty search field has the focus on some pages.
+    assert held == up == [True]  # Once for each press, and the button under the focus is not pressed as well.
+    assert closed == typed == ticked == area == choice == ctrl == enter == [False]
+
+
+def test_the_song_before():
+    code = PLAYER + """
+        play('album 1', songsIn(first)); nextSong(); audio.currentTime = 9; did.length = 0; songBefore(); const again = [player.at, audio.currentTime];
+        songBefore(); const before = player.at; audio.currentTime = 1; songBefore(); return [again, before, [player.at, audio.currentTime]];"""
+    assert page(code) == [[1, 0], 0, [0, 0]]  # Late in a song: its start. Then the one before. Before the first one there is none.
+
+
+LYRICS = [{"at": None, "parts": [[None, "By <b>someone"]]}, {"at": 2.0, "parts": [[2.0, "First "], [2.5, "line"]]}, {"at": 6.0, "parts": []}, {"at": 8.0, "parts": [[8.0, "Last"]]}]
+
+
+def test_the_lyrics_follow_the_song():
+    html, at, plain, none = page(f"""const lines = {json.dumps(LYRICS)};
+        return [lyricsOf(lines), [0, 2, 5.9, 6, 99].map(now => lineAt(lines, now)), lyricsOf([{{at: null, parts: [[null, 'One']]}}, {{at: null, parts: []}}]), lyricsOf([])];""")
+    assert at == [-1, 1, 1, 2, 3]
+    assert Names(html).found == ["First line", "No words", "Last"] and html.count("data-line=") == 3 and "<b>" not in html
+    assert 'data-from="2.5"' in html and "<button" not in plain and "Get lyrics" in none
+
+
+def test_the_lyrics_belong_to_the_song_that_plays():
+    code = PLAYER + """
+        const paths = [], wait = {}, panel = at('lyrics'), open = () => [panel.hidden, !!at('view').inert, at('player-lyrics').hidden];
+        call = path => { paths.push(path); return new Promise(done => wait[path] = title => done({lines: [{at: null, parts: [[null, title]]}]})); };
+        play('album 1', songsIn(first)); const one = showLyrics(); nextSong();
+        wait['/api/lyrics?id=12']('Second'); await new Promise(done => setImmediate(done)); wait['/api/lyrics?id=11']('First'); await one;
+        const text = panel.innerHTML, shown = open(); hideLyrics(); const shut = open();
+        showLyrics(); play('', [{title: 'Days', artist: 'Low', quality: 'Preview', url: 'https://x.dzcdn.net/1'}]); const preview = open();
+        play('album 1', songsIn(first)); showLyrics(); closePlayer(); return [paths.slice(0, 2), text, shown, shut, preview, open()];"""
+    asked, text, shown, shut, preview, closed = page(code.replace("await new Promise(done => setImmediate(done));", "await null; await null; await null; await null;"))
+    assert asked == ["/api/lyrics?id=11", "/api/lyrics?id=12"] and "Second" in text and "First" not in text  # The late answer is of the song before.
+    assert shown == [False, True, False] and shut[:2] == closed[:2] == [True, False] and preview == [True, False, True]
+
+
+def test_the_buttons_of_the_player_have_names():
+    html = (ui.PAGE / "index.html").read_text()
+    player = re.search(r'<section id="player".*?</section>', html, re.DOTALL)[0]
+    assert all(Names(player).found) and {"Previous song", "Next song", "Lyrics", "Close the player"} <= set(Names(player).found)
+    assert re.findall(r'type="range"[^>]*aria-label="(\w+)"', player) == ["Position", "Volume"] and 'id="lyrics"' in html
 
 
 def test_compare_needs_a_song_in_the_library():

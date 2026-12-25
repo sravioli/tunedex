@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 from beets.library import Library
@@ -110,8 +111,9 @@ def quality_text(items: list) -> str:
 
 
 def quality_of(kinds) -> str:
-    """"24/96" for lossless albums, "24/96, 16/44.1" for mixed ones, "MP3" for lossy ones. `kinds`: (bits, rate, format)."""
-    return ", ".join(dict.fromkeys(f"{bits}/{rate / 1000:g}" if bits else kind for bits, rate, kind in sorted(set(kinds), reverse=True)))
+    """"24/96" for lossless albums, "24/96, 16/44.1" for mixed ones, "MP3" for lossy ones. The quality of most songs is first. `kinds`: (bits, rate, format)."""
+    names = Counter(f"{bits}/{rate / 1000:g}" if bits else kind for bits, rate, kind in sorted(kinds, reverse=True))
+    return ", ".join(name for name, _ in names.most_common())  # As many of each: the best is first.
 
 
 def row_data(library: Library, albums: dict, row: tuple) -> dict:

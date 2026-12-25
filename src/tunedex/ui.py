@@ -25,6 +25,7 @@ from pathlib import Path
 
 from beets import config
 from beets.library import Library
+from mediafile import MediaFile, UnreadableFileError
 from mutagen import File as MutagenFile
 from mutagen import MutagenError
 from PIL import Image
@@ -50,9 +51,11 @@ from .config import (
 )
 from .dedupe import quality_of, quality_text
 from .hires import qobuz_search_url, recorded_no_hires
+from .lyrics.formats import timed_lines
+from .lyrics.tags import read_text
 from .playlist import search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
-from .scan import AUDIO_EXTENSIONS, audio_files, check_paths
+from .scan import AUDIO_EXTENSIONS, audio_files, check_paths, is_video
 from .spectrum import SECONDS, Verdicts, start_of
 from .text import VERSIONS
 
@@ -940,11 +943,29 @@ class Site:
         source = art if art and Path(art).is_file() else os.fsdecode(item.path) if item else ""
         return thumbnail(source, Path(source).stat().st_mtime) if source and Path(source).is_file() else None
 
-    def folder_cover(self, name: str) -> bytes | None:
-        """The cover of a folder that waits to be imported."""
+    def waiting_folder(self, name: str) -> Path | None:
+        """A folder of a source, or one that an import skipped. No other folder."""
         folder = Path(name).resolve()
         inside = any(folder.is_relative_to(source.resolve()) for source in self.sources)
-        if not folder.is_dir() or not (inside or Path(name) in inbox.skipped(self.library_db)):
+        return folder if name and folder.is_dir() and (inside or Path(name) in inbox.skipped(self.library_db)) else None
+
+    def folder_songs(self, folders: list[str]) -> list[dict]:
+        """The songs of folders that wait to be imported, to hear them first."""
+        found = []
+        for at, name in enumerate(self.check_folders(folders)):
+            folder = Path(name).resolve()
+            for path in audio_files(folder):
+                with suppress(OSError, UnreadableFileError):
+                    tags = MediaFile(path)
+                    if path.is_relative_to(folder) and not is_video(path):  # Not a link to somewhere else.
+                        found.append(((at, tags.disc or 1, tags.track or 0, str(path)), {
+                            "title": tags.title or path.stem, "artist": tags.artist or tags.albumartist or "", "quality": quality_text([tags]),
+                            "folder": name, "file": str(path.relative_to(folder))}))
+        return [song for _, song in sorted(found, key=lambda one: one[0])]
+
+    def folder_cover(self, name: str) -> bytes | None:
+        """The cover of a folder that waits to be imported."""
+        if not (folder := self.waiting_folder(name)):
             return None
         paths = sorted(path for path in folder.iterdir() if path.is_file())
         pictures = [path for path in paths if path.suffix.lower() in (".jpg", ".jpeg", ".png")]
@@ -958,7 +979,11 @@ class Site:
         return None
 
     def audio_file(self, query: dict[str, str]) -> Path | None:
-        """The song that the page asks for: by its number in the library, or a replaced file by its name. Never by a path."""
+        """The song that the page asks for: by its number in the library, a replaced file by its name, or one of a folder that waits."""
+        if "folder" in query:
+            folder = self.waiting_folder(query["folder"])
+            path = folder and (folder / query.get("file", "")).resolve()
+            return path if path and path.is_relative_to(folder) and path.suffix.lower() in AUDIO_EXTENSIONS and path.is_file() else None
         if "replaced" in query:
             folder = replaced_dir(self.library_db)
             return next((path for path in audio_files(folder) if str(path.relative_to(folder)) == query["replaced"]), None)
@@ -966,6 +991,15 @@ class Site:
         if library is None or not re.fullmatch("[0-9]{1,18}", query.get("id", "")) or not (item := library.get_item(int(query["id"]))):
             return None
         return item.filepath if item.filepath.is_relative_to(self.library) else None  # Outside: an import was cut off.
+
+    def lyrics(self, query: dict[str, str]) -> list[dict] | None:
+        """The lyrics in the song that the page asks for, as for its sound."""
+        if not (path := self.audio_file(query)) or not path.is_file():
+            return None
+        try:
+            return timed_lines(read_text(MutagenFile(path), path))
+        except (OSError, MutagenError):  # Not a song that can be read.
+            return []
 
     def spectrogram(self, path: str) -> bytes | None:
         # Only tracks tunedex has analyzed: the page cannot make ffmpeg read any other file.
@@ -1095,6 +1129,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                         return self.json({"error": str(exc)}, 502)
                 if url.path == "/api/job":
                     return self.json(site.job_state(int(query.get("number", -1)), int(query.get("known", 0))))
+                if url.path == "/api/lyrics" and (lines := site.lyrics(query)) is not None:
+                    return self.json({"lines": lines})
                 if url.path == "/audio" and (path := site.audio_file(query)):
                     with suppress(FileNotFoundError, PermissionError):
                         return self.audio(path)
@@ -1142,6 +1178,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/hide-music":
                     command = {"release": "new", "artist": "discover"}[body["kind"]]
                     call(command, site.named, f"--{'hide' if body['hide'] is True else 'show'}={body['id']}")
+                elif self.path == "/api/songs":
+                    return self.json({"songs": site.folder_songs(list(map(str, body["folders"])))})
                 elif self.path == "/api/listen":
                     return self.json({"songs": discover.listen(str(body["artist"]))})
                 elif self.path == "/api/picture":

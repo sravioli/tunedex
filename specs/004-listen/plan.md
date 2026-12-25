@@ -59,4 +59,7 @@ kept in `player` until the new file knows its length, so that two quick presses 
 **Buttons.** An album: "Play" beside its other buttons. A song in the table: a small button with an icon, named "Play: TITLE". A suspect song: "Play" in its row and in the note on its album.
 A replaced file: "Play" and "Compare" in its row; for an album with one old file, in the row of the album. While its song plays, the button says "Stop".
 
+**Later.** The player is a bar with controls of its own, on the same `<audio>`; the page needs a cover, lyrics and a small height, which the browser's player does not have. `/api/lyrics` takes the
+same query as `/audio`; `formats.timed_lines` makes lines and words with their times of the text in the file. `followLyrics` runs while the lyrics are open and the song plays, by `requestAnimationFrame`. A folder that waits: `/api/songs` lists it, `Site.waiting_folder` guards it, as for its cover.
+
 **Failure.** The `error` of `<audio>` closes the player. The page then asks for `/api/job`: if tunedex does not answer, it says that. Else it names the song.
