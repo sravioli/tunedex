@@ -86,6 +86,7 @@ ACTIONS = {
     "run clean, dry-run": ({"dry-run": True}, ["check", "--clean", "--dry-run"]),
     "run rule": ({"query": "title:Two", "name": "Mine"}, ["search", "title:Two", "--save", "Mine"]),
     "run mix": ({"minutes": "5", "rule": "title:Two", "name": "Mine"}, ["playlist", "--mix", "5", "--rule", "title:Two", "--name", "Mine"]),
+    "run listens": ({}, ["listens"]),
     "run smart": ({}, ["playlist", "--smart"]),
     "run listenbrainz": ({"yes": True}, ["playlist", "--listenbrainz", "--yes"]),
     "run phone": ({}, ["phone"]),
@@ -257,7 +258,7 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
+    changes = name not in ("matches", "suggest", "run listenbrainz", "run listens", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
                            "run clean, dry-run", "covers", "run covers", "run changed", "run changed, yes") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

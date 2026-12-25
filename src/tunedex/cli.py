@@ -37,6 +37,7 @@ from . import (
     hires,
     importer,
     inbox,
+    listens,
     matches,
     missing,
     moved,
@@ -132,7 +133,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats", "listens"),
 }
 
 
@@ -868,6 +869,7 @@ def auto_command(
             return 0
         need_sources(sources)
     discover.daily(root, organizer_library_db(root), sources)
+    listens.daily(root, organizer_library_db(root))
     if user_setting("slskd_key"):
         try:
             discography.repair(root, organizer_library_db(root), sources)
@@ -920,6 +922,16 @@ def discover_command(
             return discover.mark(library_db, "saved", save or unsave, bool(save), discover.artist_names(root, library_db))
     with wrong_use():
         return discover.show_hidden(library_db, "saved" if saved else "artist") if hidden or saved else discover.discover(root, library_db)
+
+
+@command("listens", "Read from ListenBrainz how often you played each song")
+def listens_command(library: LibraryOption = None) -> int:
+    """Count the plays that your player sent to ListenBrainz (needs `listenbrainz_user` in the settings). It gets your name there and nothing else.
+    The first time takes some minutes. After that, `tunedex auto` does so once a day."""
+    root, library_db = imported_library(library)
+    if not (user := user_setting("listenbrainz_user")):
+        raise WrongUse("tunedex does not know your name at ListenBrainz. Set it with: tunedex config listenbrainz_user=NAME")
+    return listens.run(user, root, library_db)
 
 
 @command("ui", "Follow and run the building of a library in the browser")

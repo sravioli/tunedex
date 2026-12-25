@@ -55,6 +55,7 @@ The page keeps the last playlist, and checks it again each time you open it.
 - "24-bit"
 - one playlist for each genre, such as "Genre - Nu Metal"
 - one for each broad genre with at least two genres in it, such as "All Metal"
+- "Most played" (100 songs), "Never played" and "Not heard for a year", once tunedex knows [your plays](#your-plays)
 
 Each change of the library and each phone copy updates them, until you delete them all. If a playlist of yours has one
 of these names, it stays as it is.
@@ -69,6 +70,21 @@ This playlist has the songs that fit the [search](commands.md#search), in its or
 themselves. Delete the file to end that. On the page, search in Library and use "Save as playlist".
 
 If a later version of tunedex no longer understands a search, the playlist stays as it is, and tunedex says so.
+
+## Your plays
+
+```sh
+tunedex config listenbrainz_user=NAME
+tunedex listens # or "Update plays" in Playlists
+```
+
+tunedex reads from [ListenBrainz](https://listenbrainz.org) how often and when you played each song, if your player sends
+that. ListenBrainz gets your name there and nothing else. The first time takes some minutes, and if it stops, the next
+time goes on from there. After that, `tunedex auto` does so once a day.
+
+A play counts for a song with the same MusicBrainz ID, or with the same artist and title, also from another edition. If
+only the name is close, it does not count. Use the numbers in a [search](commands.md#search): `plays:10..`,
+`last_played:..-1y`. The suggestions in [Discover](discover.md) start with the artists that you play most.
 
 ## A mix
 

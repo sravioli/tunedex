@@ -47,16 +47,23 @@ PAUSE = 1  # Second from one request to the next: the rule of ListenBrainz.
 class Artist(NamedTuple):
     name: str
     albums: int
+    plays: int = 0  # Of the songs on these albums.
 
 
 def artists(library: Path, library_db: Path) -> dict[str, Artist]:
     """The artists with an album in the library, by their MusicBrainz ID."""
     found: dict[str, Artist] = {}
-    for album in Library(str(library_db), directory=str(library)).albums() if library_db.exists() else ():
+    if not library_db.exists():
+        return found
+    known = Library(str(library_db), directory=str(library))
+    with known.transaction() as tx:
+        plays = dict(tx.query("SELECT album_id, SUM(value) FROM items JOIN item_attributes ON entity_id = items.id WHERE key = 'plays' GROUP BY album_id"))
+    for album in known.albums():
         ids = [one for one in album.mb_albumartistids or [album.mb_albumartistid] if one and one != VARIOUS]
         names = album.albumartists if len(album.albumartists or []) == len(ids) else [album.albumartist] * len(ids)
         for one, name in zip(ids, names, strict=True):
-            found[one] = Artist(name, found[one].albums + 1 if one in found else 1)
+            before = found.get(one, Artist(name, 0))
+            found[one] = Artist(name, before.albums + 1, before.plays + int(plays.get(album.id) or 0))
     return found
 
 
@@ -263,6 +270,31 @@ def _answer(method: str, address: str, **more):
     return response.json()
 
 
+def of_user(address: str, user: str, params: dict):
+    """What is public about this name. ListenBrainz gets the name and nothing else, so there is no token."""
+    try:
+        return _listenbrainz("GET", address, params=params)
+    except HTTPError as exc:
+        if getattr(exc.response, "status_code", 0) == 404:
+            raise Failed(f"ListenBrainz does not know the name {user}") from exc
+        raise
+
+
+@contextmanager
+def answers():
+    """Say what went wrong with an answer of ListenBrainz."""
+    try:
+        yield
+    except Failed:  # A ValueError too.
+        raise
+    except JSONDecodeError as exc:
+        raise Failed("ListenBrainz answered with a web page, probably to check for a browser. Try again later") from exc
+    except (NoConnection, Timeout) as exc:
+        raise Failed("ListenBrainz did not answer. Is this computer online?") from exc
+    except (RequestException, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise Failed(f"ListenBrainz did not answer as it should: {exc}") from exc
+
+
 def _similar(artist: str) -> list[dict]:
     """The artists that people hear together with this one, with how many people hear each (None: nobody knows)."""
     rows = _listenbrainz("GET", SIMILAR, params={"artist_mbids": artist, "algorithm": ALGORITHM})
@@ -281,7 +313,7 @@ def similar(mine: dict[str, Artist]) -> dict[str, list[dict]]:
 def ask(library: Path, library_db: Path) -> list[str]:
     """Ask ListenBrainz for what is not saved, or too old. It gets IDs of artists and nothing else. Returns the names without an answer."""
     mine, failed, gone = artists(library, library_db), [], False
-    for one in sorted(mine, key=lambda one: (-mine[one].albums, one))[:MOST]:
+    for one in sorted(mine, key=lambda one: (-mine[one].plays, -mine[one].albums, one))[:MOST]:
         known = discography.saved(f"similar {one}")
         if known and not known[1]:
             continue
@@ -298,7 +330,7 @@ def ask(library: Path, library_db: Path) -> list[str]:
 def rank(mine: dict[str, Artist], answers: dict[str, list[dict]], hidden: set[str]) -> list[tuple[str, list[str]]]:
     """The IDs that fit best, each with the artists of the library that led to it.
 
-    Those take turns: the sum of all likenesses gives the most famous bands to everybody."""
+    Those take turns, the most played ones first: the sum of all likenesses gives the most famous bands to everybody."""
     fits: dict[str, dict[str, float]] = {}
     for own, rows in answers.items():
         likes = {row["id"]: row["score"] / sqrt(row["listeners"]) for row in rows
@@ -306,7 +338,7 @@ def rank(mine: dict[str, Artist], answers: dict[str, list[dict]], hidden: set[st
                  if row["id"] not in mine and row["id"] not in hidden and 0 < row["score"] < 0.2 * (row["listeners"] or 0)
                  and f" {mine[own].name} ".casefold() not in f" {row['name']} ".casefold()}
         fits[own] = {one: like / max(likes.values()) for one, like in likes.items()}
-    weight = {own: log2(1 + mine[own].albums) for own in fits}
+    weight = {own: log2(1 + mine[own].albums + mine[own].plays) for own in fits}
     picks: dict[str, list[str]] = {}
     while len(picks) < PLACES and (left := [(-weight[own] * fit, one, own) for own, fit_of in fits.items() for one, fit in fit_of.items() if one not in picks]):
         _, one, own = min(left)
@@ -423,13 +455,8 @@ def _song(track: dict) -> Wanted:
 def recommended(user: str) -> dict[str, list[Wanted]]:
     """The present daily and weekly playlists that ListenBrainz made for this name, by their kind. It gets the name and nothing else:
     these playlists are public, so there is no token."""
-    try:
-        try:
-            answer = _listenbrainz("GET", PLAYLISTS.format(urllib.parse.quote(user, safe="")), params={"count": 100})
-        except HTTPError as exc:
-            if getattr(exc.response, "status_code", 0) == 404:
-                raise Failed(f"ListenBrainz does not know the name {user}") from exc
-            raise
+    with answers():
+        answer = of_user(PLAYLISTS.format(urllib.parse.quote(user, safe="")), user, {"count": 100})
         newest = {}
         for one in sorted((row["playlist"] for row in answer["playlists"]), key=lambda one: one["date"]):
             about = _more(one, "playlist")
@@ -438,11 +465,3 @@ def recommended(user: str) -> dict[str, list[Wanted]]:
             if kind and _runs(about.get("expires_at")):
                 newest[kind] = discography.check_id(one["identifier"].rpartition("/")[2])
         return {kind: [_song(track) for track in _listenbrainz("GET", PLAYLIST.format(one))["playlist"]["track"]] for kind, one in newest.items()}
-    except Failed:  # A ValueError too.
-        raise
-    except JSONDecodeError as exc:
-        raise Failed("ListenBrainz answered with a web page, probably to check for a browser. Try again later") from exc
-    except (NoConnection, Timeout) as exc:
-        raise Failed("ListenBrainz did not answer. Is this computer online?") from exc
-    except (RequestException, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
-        raise Failed(f"ListenBrainz did not answer as it should: {exc}") from exc

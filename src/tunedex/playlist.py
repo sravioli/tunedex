@@ -328,6 +328,7 @@ SMART = "#TUNEDEX:smart"  # In every playlist that tunedex keeps current. Only t
 RULE = "#TUNEDEX:rule "  # Then the search whose songs the playlist has.
 MIX = "#TUNEDEX:mix"  # In a mix: the next one of that name takes its place.
 LATEST = "Added in the last 30 days"
+MOST_PLAYED = 100  # Songs.
 
 
 def file_name(name: str) -> str:
@@ -434,6 +435,9 @@ def smart_lists(library: Path, library_db: Path) -> dict[str, list[Item]]:
     for item in latest:
         newest[item.album_id] = max(newest.get(item.album_id, 0), item.added)
     lists = {LATEST: sorted(latest, key=lambda item: -newest[item.album_id]), "24-bit": [item for item in items if (item.bitdepth or 0) >= 24]}
+    played = [item for item in items if item.get("plays")]
+    lists |= {"Most played": sorted(played, key=lambda item: -item.plays)[:MOST_PLAYED], "Never played": [item for item in items if item.get("plays") == 0],
+              "Not heard for a year": sorted((item for item in played if item.last_played < time.time() - 365 * 86400), key=lambda item: item.last_played)}
     genres: dict[str, tuple[str, list[Item]]] = {}  # Two spellings may be one file on a phone.
     below: dict[str, set[str]] = {}  # The exact genres of each broad one.
 

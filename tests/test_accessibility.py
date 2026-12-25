@@ -80,13 +80,13 @@ def test_the_focus_is_not_behind_the_bar_of_a_phone():
 # ---- Names
 
 def song(title, number=1, notes=()):
-    return {"id": 10 + number, "disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes), "rating": 0, "favorite": False, "edited": []}
+    return {"id": 10 + number, "disc": 1, "number": number, "title": title, "seconds": 200, "artist": "", "quality": "16/44.1", "notes": list(notes), "rating": 0, "favorite": False, "plays": None, "edited": []}
 
 
 def album(number, title, **more):
     return {"id": number, "folder": f"/lib/Muse/{title}", "release": ID.format(number), "artistId": ID.format(9), "artist": "Muse", "album": title, "year": 1999,
             "tracks": 2, "quality": "16/44.1", "vinyl": False, "holes": ["3"], "fakes": 1, "bits": 16, "songs": [song("Uno", 1, ["stops at 16.0 kHz"]), song("Two", 2)],
-            "genres": ["rock"], "broad": "Rock", "rating": 0, "favorite": False, "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "types": ["album"], "country": "GB", "search": "https://www.qobuz.com/search?q=muse"} | more
+            "genres": ["rock"], "broad": "Rock", "rating": 0, "favorite": False, "plays": None, "added": 1e9, "edition": {"media": "CD", "country": "GB"}, "types": ["album"], "country": "GB", "search": "https://www.qobuz.com/search?q=muse"} | more
 
 
 def suspect(number, on, ok=False):
@@ -748,7 +748,7 @@ def test_the_inbox_shows_the_folders():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "mix", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "listens", "mix", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
@@ -899,3 +899,10 @@ def test_the_rules_are_listed():
     html = page("return pages.playlists('');")
     assert "Show songs: Rule <i>1" in Names(html).found and "year:1991.. · 1 song" in html and "Rule <i>" not in html
     assert "Rock" in page("form.group = 'broad'; return pages.library('');")
+
+
+def test_plays_are_shown_only_if_they_are_known():
+    unknown, known, order = page("""const before = pages.album('1'); state.albums.forEach((a, i) => { a.plays = i; a.songs.forEach(s => s.plays = i); });
+      form.group = 'plays'; const html = pages.library(''); return [before, pages.album('2') + pages.album('1'), [...html.matchAll(/href="#album\\/(\\d+)"/g)].map(m => m[1])];""")
+    assert "Played" not in unknown and "Never" in known and "0×" in known and "1×" in known
+    assert list(dict.fromkeys(order)) == ["3", "2", "1"]

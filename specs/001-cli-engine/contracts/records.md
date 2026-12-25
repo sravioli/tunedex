@@ -85,6 +85,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `album cover` | `covers` (number, source, width, height, link) or `cover` (the file) |
 | `covers` | `changed`, `not_found` (folders) |
 | `mark` | `songs` (files) |
+| `listens` | `read` (plays read now), `matched` (songs of the library that were played), `unknown` (songs that were played and that it lacks) |
 | `search` | `songs` (number in the library, artist, album, title, seconds, path), `file` (the CSV or the playlist, or null) |
 | `search --albums` | `albums` (number, artist, album, year, tracks, quality, genres, folder), `file` |
 | `stats` | `songs`, `seconds`, `bytes`, `by`: how many albums of each decade, format, genre and country of the artist; an empty name stands for unknown |

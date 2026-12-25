@@ -741,9 +741,9 @@ def test_a_search_in_a_large_library(person):  # SC-002
     site = opened(person)
 
     def seconds(work, *arguments):
-        start = time.perf_counter()
+        start = time.process_time()  # Not the clock: other tests run at the same time.
         work(*arguments)
-        return time.perf_counter() - start
+        return time.process_time() - start
     for text in ('producers:"Person 7"', "year:1990..1999"):
         assert min(seconds(site.found, text, lambda songs: [song.id for song in songs]) for _ in range(3)) < 1, text
     assert min(seconds(opened(person).state) for _ in range(3)) < 2

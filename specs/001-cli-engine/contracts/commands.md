@@ -79,7 +79,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `tags`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `search` | `--albums`, `--output FILE.csv`, `--save NAME` ([007](../../007-beets/contracts/commands.md)) |
-| `stats`, `album info` | None of their own |
+| `stats`, `album info`, `listens` | None of their own |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
 

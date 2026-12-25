@@ -15,6 +15,7 @@ from requests.exceptions import ConnectionError as Offline
 from requests.exceptions import HTTPError, JSONDecodeError, RetryError, Timeout
 
 from tunedex import ask, auto, backup, cli, config, discography, discover, notify, playlist, strays
+from tunedex.fields import open_library
 
 
 def mbid(number: int) -> str:
@@ -81,7 +82,7 @@ def test_the_artists_of_the_library(library, tmp_path):
     album = library.add("Low", "Hey What", LOW)
     album.mb_albumartistids = []  # As beets wrote it before it knew several.
     album.store(inherit=False)
-    assert discover.artists(library.root, library.db) == {MUSE: ("Muse", 3), TOOL: ("Tool", 1), LOW: ("Low", 1)}
+    assert discover.artists(library.root, library.db) == {MUSE: ("Muse", 3, 0), TOOL: ("Tool", 1, 0), LOW: ("Low", 1, 0)}
     assert discover.artists(library.root, tmp_path / "none.db") == {}
 
 
@@ -494,6 +495,22 @@ def test_who_is_never_suggested():
     rows = {"Low": [("Slowdive", 50, 1000), ("Low Roar", 90, 1000), ("Muse", 90, 1000), ("Guest", 200, 1000), ("Unknown", 90, None), ("Not for me", 90, 1000)]}
     assert ranked({"Low": 1, "Muse": 1}, rows, ["Not for me"]) == [("Slowdive", ["Low"])]
     assert ranked({"Low": 1}, {"Low": []}) == []
+
+
+def test_who_is_heard_most_comes_first(library, listenbrainz):
+    library.add("Muse", "A", MUSE)
+    library.add("Muse", "B", MUSE)
+    library.add("Tool", "C", TOOL)
+    listenbrainz.rows = {MUSE: [(mbid(11), "Placebo", 50, 1000)], TOOL: [(mbid(12), "Karnivool", 50, 1000)]}
+    discover.ask(library.root, library.db)
+
+    def names():
+        return [one["name"] for one in discover.suggestions(library.root, library.db)]
+    assert names() == ["Placebo", "Karnivool"]
+    item = open_library(library.root, library.db).items("artist:Tool").get()
+    item["plays"] = 12
+    item.store()
+    assert discover.artists(library.root, library.db)[TOOL] == ("Tool", 1, 12) and names() == ["Karnivool", "Placebo"]
 
 
 def test_a_new_album_takes_the_artist_off_the_list(library, listenbrainz):

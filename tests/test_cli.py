@@ -511,7 +511,7 @@ ALONE = {
     "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2, "playlist --mix 5": 0, "playlist --mix 5 --rule yera:1": 2, "playlist --rule x": 2, "playlist --listenbrainz": 1, "playlist --listenbrainz --smart": 2,
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
     "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
-    "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "search Art --save Mine": 0, "search Art --save Mine --output x.csv": 2, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
+    "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "search Art --save Mine": 0, "search Art --save Mine --output x.csv": 2, "listens": 1, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,
 }
 

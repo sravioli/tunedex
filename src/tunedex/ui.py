@@ -123,6 +123,7 @@ TOOLS = {
     "clear": (("dry-run",), {}),
     "clean": (("dry-run",), {}),
     "listenbrainz": (("yes",), {}),
+    "listens": ((), {}),
     "download": ((), {}),
     "discography": ((), {}),
     "better": ((), {}),
@@ -475,7 +476,7 @@ class Site:
         songs_of: dict[int, list] = {}
         with library.transaction() as database:  # As strays.library_albums: only what the page shows.
             own: dict[int, dict] = {}
-            for row in database.query("SELECT entity_id, key, value FROM item_attributes WHERE key IN ('vinyl', 'rating', 'favorite', 'edited') AND value != ''"):
+            for row in database.query("SELECT entity_id, key, value FROM item_attributes WHERE key IN ('vinyl', 'rating', 'favorite', 'edited', 'plays') AND value != ''"):
                 own.setdefault(row["entity_id"], {})[row["key"]] = row["value"]
             countries = {row["album_id"]: row["value"] for row in database.query(
                 "SELECT album_id, value FROM item_attributes JOIN items ON items.id = entity_id WHERE key = 'artist_country' GROUP BY album_id")}
@@ -495,6 +496,7 @@ class Site:
                               "artist": artist if artist != artist_here else "", "quality": quality_of([kind]),
                               "notes": entry["notes"] if entry and not entry["ok"] else [],
                               "rating": int(own.get(item["id"], {}).get("rating", 0)), "favorite": own.get(item["id"], {}).get("favorite", "0") != "0",
+                              "plays": int(own[item["id"]]["plays"]) if "plays" in own.get(item["id"], {}) else None,  # None: not known.
                               "edited": list(json.loads(own.get(item["id"], {}).get("edited", "{}")))})
                 if entry and entry["notes"]:
                     fakes += not entry["ok"]
@@ -509,6 +511,7 @@ class Site:
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_of(kinds),
                 "vinyl": any("vinyl" in own.get(item["id"], {}) for item in items),
                 "rating": songs[0]["rating"] if len({song["rating"] for song in songs}) == 1 else 0, "favorite": bool(songs) and all(song["favorite"] for song in songs),
+                "plays": sum(song["plays"] or 0 for song in songs) if any(song["plays"] is not None for song in songs) else None,
                 "types": list(album.albumtypes or []), "country": countries.get(album.id, ""),  # That of the artist.
                 "holes": inbox.hole_names(known) if known else [], "fakes": fakes,
                 "bits": max((bits for bits, _, _ in kinds), default=0),
@@ -934,9 +937,10 @@ class Site:
             return self.run_commands(tool, ["check", self.named, "--clean", *(options or ["--yes"])])  # The page has asked.
         if tool == "smart":
             return self.run_commands(tool, ["playlist", self.named, "--smart"])
-        if tool == "listenbrainz":
+        if tool in ("listenbrainz", "listens"):
             if not user_setting("listenbrainz_user"):
                 raise ValueError("enter your ListenBrainz name in Settings first")
+        if tool == "listenbrainz":
             return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
         if tool == "rule":  # The space: as for "search".
             return self.run_commands(tool, ["search", self.named, f" {body['query']}", f"--save={body['name']}"])

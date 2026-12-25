@@ -690,9 +690,11 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         print("\n".join(f"  {album}" for album in downloading))
     print(f"Full log: {import_log}. Run `tunedex import --skipped` to choose matches for the skipped albums.")
 
-    from .edit import set_again  # It needs this module.
+    from . import listens  # They need this module.
+    from .edit import set_again
     if not set_again(destination, library_db):
         failures = True
+    listens.count(destination, library_db)  # Before the smart playlists.
     # Taken out by the import. On another disk than the library, their inode may belong to a new file by now.
     out = {destination / entry["path"] for name, entry in replaced.read_record(replaced.replaced_dir(library_db)).items() if name not in had}
     moves = follow.changes({inode: path for inode, path in before.items() if path not in out},

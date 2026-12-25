@@ -74,6 +74,7 @@ DATA = {
     "new --show": _CHANGED,
     "new --hidden": {"hidden": []},
     "discover": {"artists": []},
+    "listens": {"read": 0, "matched": 0, "unknown": 0},
     "discover --hide": _CHANGED,
     "discover --show": _CHANGED,
     "discover --hidden": {"hidden": []},

@@ -41,6 +41,7 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                              |
 | [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
 | [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
+| [`tunedex listens`](#listens)                                 | Read how often you played each song                      |
 
 ## Common options
 
@@ -354,6 +355,10 @@ Saves the database, the import history and your marks in a zip file. `--restore 
 ### config
 
 Shows or changes the [settings](configuration.md).
+
+### listens
+
+Reads [how often you played each song](playlists.md#your-plays) from ListenBrainz.
 
 ### search
 

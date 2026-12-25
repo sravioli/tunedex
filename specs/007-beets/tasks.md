@@ -93,12 +93,12 @@
 
 **Goal**: plays from ListenBrainz, only sure ones. **Independent test**: row 6 of `quickstart.md`.
 
-- [ ] T049 [US6] Test in `tests/test_listens.py` with recorded answers: more than 1000 listens; a stop halfway and on again gives the same sums, and until then no song has 0 plays; another user; the same song in another edition; a title that is only close does not count; a song imported later has its earlier plays; no answer, an unknown name; no plays yet says nothing
-- [ ] T050 [US6] Add `src/tunedex/listens.py` with `Listens.user`, `Listens.until`, `Listens.from` and `Listens.songs` of `data-model.md`, and write `Song.plays` and `Song.last_played` of `data-model.md`; the record in `RECORDS` of `src/tunedex/backup.py` (needs T004, T049)
-- [ ] T051 [US6] The command `listens` in `src/tunedex/cli.py` and `src/tunedex/records.py`; plays after each import in `src/tunedex/importer.py`; once a day in `src/tunedex/auto.py`, if the record is there; `playlist.refresh` after each (needs T050)
-- [ ] T052 [US6] "Most played", "Never played" and "Not heard for a year" in `src/tunedex/playlist.py`; the order of artists in `src/tunedex/discover.py`; tests in `tests/test_rules.py` and `tests/test_discover.py` (needs T032, T050)
-- [ ] T053 [US6] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: "Update plays", plays of songs and albums (`plays` in `/api/state`), sorting by them; tests in `tests/test_page.py` (needs T051, T052)
-- [ ] T054 [US6] Documents (those named at the top), all tests, commit (needs T053)
+- [X] T049 [US6] Test in `tests/test_listens.py` with recorded answers: more than 1000 listens; a stop halfway and on again gives the same sums, and until then no song has 0 plays; another user; the same song in another edition; a title that is only close does not count; a song imported later has its earlier plays; no answer, an unknown name; no plays yet says nothing
+- [X] T050 [US6] Add `src/tunedex/listens.py` with `Listens.user`, `Listens.until`, `Listens.from` and `Listens.songs` of `data-model.md`, and write `Song.plays` and `Song.last_played` of `data-model.md`; the record in `RECORDS` of `src/tunedex/backup.py` (needs T004, T049)
+- [X] T051 [US6] The command `listens` in `src/tunedex/cli.py` and `src/tunedex/records.py`; plays after each import in `src/tunedex/importer.py`; once a day in `src/tunedex/auto.py`, if the record is there; `playlist.refresh` after each (needs T050)
+- [X] T052 [US6] "Most played", "Never played" and "Not heard for a year" in `src/tunedex/playlist.py`; the order of artists in `src/tunedex/discover.py`; tests in `tests/test_rules.py` and `tests/test_discover.py` (needs T032, T050)
+- [X] T053 [US6] `src/tunedex/ui.py` and `src/tunedex/page/page.js`: "Update plays", plays of songs and albums (`plays` in `/api/state`), sorting by them; tests in `tests/test_page.py` (needs T051, T052)
+- [X] T054 [US6] Documents (those named at the top), all tests, commit (needs T053)
 
 ## Phase 9: User Story 7 - Look after the files (P2)
 
