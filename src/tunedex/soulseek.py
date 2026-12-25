@@ -119,13 +119,14 @@ class Slskd:
                  for directory in user["directories"] for file in directory["files"]]
         return sorted(found, key=lambda file: file.get("requestedAt") or "")
 
-    def cancel(self, files: list[dict]) -> None:
-        """Leave the queues of other people, once someone else was asked: or both copies would arrive."""
+    def cancel(self, files: list[dict], remove: bool = False) -> None:
+        """Leave the queues of other people, once someone else was asked: or both copies would arrive.
+        `remove`: take the files off slskd's list too. What was downloaded stays on the disk."""
         for file in files:
             try:
-                self.call("DELETE", f"transfers/downloads/{urllib.parse.quote(file['username'], safe='')}/{file['id']}")
+                self.call("DELETE", f"transfers/downloads/{urllib.parse.quote(file['username'], safe='')}/{file['id']}{'?remove=true' if remove else ''}")
             except SlskdError as exc:  # It may have ended since.
-                print(f"    could not cancel the copy from {printable(file['username'])}: {printable(str(exc))}")
+                print(f"    could not {'take off the list' if remove else 'cancel'} the copy from {printable(file['username'])}: {printable(str(exc))}")
 
     def download(self, copies: list[Copy], folder: str, batch: str | None = None) -> None:
         """Queue files of one person. Raises if slskd took none of them."""

@@ -85,7 +85,8 @@ def changing(library_db: Path):
 
 
 def hidden(library_db: Path, kind: str) -> list[dict]:
-    """The releases or artists (`kind`: "release", "artist") that the person does not want to see."""
+    """The releases or artists (`kind`: "release", "artist") that the person does not want to see, or the artists saved for later ("saved").
+    One mark for an ID: who is saved is not hidden."""
     return sorted(({"id": one} | what for one, what in read(library_db)["hidden"].items() if what["kind"] == kind), key=lambda one: one["name"].casefold())
 
 
@@ -94,7 +95,7 @@ def hide(library_db: Path, kind: str, ids: list[str], wanted: bool, names: dict[
     with changing(library_db) as known:
         before = {one for one, what in known["hidden"].items() if what["kind"] == kind}
         if unknown := [one for one in ids if one not in before and not (wanted and one in (names or {}))]:
-            raise ValueError(f"{'not in the list' if wanted else 'not hidden'}: {', '.join(unknown)}")
+            raise ValueError(f"{'not in the list' if wanted else 'not saved' if kind == 'saved' else 'not hidden'}: {', '.join(unknown)}")
         changed = [one for one in dict.fromkeys(ids) if (one in before) != wanted]
         for one in changed:
             if wanted:
@@ -321,7 +322,7 @@ def suggestions(library: Path, library_db: Path) -> list[dict]:
     answers = similar(mine)
     about = {row["id"]: row for rows in answers.values() for row in rows}
     return [{"id": one, "name": about[one]["name"], "about": about[one]["about"], "because": [mine[own].name for own in because]}
-            for one, because in rank(mine, answers, {hid["id"] for hid in hidden(library_db, "artist")})]
+            for one, because in rank(mine, answers, {one["id"] for kind in ("artist", "saved") for one in hidden(library_db, kind)})]
 
 
 def artist_names(library: Path, library_db: Path) -> dict[str, str]:
@@ -364,7 +365,7 @@ def discover(library: Path, library_db: Path) -> int:
     elif not found:
         print("ListenBrainz knows no other artist that fits.")
     else:
-        print("\nSee the albums of one: tunedex discography NAME. Never suggest one again: tunedex discover --hide ID")
+        print("\nSee the albums of one: tunedex discography NAME. Save one for later: tunedex discover --save ID. Never suggest one again: tunedex discover --hide ID")
     return _incomplete("ListenBrainz", failed, "Saved answers count for these.")
 
 
@@ -380,18 +381,20 @@ def _incomplete(service: str, failed: list[str], instead: str) -> int:
 # ---- What both commands do
 
 def mark(library_db: Path, kind: str, ids: list[str], wanted: bool, names: dict[str, str] | None = None) -> int:
-    """`--hide` and `--show`."""
+    """`--hide` and `--show`, `--save` and `--unsave`."""
+    done, back = ("Saved", "Not saved any more") if kind == "saved" else ("Hidden", "On the list again")
     changed = hide(library_db, kind, ids, wanted, names)
     records.data(changed=changed)
-    print("\n".join(f"{'Hidden' if wanted else 'On the list again'}: {one}" for one in changed) or "Nothing to change.")
+    print("\n".join(f"{done if wanted else back}: {one}" for one in changed) or "Nothing to change.")
     return 0
 
 
 def show_hidden(library_db: Path, kind: str) -> int:
-    """`--hidden`."""
+    """`--hidden` and `--saved`."""
+    word = "saved" if kind == "saved" else "hidden"
     found = hidden(library_db, kind)
-    records.data(hidden=found)
-    print("\n".join(f"  {one['id']}  {one['name']}" for one in found) or "Nothing is hidden.")
+    records.data(**{word: found})
+    print("\n".join(f"  {one['id']}  {one['name']}" for one in found) or f"Nothing is {word}.")
     return 0
 
 

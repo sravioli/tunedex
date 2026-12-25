@@ -22,6 +22,7 @@ from tunedex import backup, cli, config, discography, discover, hires, ui
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 ID = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
+SAVED = "2c9f1380-2516-4fc9-a3e6-f9f61941d090"
 
 # The action of the page: (its request, the command that a person types). An action that needs a service fails in both ways alike.
 ACTIONS = {
@@ -42,6 +43,7 @@ ACTIONS = {
     "new": ({}, ["new"]),
     "suggest": ({}, ["discover"]),
     "hide-music": ({"kind": "release", "id": ID, "hide": True}, ["new", "--hide", ID]),
+    "hide-music, saved": ({"kind": "saved", "id": SAVED, "hide": False}, ["discover", "--unsave", SAVED]),
     "hide-music, back": ({"kind": "artist", "id": ID, "hide": False}, ["discover", "--show", ID]),
     "run import": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True},
                    ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto"]),
@@ -57,6 +59,8 @@ ACTIONS = {
     "run replaced, restore": ({"action": "restore", "paths": ["Art/Old/1.flac"]}, ["replaced", "--restore", "Art/Old/1.flac", "--yes"]),
     "run replaced, delete": ({"action": "delete", "paths": ["Art/Old/1.flac"]}, ["replaced", "--delete", "Art/Old/1.flac", "--yes"]),
     "run backup": ({}, ["backup"]),
+    "run clear": ({}, ["inbox", "--clear", "--yes"]),
+    "run clear, dry-run": ({"dry-run": True}, ["inbox", "--clear", "--dry-run"]),
     "run smart": ({}, ["playlist", "--smart"]),
     "run listenbrainz": ({"yes": True}, ["playlist", "--listenbrainz", "--yes"]),
     "run phone": ({}, ["phone"]),
@@ -120,6 +124,7 @@ def world(tmp_path, monkeypatch):
     with discover.changing(db) as known:
         known["releases"][ID] = {"title": "Soon", "kind": "Albums", "date": "2999-01-01", "artist": "Art", "artist_ids": [ID], "told": False}
         known["hidden"][ID] = {"kind": "artist", "name": "Art"}
+        known["hidden"][SAVED] = {"kind": "saved", "name": "Later"}
     files = config.output_dir(db)
     files.mkdir()
     csv = '"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Lost","Art","Alb","1000"\n'
@@ -149,6 +154,11 @@ TIMES = re.compile(r'\d{4}-\d\d-\d\d[-T ]\d{2}:?\d{2}:?\d{2}|\d\d:\d\d:\d\d|\d{1
 OF_THE_MOMENT = {"added", "mtime", "lyrics_updated"}
 
 
+def rows_of(table: str) -> str:
+    """beets saves the attributes of a song in any order, so neither that nor their number counts."""
+    return f"SELECT entity_id, key, value FROM {table} ORDER BY entity_id, key" if table.endswith("_attributes") else f"SELECT * FROM {table}"
+
+
 def look(place: Path) -> dict[str, object]:
     """All that is there, without the time when it was made."""
     found = {}
@@ -161,7 +171,7 @@ def look(place: Path) -> dict[str, object]:
             with closing(sqlite3.connect(path)) as database:
                 database.row_factory = sqlite3.Row
                 tables = [row[0] for row in database.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
-                found[name] = {table: [{key: row[key] for key in row.keys() if key not in OF_THE_MOMENT} for row in database.execute(f"SELECT * FROM {table}")]  # noqa: SIM118
+                found[name] = {table: [{key: row[key] for key in row.keys() if key not in OF_THE_MOMENT} for row in database.execute(rows_of(table))]  # noqa: SIM118
                                for table in tables if "albums" in tables} or tables  # Else what is kept of MusicBrainz.
         elif path.suffix == ".json":
             found[name] = json.loads(TIMES.sub('"TIME"', data.decode()))
@@ -218,6 +228,6 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run diff", "run rematch") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

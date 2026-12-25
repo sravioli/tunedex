@@ -58,7 +58,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `download --list` | `songs` (ID, artist, album, title, seconds) |
 | `download`, `discography --download` | `asked`, `not_found` (IDs of songs or albums) |
 | `album matches` | `matches` (what the page's match list shows today) |
-| `album remove`, `inbox --trash` | `removed` (folders) |
+| `album remove`, `inbox --trash`, `inbox --clear` | `removed` (folders) |
 | `album rematch` | `album` (artist, album, folder) |
 | `dedupe` | `albums` (folder, kept folder, reasons, lost titles, songs), `removed` |
 | `inbox` | `folders` (path, state) |
@@ -69,6 +69,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `new` | `releases` (ID, title, kind, date, artist, announced, mark) |
 | `discover` | `artists` (ID, name, reasons) |
 | `new --hidden`, `discover --hidden` | `hidden` (ID, kind, name) |
+| `discover --saved` | `saved` (ID, kind, name) |
 | `playlist` | `file`, `change` (created, updated or same), `missing`, `found` (as `missing`, with the number of the song in the library, and how it was found: isrc, title or close title) |
 | `playlist --smart` | `files` |
 | `playlist --listenbrainz` | `playlists` (name, file, missing) |
@@ -84,6 +85,6 @@ warning, is a problem: the exit code stays 0.
 Every command that has `--dry-run` also gives `dry_run`, true or false. If it is true, nothing was changed, and the other
 keys say what would be.
 
-`--hide`, `--show`, `--fine` and `--not-fine` give only `changed`: the folders, IDs or files whose mark is different now.
+`--hide`, `--show`, `--save`, `--unsave`, `--fine` and `--not-fine` give only `changed`: the folders, IDs or files whose mark is different now.
 
 Every key listed for a form is always there, empty if there is nothing.

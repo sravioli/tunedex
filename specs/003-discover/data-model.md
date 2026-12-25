@@ -9,7 +9,7 @@ Beside the beets database, for one library. Written whole, under the lock `<libr
 | `Known.last` | Time of the last whole look: an answer for every artist, of at least one. Missing: there was none yet, and looks tell nothing |
 | `Known.tried` | Time of the last look, whole or not |
 | `Known.releases` | By ID of the release group: `{"title", "kind", "date", "artist", "artist_ids", "told"}` |
-| `Known.hidden` | By ID: `{"kind", "name"}`. `kind` is `release` or `artist` |
+| `Known.hidden` | By ID: `{"kind", "name"}`. `kind` is `release`, `artist` or `saved` (an artist saved for later: one mark for each artist) |
 
 Rules:
 

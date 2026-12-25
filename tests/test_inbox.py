@@ -2,12 +2,16 @@
 
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from beets.library import Item, Library
+from test_tunedex import noise
 
-from tunedex import cli, config, discography, importer, inbox
+from tunedex import cli, config, discography, importer, inbox, soulseek, strays
 
 
 @pytest.fixture
@@ -87,3 +91,98 @@ def test_what_the_trash_refuses(places, tunedex, why):
     code, result, err = tunedex("--trash", folder, "--trash", source / "C", "--yes")
     # Sources in one another are refused before that.
     assert code != 0 and (result is None or why in result["error"]) and (folder / "1.flac").exists() and (source / "C").exists(), err
+
+
+# ---- The downloads that are imported
+
+@pytest.fixture
+def imported(places, monkeypatch):
+    """Five folders that beets has read. The library has the songs One, Two and Three; slskd lists all but that of the torrent."""
+    library, db, source = places
+    listed, removed = [], []
+
+    class Fake(soulseek.Slskd):
+        def transfers(self, timeout=0):
+            return list(listed)
+
+        def call(self, method, path, body=None, timeout=30):
+            removed.append((method, path))
+    monkeypatch.setattr(soulseek, "connect", lambda: Fake("", ""))
+    trashed = source.parent / "trash"
+    trashed.mkdir()
+    monkeypatch.setattr(inbox, "send2trash", lambda path: path.rename(trashed / path.name))
+    for name in "ABCD":
+        shutil.rmtree(source / name)
+    items = []
+    for at, (folder, title) in enumerate({"one": "One", "two": "Two", "torrent": "Three", "lost": "Lost", "new": "One"}.items(), 1):
+        noise(source / folder / f"{title}.flac", seconds=at, title=title)
+        if folder != "torrent":
+            listed.append({"id": folder, "username": "a b", "filename": rf"m\Art\Alb\{title}.flac", "size": (source / folder / f"{title}.flac").stat().st_size,
+                           "state": "Completed, Succeeded", "batchId": folder})
+        if folder in ("one", "two", "torrent"):
+            path = library / f"{title}.flac"
+            library.mkdir(exist_ok=True)
+            shutil.copy(source / folder / path.name, path)
+            items.append(Item(title=title, artist="Art", albumartist="Art", album="Alb", length=float(at), format="FLAC", path=os.fsencode(path)))
+    Library(str(db), directory=str(library)).add_album(items)
+    folders = [source / name for name in ("one", "two", "torrent", "lost")]
+    strays.remember(db.with_suffix(".state.pickle"), folders)
+    strays.write_contents(importer.contents_path(db), {str(folder): strays.folder_files(folder) for folder in folders})
+    return SimpleNamespace(library=library, db=db, source=source, listed=listed, removed=removed,
+                           there=lambda: sorted(folder.name for folder in source.iterdir()))
+
+
+def test_clearing_takes_only_what_the_library_has(imported, tunedex):
+    assert tunedex("--clear")[0] == 2 and tunedex("--clear", "--hide", imported.source / "one")[0] == 2
+    data = {"removed": [str(imported.source / "one"), str(imported.source / "two")], "dry_run": True}
+    assert tunedex("--clear", "--dry-run")[1]["data"] == data and len(imported.there()) == 5 and not imported.removed
+    assert tunedex("--clear", "--yes")[1]["data"] == data | {"dry_run": False}
+    # The song of "lost" is not in the library, "new" was not imported, and no one downloaded the torrent.
+    assert imported.there() == ["lost", "new", "torrent"]
+    assert imported.removed == [("DELETE", f"transfers/downloads/a%20b/{name}?remove=true") for name in ("one", "two")]
+    assert tunedex("--clear", "--yes")[1]["data"] == {"removed": [], "dry_run": False}
+
+
+def test_clearing_keeps_a_song_whose_file_left_the_library(imported, tunedex):
+    (imported.library / "One.flac").unlink()
+    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
+
+
+def test_a_file_of_another_size_is_not_the_download(imported, tunedex):
+    imported.listed[0]["size"] += 1
+    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
+
+
+def test_who_gave_a_suspect_song_stays_on_the_list(imported, tunedex):
+    config.verdicts_path(imported.db).write_text(json.dumps({str(imported.library / "One.flac"): {"stamp": "", "notes": ["stops at 16.0 kHz"], "ok": False, "limit": 0}}))
+    assert len(tunedex("--clear", "--yes")[1]["data"]["removed"]) == 2
+    assert [path for _, path in imported.removed] == ["transfers/downloads/a%20b/two?remove=true"]  # Or tunedex would ask that person again.
+
+
+@pytest.mark.parametrize("state", ["InProgress", "Completed, Errored"])
+def test_an_album_that_still_lacks_songs_stays(imported, tunedex, state):
+    """The record of a download knows its folder and the titles of MusicBrainz, also when the size is another one."""
+    imported.listed[0]["size"] += 1
+    attempt = {"title": "Alb", "artist": "Art", "live": False, "better": None, "batches": ["one"], "folders": ["one"], "repairs": 0, "repaired": 0,
+               "songs": {imported.listed[0]["filename"]: [1, 1, "One", 1.0], r"m\Art\Alb\Four.flac": [1, 2, "Four", 9.0]}}
+    discography.record_path(imported.db).write_text(json.dumps({"g": [attempt]}))
+    imported.listed.append(imported.listed[0] | {"id": "four", "filename": r"m\Art\Alb\Four.flac", "state": state})
+    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
+    del attempt["songs"][r"m\Art\Alb\Four.flac"]
+    discography.record_path(imported.db).write_text(json.dumps({"g": [attempt]}))
+    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "one")]
+    assert discography.read_hidden(imported.db) == {"g"} and imported.removed[-1][1].endswith("/one?remove=true")
+
+
+def test_clearing_after_an_import(imported, monkeypatch, capsys):
+    def finish():
+        # The import itself has nothing to do: "new" is not in it.
+        return importer.run([imported.source], imported.library, [imported.source / "one"], importer.Options(auto=True), config.organizer_data_dir())
+    config.save_user_settings({"slskd_key": "k"})
+    monkeypatch.setattr(importer, "lock_library", lambda *_: None)
+    assert finish() == 0 and len(imported.there()) == 5  # Off, unless the person turns it on.
+    config.save_user_settings({"clear_downloads": "yes"})
+    assert finish() == 0 and imported.there() == ["lost", "new", "torrent"] and len(imported.removed) == 2
+    monkeypatch.setattr(soulseek, "connect", lambda: (_ for _ in ()).throw(soulseek.SlskdError("off")))
+    inbox.clear_after_import(imported.library, imported.db, [imported.source])
+    assert "Cannot clear the imported downloads: off" in capsys.readouterr().err

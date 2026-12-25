@@ -334,10 +334,10 @@ def user_sources() -> list[Path]:
 
 
 SECRETS = ("genius_token", "slskd_key")  # Never shown by the page.
-SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", *SECRETS)
+SETTINGS = ("library", "source", "old", "keep", "prefer", "phone", "phone_quality", "listenbrainz_user", "slskd_url", "clear_downloads", *SECRETS)
 PREFERENCES = ("deluxe", "standard")
 QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320", "flac-16", "original")
-CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES}
+CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no")}
 
 
 def write_whole(path: Path, text: str, mode: int | None = None) -> None:

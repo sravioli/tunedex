@@ -731,6 +731,10 @@ def test_hiding_on_discover(found):
         answer = json.loads(ask("/api/discover")[1])
         assert (answer["releases"], answer["artists"], [one["name"] for one in answer["hidden"]]) == ([], [], ["Drones by Muse", "Placebo"])
         assert ask("/api/hide-music", {"kind": "artist", "id": PLACEBO, "hide": False})[0] == 200
+        assert ask("/api/hide-music", {"kind": "saved", "id": PLACEBO, "hide": True})[0] == 200
+        answer = json.loads(ask("/api/discover")[1])
+        assert (answer["artists"], [one["name"] for one in answer["saved"]], [one["name"] for one in answer["hidden"]]) == ([], ["Placebo"], ["Drones by Muse"])
+        assert ask("/api/hide-music", {"kind": "saved", "id": PLACEBO, "hide": False})[0] == 200
         for wrong in ({"kind": "release", "id": MUSE, "hide": True}, {"kind": "song", "id": MUSE, "hide": True}, {"kind": "artist"}):
             assert ask("/api/hide-music", wrong)[0] == 400
         assert [artist["name"] for artist in json.loads(ask("/api/discover")[1])["artists"]] == ["Placebo"]

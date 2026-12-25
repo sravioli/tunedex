@@ -98,10 +98,10 @@ one. The commands work on the `library` of the settings; `--library DIR` names a
 
 | Command | Effect |
 |---|---|
-| `tunedex inbox` | List the album folders of `source` that wait: ready, without a sure match, still downloading, or hidden. `--hide FOLDER` and `--show FOLDER` change what is offered, `--trash FOLDER` moves a folder to the trash of the computer. |
+| `tunedex inbox` | List the album folders of `source` that wait: ready, without a sure match, still downloading, or hidden. `--hide FOLDER` and `--show FOLDER` change what is offered, `--trash FOLDER` moves a folder to the trash of the computer. `--clear` does that for the downloads of slskd that are imported (see "Missing songs from Soulseek"). |
 | `tunedex discography ARTIST` | List an artist's albums, EPs and singles and which you have. `--download ID` gets one from Soulseek, `--download albums` all studio albums you lack. |
 | `tunedex new` | List what your artists brought out in the last 90 days, or have announced, and you lack. `--hide ID` takes a release off the list, `--show ID` puts it back, `--hidden` lists those. |
-| `tunedex discover` | Suggest up to 20 artists that fit yours, each with the reason. `--hide ID`: never this one again. |
+| `tunedex discover` | Suggest up to 20 artists that fit yours, each with the reason. `--hide ID`: never this one again. `--save ID` saves one for later, `--saved` lists those, `--unsave ID` takes one off. |
 | `tunedex hi-res` | List the albums under 24-bit, with a Qobuz search link for each. `--hide "ARTIST - ALBUM"` says that there is no better version, `--show` takes that back. |
 | `tunedex dedupe` | Remove the albums whose tracks are all in a larger album of the same artist (a standard edition next to its deluxe edition), after asking. Refuses when either album is incomplete or the album to remove has better-quality copies, unless `--force`. `--prefer standard` removes the deluxe edition instead, with its bonus tracks (default: `deluxe`, which never loses a track). `--keep explicit`, `clean` or `radio` also refuses when the album to remove has that version of a song and the other album does not: explicit is the album version, clean is "(edited)", "(clean)" or "(censored)", radio is "(radio edit)"; for a title without such a mark, MusicBrainz's disambiguation of the track ("clean", "explicit", "radio edit") decides. `--dry-run` only lists them. The files go to the `.replaced` folder. It also refuses when a track sounds like another song than the kept copy of its title (fingerprints compared locally); `--no-fingerprint` skips that. `--only FOLDER` removes only that one of the albums found. |
 | `tunedex replaced` | List the files that upgrades, `--force` and removals took out. `--restore PATH` puts them back, `--delete PATH` deletes them for good. |
@@ -237,6 +237,11 @@ source folders: it needs no sure match (`--auto` and the page).
 
 `tunedex album better FOLDER`, or the button on an album, looks for a complete copy in a better quality.
 
+An import copies the files, so the downloads stay in the source folder. `tunedex inbox --clear` (“Clear imported downloads” in Library, under
+Maintenance, on the page) moves those whose songs are all in the library to the trash of the computer, and takes them off slskd's list.
+`--dry-run` only lists them. Nobody can get the files from there any more. Files that did not come from slskd, such as torrents, stay, and so does a
+download with a song that the library lacks. `tunedex config clear_downloads=yes` does it after each import, also for the downloads of earlier ones.
+
 Soulseek gives nothing at all for the names of some artists. tunedex then searches with
 wildcards (`*eftones`).
 
@@ -356,7 +361,7 @@ space bar plays and pauses, and "Lyrics" shows the words as they are sung, so yo
   after a restart of the page; what cannot start then stays there with the reason), and the replaced files, where "Compare" lets you hear the old and the present file in turn. "Remove from the list" hides a folder for good, also from
   the automatic import; "Delete the files" moves it to the trash. "Import options" has the options of `tunedex import`; they count for the next import only.
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
-- **Discover**: what is new from your artists, and artists you may like, with previews. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
+- **Discover**: what is new from your artists, and artists you may like, with previews. "Save for later" keeps an artist in a list of its own. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Playlists**: checks a playlist from Spotify, makes the ones from ListenBrainz and the smart playlists, and holds the files that this makes.
 - **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page).
 

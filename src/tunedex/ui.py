@@ -101,6 +101,7 @@ TOOLS = {
     "backup": ((), {}),
     "phone": (("push", "dry-run"), {}),
     "smart": ((), {}),
+    "clear": (("dry-run",), {}),
     "listenbrainz": (("yes",), {}),
     "download": ((), {}),
     "discography": ((), {}),
@@ -587,7 +588,7 @@ class Site:
         known = discover.read(self.library_db)
         return {"looked": known.get("last"), "releases": discover.releases(self.library, self.library_db, self.sources),
                 "asked": bool(discover.similar(discover.artists(self.library, self.library_db))),
-                "artists": discover.suggestions(self.library, self.library_db),
+                "artists": discover.suggestions(self.library, self.library_db), "saved": discover.hidden(self.library_db, "saved"),
                 "hidden": [one for kind in ("release", "artist") for one in discover.hidden(self.library_db, kind)]}
 
     def look_for_new(self) -> None:
@@ -794,6 +795,8 @@ class Site:
             if not user_setting("phone"):
                 raise ValueError("choose the phone folder in Settings first")
             return self.run_commands(tool, [tool, self.named, *options, *(["--yes"] if "--push" in options else [])])  # The page has asked.
+        if tool == "clear":
+            return self.run_commands(tool, ["inbox", self.named, "--clear", *(options or ["--yes"])])  # The page has asked.
         if tool == "smart":
             return self.run_commands(tool, ["playlist", self.named, "--smart"])
         if tool == "listenbrainz":
@@ -1224,8 +1227,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/suggest":
                     call("discover", site.named)
                 elif self.path == "/api/hide-music":
-                    command = {"release": "new", "artist": "discover"}[body["kind"]]
-                    call(command, site.named, f"--{'hide' if body['hide'] is True else 'show'}={body['id']}")
+                    command, hide, show = {"release": ("new", "hide", "show"), "artist": ("discover", "hide", "show"), "saved": ("discover", "save", "unsave")}[body["kind"]]
+                    call(command, site.named, f"--{hide if body['hide'] is True else show}={body['id']}")
                 elif self.path == "/api/playlist":
                     return self.json(site.check_playlist(body))
                 elif self.path == "/api/songs":

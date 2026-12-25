@@ -143,7 +143,7 @@ DISCO = {"artist": {"id": ID.format(9), "name": "Muse", "details": ["GB"]}, "tim
 DOWNLOADS = {ID.format(at): download(f"Album {at}", state) for at, state in ((7, "failed"), (8, "partial"), (4, "active"))}
 RECENT = [{"id": ID.format(at), "name": name, "details": ["GB"]} for at, name in ((9, "Muse"), (8, "Tool"))]
 
-MUSIC = {"looked": 1.7e9, "asked": True, "hidden": [{"id": ID.format("a"), "kind": "release", "name": "Old by Muse"}, {"id": ID.format("b"), "kind": "artist", "name": "Creed"}],
+MUSIC = {"looked": 1.7e9, "asked": True, "saved": [{"id": ID.format("7a"), "kind": "saved", "name": "Low <Roar>"}], "hidden": [{"id": ID.format("a"), "kind": "release", "name": "Old by Muse"}, {"id": ID.format("b"), "kind": "artist", "name": "Creed"}],
          "releases": [{"id": ID.format(at), "title": title, "kind": kind, "date": date, "artist": "Low", "artist_id": ID.format("e"), "announced": out, "mark": mark}
                       for at, title, kind, date, out, mark in (("c", "Hey What", "Albums", "2026-11-05", False, ""), ("d", "Songs", "EPs", "2026-10", False, "incomplete"),
                                                                ("f", "Later", "Albums", "2027-02-01", True, ""))],
@@ -159,7 +159,7 @@ const document = {...element(), getElementById: id => made[id] ??= element(), bo
 const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
 Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
-  .then(found => { process.stdout.write(JSON.stringify(found)); process.exit(0); }, error => { console.error(error); process.exit(1); });
+  .then(found => { process.stdout.write(JSON.stringify(found), () => process.exit(0)); }, error => { console.error(error); process.exit(1); });
 """
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 
@@ -348,7 +348,7 @@ def rows(html: str) -> dict[str, str]:
 def test_discover_begins_with_what_is_new():
     html = page("return pages.discover('');")
     shown = rows(html)
-    assert list(shown) == ["Hey What", "Songs", "Later", "Placebo", "&#60;i&#62;Karnivool", "Old by Muse", "Creed"]
+    assert list(shown) == ["Hey What", "Songs", "Later", "Placebo", "&#60;i&#62;Karnivool", "Low &#60;Roar&#62;", "Old by Muse", "Creed"]
     assert "Low · Album · 5 November 2026" in shown["Hey What"] and "Low · EP · October 2026 · Incomplete in library" in shown["Songs"]
     assert "Album · 1 February 2027 · Not out yet" in shown["Later"]
     assert [name for name in shown if "Download" in shown[name]] == ["Hey What", "Songs"]
@@ -392,6 +392,17 @@ def test_not_for_me():
         return [during, sent.filter(one => one[1]), said, music.artists.length];""")
     assert during == ["<i>Karnivool"] and after == 2  # At once; and back if it failed.
     assert [one[1]["hide"] for one in sent] == [True, False, True] and sent[0] == ["/api/hide-music", {"kind": "artist", "id": placebo["id"], "hide": True}]
+
+
+def test_saving_for_later():
+    placebo = {"kind": "saved", "id": MUSIC["artists"][0]["id"], "name": "Placebo"}
+    html, during, sent, said, known = page(f"""{ASKED}
+        const html = pages.discover(''), going = hideMusic({json.dumps(placebo)}), during = [music.artists.map(a => a.name)]; await going;
+        const removing = hideMusic({json.dumps(MUSIC["saved"][0])}, false); during.push(music.saved.length); await removing;
+        return [html, during, sent.filter(one => one[1]).map(one => one[1]), said, artistOf({json.dumps(MUSIC["saved"][0]["id"])})?.name];""")
+    assert "Saved for later" in html and "Low &#60;Roar&#62;" in html and html.count("Save for later") == 2
+    assert during == [["<i>Karnivool"], 0] and known == "Low <Roar>"  # "Show albums" works on it.
+    assert [(one["kind"], one["hide"]) for one in sent] == [("saved", True), ("saved", False)]
 
 
 def test_asking_again():
@@ -638,7 +649,7 @@ def test_the_phone_folder_is_named_in_maintenance():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "backup", "phone", "diff"], ["playlist", "listenbrainz", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "backup", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 

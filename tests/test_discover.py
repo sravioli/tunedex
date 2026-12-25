@@ -528,6 +528,23 @@ def test_the_command_discover(library, listenbrainz, tunedex):
     assert (code, len(data["artists"]), problems) == (1, 20, ["service"]) and "about Tool" in said
 
 
+def test_saving_an_artist_for_later(library, listenbrainz, tunedex):
+    library.add("Muse", "Showbiz", MUSE)
+    listenbrainz.rows = {MUSE: [(mbid(at), f"Band {at}", 100 - at, 1000) for at in (10, 11)]}
+    tunedex("discover")
+    assert tunedex("discover", "--saved")[1] == {"saved": []}
+    assert tunedex("discover", f"--save={mbid(10)}")[1] == {"changed": [mbid(10)]}
+    assert tunedex("discover", f"--save={mbid(10)}")[1] == {"changed": []}
+    assert [one["name"] for one in tunedex("discover", "--saved")[1]["saved"]] == ["Band 10"] and tunedex("discover", "--hidden")[1] == {"hidden": []}
+    assert [one["name"] for one in tunedex("discover")[1]["artists"]] == ["Band 11"]
+    assert tunedex("discover", f"--save={mbid(99)}")[0] == tunedex("discover", f"--unsave={mbid(11)}")[0] == tunedex("discover", f"--show={mbid(10)}")[0] == 2
+    assert tunedex("discover", f"--unsave={mbid(10)}")[1] == {"changed": [mbid(10)]}
+    assert [one["name"] for one in tunedex("discover")[1]["artists"]] == ["Band 10", "Band 11"]
+    tunedex("discover", f"--hide={mbid(10)}")
+    tunedex("discover", f"--save={mbid(10)}")  # One mark for each artist: the last one counts.
+    assert (discover.hidden(library.db, "artist"), len(discover.hidden(library.db, "saved"))) == ([], 1)
+
+
 def test_previews(listenbrainz, monkeypatch):
     def song(title, artist=42, url="https://cdnt-preview.dzcdn.net/a.mp3?hdnea=1"):
         return {"title": title, "preview": url, "artist": {"id": artist}}
