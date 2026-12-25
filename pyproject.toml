@@ -3,17 +3,23 @@ name = "tunedex"
 version = "0.5.0"
 description = "Import music folders into a clean beets library, and look after it."
 readme = "README.md"
+license = "GPL-2.0-only"
+license-files = [
+  "LICENSE",
+  "LICENSE-DOCS",
+  "src/tunedex/page/vendor/LICENSES.txt",
+]
 requires-python = ">=3.11.5"
 dependencies = [
-    "beets[lyrics,chroma,lastgenre,reflink]==2.15.0",
-    "mutagen",
-    "numpy",
-    "pillow",
-    "platformdirs",
-    "requests",
-    "send2trash",
-    "tomlkit",
-    "typer>=0.29.5,<0.30",
+  "beets[lyrics,chroma,lastgenre,reflink]==2.15.0",
+  "mutagen",
+  "numpy",
+  "pillow",
+  "platformdirs",
+  "requests",
+  "send2trash",
+  "tomlkit",
+  "typer>=0.29.5,<0.30",
 ]
 
 [project.scripts]

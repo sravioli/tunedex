@@ -1,0 +1,103 @@
+# Library
+
+## Fake quality
+
+`tunedex check` warns about lossless songs whose quality is probably fake. The check after an import does the same. It
+looks for three kinds:
+
+- songs upsampled from 44.1 or 48 kHz
+- songs made from a lossy file
+- 24-bit songs with only 16-bit audio in them
+
+tunedex calls such a song suspect. It loses against any other lossless copy, so a genuine 16-bit copy replaces it.
+
+The check looks at 60 seconds of each song, so it can miss some. It also does not detect these:
+
+- 96 kHz audio that was upsampled to 192 kHz
+- most files made from MP3 V0 or AAC 256, because their spectrum looks like that of the original
+
+## Vinyl rips
+
+The numbers of a vinyl rip (24/192) say nothing about its sound. A rip therefore loses against any genuine lossless
+digital copy, and never replaces one.
+
+tunedex recognizes a rip when it imports it, by the word "vinyl" in the folder name or in the MEDIA tag.
+
+## Duplicate albums
+
+`tunedex dedupe` removes an album when all its songs are in a larger album of the same artist. For example, a deluxe
+edition can have all songs of the standard one. It asks first, and the files go to the `.replaced` folder (see
+[Undo](#undo)).
+
+It refuses to remove an album in these cases:
+
+- Either album is incomplete.
+- The album to remove has copies of better quality.
+- A song sounds like a different song from the kept copy with the same title. tunedex compares their audio fingerprints
+  on your computer.
+- You use `--keep`, and only the album to remove has that version of a song.
+
+[Commands](commands.md#dedupe) lists the options, such as `--force`, which removes the album in spite of these reasons.
+Even with `--force`, tunedex never removes all albums that have the same songs.
+
+tunedex finds the version of a song in its title:
+
+- `explicit` is the album version.
+- `clean` is a title with "(edited)", "(clean)" or "(censored)".
+- `radio` is a title with "(radio edit)".
+
+For a title without such a mark, MusicBrainz's disambiguation of the song decides ("clean", "explicit" or "radio edit").
+
+To set `--keep` and `--prefer` for every run, use `keep` and `prefer` in the [settings](configuration.md).
+
+## Hi-res editions
+
+`tunedex hi-res` lists the albums under 24-bit, with a Qobuz search link for each. Type the numbers of the albums that
+Qobuz has only in 16-bit, and tunedex records them in `~/.config/tunedex/no-hires.txt` and does not list them again.
+
+With `--open`, you check the albums one by one. tunedex opens one Qobuz search, waits for your answer, and then opens
+the next one:
+
+| Answer | Meaning                                  |
+| ------ | ---------------------------------------- |
+| `y`    | Qobuz has it in Hi-Res.                  |
+| `n`    | 16-bit only. tunedex records it at once. |
+| `s`    | Skip this album.                         |
+| `q`    | Stop.                                    |
+
+`--all` also lists the recorded albums. To record an album without the list, use `--hide "ARTIST - ALBUM"`. To list a
+recorded album again, use `--show "ARTIST - ALBUM"` or delete its line in `no-hires.txt`.
+
+## Undo
+
+tunedex does not delete the files that leave your library. They go to the `.replaced` folder of the library,
+`~/.local/share/tunedex/beets-*.replaced`. tunedex never empties this folder by itself.
+
+- `tunedex replaced` lists the files.
+- `tunedex replaced --restore PATH` puts a file or folder of the list back.
+- `tunedex replaced --delete PATH` deletes it for good.
+
+`--restore` swaps the files with the copies that are in your library now, so you can undo it in the same way. A song
+that is not in your library joins its album again.
+
+An album that you removed is not imported again from its source folder.
+
+### An album with the wrong match
+
+`tunedex album rematch FOLDER --release ID` tags, names and moves an album again, as another MusicBrainz release. It
+works on the files in your library, so it does not need the source. Songs that are not on the new release stay in the
+old album.
+
+## Data and backups
+
+Each library has its own beets database and import log in `~/.local/share/tunedex/`. To use beets on the database
+directly, run the `beet` command that tunedex prints at the start of an import.
+
+`tunedex backup` saves this data in a zip file. Keep the file on another disk. The backup does not hold:
+
+- the music
+- the `.replaced` files
+- `config.toml`, because it may hold the Genius token
+
+`tunedex backup --restore FILE` puts the data back. It works only for a library at the same path, and it does not change
+the music files.

@@ -30,7 +30,7 @@ Rationale: beets holds years of fixes for messy music files, and tunedex's rules
 - The page MUST make changes to the library through the same commands or functions as the CLI.
   Rules about music MUST NOT exist only in `page.js` or only in `cli.py`.
 - A change to a command MUST update every caller in the same change: the page, the systemd timer,
-  `qbittorrent-hook.sh` and the README.
+  `qbittorrent-hook.sh`, the README and `docs/`.
 - A renamed or removed command MUST print its replacement for at least one released version.
 - `tunedex import SOURCE --auto --notify` and `tunedex auto` MUST keep working without a prompt.
 
@@ -86,8 +86,8 @@ Rationale: a missing lyric or song is easy to see and to fix. A wrong one stays 
   spec and a plan. The user reviews both before the code is written.
 - Bug fixes and small changes go straight to code and tests, without a spec.
 - Work is committed straight to `main`, without feature branches and without attribution trailers.
-- The README MUST describe the current behavior. `UI-LEDGER.md` MUST list where the page differs from
-  its mockups.
+- The README MUST stay a short overview, and `docs/` MUST hold the detail. Both MUST describe the current
+  behavior. `UI-LEDGER.md` MUST list where the page differs from its mockups.
 
 ## Governance
 
@@ -100,4 +100,4 @@ Rationale: a missing lyric or song is easy to see and to fix. A wrong one stays 
 - Versions follow semantic versioning: MAJOR for a principle removed or redefined, MINOR for a new
   principle or section or materially wider rules, PATCH for clarifications.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-24 | **Last Amended**: 2026-12-24
+**Version**: 1.1.1 | **Ratified**: 2026-12-24 | **Last Amended**: 2026-12-25
