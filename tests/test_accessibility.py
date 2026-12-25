@@ -230,6 +230,20 @@ def test_each_button_says_what_it_is_for(name):
     assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2, "check": 0, "comparison": 0}.get(name, 3), names
 
 
+def test_each_icon_is_there():
+    """A name without a drawing shows nothing, and no error."""
+    there = set(re.findall(r'<symbol id="i-([\w-]+)"', (ui.PAGE / "index.html").read_text()))
+    script = (ui.PAGE / "page.js").read_text()
+    used = set(re.findall(r"""icon\('([\w-]+)'\)|item\('#([\w-]+)'|empty\('([\w-]+)'""", script)) | {(name,) for name in re.findall(r"""\$?/, '([\w-]+)'\]""", script)}
+    names = {name for found in used for name in found if name} | set(page("return [...Object.values(TOOLS), ...Object.values(SIGNS), ...Object.keys(SECTIONS)];"))
+    assert len(names) > 40 and names <= there, names - there
+
+
+def test_an_artist_with_the_name_of_an_action():
+    html = page("recent = [{id: 'x', name: 'Play', details: []}]; return pages.discover('');")
+    assert "<span>Play</span></button>" in html
+
+
 def test_the_results_of_the_tasks():
     code = "job.running = false; return [pages.library('checked'), pages.library('compared'), pages.playlists('listenbrainz'), pages.playlists('listenbrainz/1'), pages.library('maintenance')];"
     check, diff, jams, new, tools = page(code, results=RESULTS)
