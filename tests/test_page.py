@@ -4,6 +4,7 @@ import inspect
 import io
 import json
 import os
+import pickle
 import re
 import shutil
 import socket
@@ -514,6 +515,73 @@ def test_songs_of_a_listenbrainz_playlist_can_be_downloaded(person, monkeypatch)
     path = config.playlist_songs(site.library_db)
     assert ran == [["download", site.named, f"--from={path}", f"--only={shown['id']}"]]
     assert [one.artists for one in playlist.read_exportify(path)] == [["Tyler, The Creator", "Guest"]]
+
+
+def test_an_import_by_path(person, monkeypatch):
+    site, ran = opened(person), []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append((commands, more)))
+    for path, error in (("else", "no such folder"), (str(person / "gone"), "no such folder"), (str(person / "more"), "no music"), (str(person / "lib"), "non-overlapping")):
+        with pytest.raises(ValueError, match=error):
+            site.start_tool({"tool": "import", "path": path})
+    for name in ("One", "Two"):
+        (person / "more" / name).mkdir()
+        (person / "more" / name / "1.flac").touch()
+    site.start_tool({"tool": "import", "path": f" {person / 'more'} ", "notify": True, "lyrics-jobs": "2"})
+    (commands, more), = ran
+    assert commands == (["import", str(person / "more"), site.named, "--notify", "--auto", "--jobs=2"],)
+    # The queue and the progress know the albums, and it can start again from the queue.
+    assert more["folders"] == more["request"]["folders"] == [str(person / "more" / name) for name in ("One", "Two")]
+    site.start_tool(more["request"])
+    assert ran[1][0] == commands
+
+
+def test_imported_folders_are_listed(person):
+    site = opened(person)
+    with served(site) as ask:
+        assert json.loads(ask("/api/imported")[1]) == []  # Both wait.
+        site.library_db.with_suffix(".state.pickle").write_bytes(pickle.dumps({"taghistory": {(os.fsencode(person / "in/A"),)}}))
+        assert json.loads(ask("/api/imported")[1]) == [str(person / "in/A")]
+        discography.set_hidden(site.library_db, {str(person / "in/A")}, True)
+        assert json.loads(ask("/api/imported")[1]) == []
+
+
+def test_hidden_downloads_are_listed(person, monkeypatch):
+    site, group, other = opened(person), "1c9f1380-2516-4fc9-a3e6-f9f61941d090", "2c9f1380-2516-4fc9-a3e6-f9f61941d090"
+    monkeypatch.setattr(site, "items", list)
+    monkeypatch.setattr(discography, "songs_known", lambda *_: {"Art / Alb / Lost": playlist.Wanted("Lost", ["Art"], "Alb", 1.0, ""), "Art / Alb / Seen": playlist.Wanted("Seen", ["Art"], "Alb", 1.0, "")})
+    assert site.state()["hiddenDownloads"] == []
+    attempt = {"title": "Whole", "artist": "Bob", "live": False, "better": None, "repairs": 1, "repaired": 0, "asked": 0, "batches": [], "songs": {"a.flac": [1, 1, "One", 60]}}
+    config_path = discography.record_path(site.library_db)
+    config_path.write_text(json.dumps({group: [attempt], other: [attempt | {"settled": True}]}))
+    discography.set_hidden(site.library_db, {"Art / Alb / Lost", "Art / Alb / In the library now", group, other, "/in/folder"}, True)
+    assert site.state()["hiddenDownloads"] == [{"id": "Art / Alb / Lost", "title": "Lost", "artist": "Art"}, {"id": group, "title": "Whole", "artist": "Bob"}]
+
+
+def test_a_backup_from_elsewhere(person, monkeypatch):
+    site, ran = opened(person), []
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands[0]))
+    with pytest.raises(ValueError, match="no such file"):
+        site.start_tool({"tool": "backup", "path": str(person)})
+    (person / "b.zip").touch()
+    site.start_tool({"tool": "backup", "path": str(person / "b.zip")})
+    assert ran == [["backup", site.named, f"--restore={person / 'b.zip'}"]]
+
+
+def test_a_checked_playlist_gets_another_name(person, monkeypatch):
+    site, ran = opened(person), []
+    library = Library(str(site.library_db), directory=str(site.library))
+    library.add_album([Item(title="One", artist="Art", albumartist="Art", album="Alb", length=1, path=os.fsencode(site.library / "1.flac"))])
+    csv = '"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"One","Art","Alb","1000"\n'
+    assert site.check_playlist({"filename": "Mine.csv", "content": csv})["name"] == "Mine"
+    (site.library / "Mine too.m3u8").write_text("#EXTM3U\n")
+    found = site.check_playlist({"name": "Mine too"})
+    assert (found["name"], found["change"], site.check_playlist({})["name"]) == ("Mine too", "updated", "Mine too")
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands[0]))
+    site.start_tool({"tool": "playlist", "checked": True, "yes": True})
+    assert ran[0][-2:] == ["--yes", "--name=Mine too"]
+    with pytest.raises(ValueError, match="cannot contain"):
+        site.check_playlist({"name": "../x"})
+    assert site.check_playlist({"name": ""})["name"] == "Mine"
 
 
 QUEUE_OF_0_4_0 = [

@@ -373,6 +373,7 @@ space bar plays and pauses, and "Lyrics" shows the words as they are sung, so yo
 - **Inbox**: the folders to import, with "Play" to hear them first, how far each album of an import is, the queue of imports and downloads (imports go first, and it goes on
   after a restart of the page; what cannot start then stays there with the reason), and the replaced files, where "Compare" lets you hear the old and the present file in turn. "Remove from the list" hides a folder for good, also from
   the automatic import; "Delete the files" moves it to the trash. "Import options" has the options of `tunedex import`; they count for the next import only.
+  "Other folders" imports any folder by its path, and imports a folder of your sources again. Downloads that you took off the list are at the end, with "Show again".
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
 - **Discover**: what is new from your artists, and artists you may like, with previews. "Save for later" keeps an artist in a list of its own. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Playlists**: checks a playlist from Spotify, makes the ones from ListenBrainz and the smart playlists, and holds the files that this makes.

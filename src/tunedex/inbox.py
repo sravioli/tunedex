@@ -33,6 +33,14 @@ def hidden_folders(library_db: Path) -> list[Path]:
     return sorted(Path(name) for name in discography.read_hidden(library_db) if name.startswith("/"))
 
 
+def imported(library_db: Path, sources: list[Path]) -> list[Path]:
+    """The source folders that are done: neither waiting, hidden nor still downloading."""
+    hidden = set(hidden_folders(library_db))
+    folders = [folder for folder in albums_of(sources) if folder not in hidden and not still_downloading(folder)]
+    pending = set(pending_albums(folders, library_db)[1])
+    return [folder for folder in folders if folder not in pending]
+
+
 def queue_path(library_db: Path) -> Path:
     """The imports and downloads that run or wait on the page."""
     return library_db.with_suffix(".queue.json")

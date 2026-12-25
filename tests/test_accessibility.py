@@ -129,6 +129,7 @@ STATE = {
     "files": [{"name": name, "when": 1e9 + at * 1e5} for at, name in enumerate(("tunedex-backup-1.zip", "tunedex-backup-2.zip", "a.m3u8", "missing.csv"))],
     "waiting": [folder("One"), folder("Two"), folder("Three", artist="Tool"), folder("Four", skipped=True), folder("Five", skipped=True)],
     "looking": [{"id": ID.format(at), "title": f"Rare {at}", "artist": "Muse", "album": "", "last": 1e9, "search": "https://www.qobuz.com/search?q=r"} for at in (5, 6)],
+    "hiddenDownloads": [{"id": "Low / Far / Out", "title": "Out", "artist": "Low"}, {"id": ID.format(3), "title": "Whole", "artist": "Low"}],
     "hidden": [{"folder": f"/in/{name}", "name": name} for name in ("H1", "H2")], "left": [{"artist": "Tool", "album": name, "tracks": 9, "done": False, "search": "https://www.qobuz.com/search?q=t"} for name in ("L1", "L2")],
     "job": {"title": "Download", "running": True, "stopping": False, "failed": False, "number": 1, "first": 0, "lines": [], "done": 0, "total": 0, "unit": "song", "albums": [], "after": "",
             "problems": {}, "reason": "", "request": wait("download", "Song A", songs=["a"]), "stuck": [wait("better", f"Stuck {at}", folder=f"s{at}", error="no slskd") for at in (1, 2)],
@@ -215,13 +216,13 @@ RESULTS = {
 PAGES = {
     "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
     "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'",
-    "check": "'checked'", "comparison": "'compared'", "listenbrainz": "'listenbrainz/1'"}
-FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
+    "other folders": "'folders'", "check": "'checked'", "comparison": "'compared'", "listenbrainz": "'listenbrainz/1'"}
+FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "other folders": "inbox", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
 
 
 @pytest.mark.parametrize("name", PAGES)
 def test_each_button_says_what_it_is_for(name):
-    code = OPEN + (CHECKED if name == "playlist" else "") + (MATCH % {"match": "/in/Four", "rematch": "/lib/Muse/Showbiz"}[name] if name in ("match", "rematch") else "")
+    code = "done = ['/in/One/CD', '/in/Two/CD'];" + OPEN + (CHECKED if name == "playlist" else "") + (MATCH % {"match": "/in/Four", "rematch": "/lib/Muse/Showbiz"}[name] if name in ("match", "rematch") else "")
     html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});", results=RESULTS)
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
@@ -681,16 +682,14 @@ def test_the_phone_folder_is_named_in_maintenance():
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "backup", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
 
 def test_a_backup_can_be_restored_into_an_empty_library():
-    empty, maintenance, without = page("""state.albums = []; const found = [pages.library(''), pages.library('maintenance')];
-        state.files = []; return [...found, pages.library('')];""")
+    empty, maintenance = page("state.albums = []; return [pages.library(''), pages.library('maintenance')];")
     assert "Your library is empty" in empty and 'href="#library/maintenance"' in empty and "data-unzip" in maintenance
-    assert "#library/maintenance" not in without
 
 
 def test_each_link_of_the_page_leads_somewhere():

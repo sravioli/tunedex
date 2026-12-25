@@ -27,6 +27,9 @@ The new setting `listenbrainz_user` is your name there. The page has it in Playl
   a format that your browser does not know, such as ALAC in many of them, is not converted.
 - Page: the check of the library, "Compare with another folder" and the playlists from ListenBrainz show their result as lists, no longer only in the log. The songs that a
   ListenBrainz playlist lacks have "Download". "Past imports" in the Inbox, before "Automatic imports", also lists what the imports did that you started on the page.
+- Page: "Other folders" in the Inbox imports a folder by its path, and imports a folder again or deletes it after its import. The Inbox lists the downloads that you took off the list, with "Show again".
+  Maintenance restores a backup from any path, and "Get lyrics" can only say what would change. A checked playlist can get another name. "Import options" has
+  a notification at the end and the number of songs whose lyrics are looked up at the same time.
 - Page: Settings holds only the settings. Its tools for the library are in Library, under "Maintenance", with the backups. "Playlists" is a section of its own.
 - An album with songs in two qualities shows both, that of most songs first, such as "16/44.1, 24/96". Before, the higher one was first, and the Library said only "Mixed quality".
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the

@@ -185,7 +185,7 @@ const pages = {
     if (tab === 'compared') return compared();
     const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library'), waiting = arrived().length;
     if (tab === 'maintenance') return top('') + libraryTabs(tab) + waitNote() + maintenance();
-    if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, (state.files.some(isBackup) ? link('Restore a backup', '#library/maintenance') : '') + link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
+    if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, link('Restore a backup', '#library/maintenance') + link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
     if (tab === 'attention') return top('') + libraryTabs(tab) + attention();
     if (tab === 'left' && state.left) return top('') + libraryTabs(tab) + (section('Left to rebuild', 'In your old library, but not in this one yet', state.left.filter(a => !a.done).map(a => item('', by(a.album, a.artist), `${plural(a.tracks, 'song')} in the old library`, searchFor(a.search) + button('Find in Discover', 'outline', `data-find="${e(a.artist)}"`))))
       || empty('check', 'Everything is rebuilt', 'This library has every album of the old one.'));
@@ -223,15 +223,17 @@ const pages = {
 
   inbox(tab = '') {
     const all = arrived(), coming = onTheWay(), bad = broken(), now = importRows(), halted = stuck().map(r => item(r.art || '', r.title || 'Task', e(r.error), button('Remove from queue', 'outline', `data-stop="${e(JSON.stringify(r))}"`), 'warn'));
-    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length + halted.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Past imports', state.imports.length]] : [])], tab));
+    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length + halted.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Past imports', state.imports.length]] : []), ['folders', '#inbox/folders', 'Other folders']], tab));
     if (tab === 'automatic') return top + imports();
+    if (tab === 'folders') return top + otherFolders();
     if (tab === 'replaced') return top + waitNote() + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
     const problem = (gone.length ? note(gone.length === 1 ? 'A source folder is not there' : `${gone.length} source folders are not there`, `${e(gone.join(', '))}. Connect the disk, or change the folder in Settings.`, link('Open Settings', '#settings')) : '')
       + (downloads.error ? note('slskd does not answer', e(downloads.error), link('Open Settings', '#settings')) : '')
       + (state.automatic ? `<p class="muted">Automatic import is on. ${state.automatic.last ? `Last look ${ago(state.automatic.last)}. ` : ''}<a class="inline" href="#settings">Change in Settings</a></p>` : '');
     const more = rows => menu(dots, [`<button type="button" data-hidefolders="${rows}">Remove from the list</button>`, `<hr><button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side');
-    const hidden = section('Hidden by you', 'Not offered for import. The files are still there.', state.hidden.map(h => item(`/cover?folder=${encodeURIComponent(h.folder)}`, h.name, e(h.folder.slice(0, -h.name.length - 1)), button('Show again', 'outline', `data-showfolder="${e(h.folder)}"`))));
+    const hidden = section('Hidden by you', 'Not offered for import. The files are still there.', state.hidden.map(h => item(`/cover?folder=${encodeURIComponent(h.folder)}`, h.name, e(h.folder.slice(0, -h.name.length - 1)), button('Show again', 'outline', `data-showfolder="${e(h.folder)}"`))))
+      + section('Downloads that you took off the list', 'tunedex does not look for these', (state.hiddenDownloads || []).map(h => item(null, by(h.title, h.artist), h.id.includes(' / ') ? 'Song' : 'Album', button('Show again', 'outline', `data-showdownload="${e(h.id)}"`))));
     const refresh = variant => button('Look for new folders', variant, 'data-refresh');
     if (!all.length && !coming.length && !bad.length && !now.length && !halted.length && !state.looking.length) return top + problem + (state.sources.length ? empty('inbox', 'Everything is imported', 'New downloads and new folders in your source folders show up here.', refresh('outline') + link('Find an artist', '#discover')) + hidden
       : empty('inbox', 'No source folder', 'Set the folders where your music arrives, and they show up here.', link('Open Settings', '#settings')));
@@ -421,6 +423,21 @@ function replaced() {
     || empty('inbox', 'No replaced files', 'When a better copy replaces a song, or you remove an album, the old files show up here.');
 }
 
+// The source folders that were imported before, and any other folder.
+let done = null;
+async function loadImported() {
+  try { done = await call('/api/imported'); } catch (error) { fail(error.message); }
+  draw();
+}
+function otherFolders() {
+  const set = Object.values(options('import')).filter(Boolean).length;
+  return section('Import another folder', 'It does not need to be in your source folders', [`<form class="tool" data-tool="folder"><div><h3>Folder with music</h3><p class="muted">An album, an artist or more. Sure matches are imported, the others wait in the Inbox for your choice.</p>${field('folder-path', 'Folder', '', 'placeholder="/home/…" required')}</div>
+    <div class="actions">${button(set ? `Import options (${set})` : 'Import options', 'ghost', 'data-options')}<button class="btn" data-variant="outline">Import</button></div></form>`])
+    + (!done ? '<p class="muted" role="status">Reading your source folders…</p>' : section('Imported before', 'Still in your source folders', done.map(folder => { const name = folder.split('/').pop(), rows = e(JSON.stringify([folder]));
+      return item(`/cover?folder=${encodeURIComponent(folder)}`, name, e(folder.slice(0, -name.length - 1)), menu(dots, [`<button type="button" data-trash="${rows}" data-tone="danger">Delete the files</button>`], 'end-side') + button('Import again', 'outline', `data-again="${e(folder)}"`), 'muted', folder); }))
+      || '<p class="muted">Folders that are imported show up here, as long as they are in your source folders.</p>');
+}
+
 const ago = seconds => { const minutes = Math.max(0, Math.round(Date.now() / 60000 - seconds / 60)); return minutes < 60 ? `${plural(minutes, 'minute')} ago` : moment(seconds).toLowerCase().replace(',', ' at'); };
 function imports() {
   return section('Past imports', 'Newest first. Those that you started here stay until tunedex stops.', state.imports.map(r => {
@@ -450,7 +467,7 @@ function duplicates() {
 // The playlist that was checked last. tunedex keeps it, so it can be checked again after an import.
 let checked = null;
 async function checkPlaylist(file) {
-  const before = file ? {name: file.filename} : checked || {name: ''}, mine = checked = {...before, loading: true, error: ''};
+  const before = file?.filename ? {name: file.filename, file} : checked || {name: ''}, mine = checked = {...before, loading: true, error: ''};
   draw();
   let found;
   try { found = await call('/api/playlist', file || {}); } catch (error) { found = {...before, error: error.message}; }
@@ -460,12 +477,13 @@ function playlist() {
   const {name, loading, error, missing, found, change} = checked || {name: '', loading: true};
   const choose = variant => button(missing ? 'Choose another file' : 'Choose file', variant, 'data-choosecsv', loading);
   const top = (title, about, actions = '') => `<a class="back" href="#playlists">${icon('back')}Playlists</a>` + head(title, about, actions);
-  if (error) return top(e(name || 'Playlist'), '') + note('The playlist cannot be checked', e(error), choose('outline'));
+  const rename = `<form class="tool" data-tool="name"><div>${field('playlist-name', 'Name of the playlist', 'Empty: the name of the file.', `placeholder="${e(name)}"`)}</div><button class="btn" data-variant="outline" ${loading ? 'disabled' : ''}>Change name</button></form>`;
+  if (error) return top(e(name || 'Playlist'), '') + note('The playlist cannot be checked', e(error), choose('outline')) + (checked.file || missing ? rename : '');
   if (loading && !missing) return top(e(name || 'Playlist'), '') + '<p class="muted" role="status">Looking for the songs in your library…</p>';
   if (!missing) return top('Playlist', '') + empty('library', 'No playlist checked yet', 'Export a playlist from Spotify at <a class="inline" target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', choose('primary'));
   return top(e(name), `${found.length} of ${plural(found.length + missing.length, 'song')} ${found.length === 1 ? 'is' : 'are'} in your library`,
       `<div class="actions">${choose('ghost')}${button('Check again', 'outline', 'data-checkagain', loading)}${change === 'same' ? '' : button(change === 'updated' ? 'Update playlist' : 'Make playlist', 'primary', 'data-makeplaylist', busy() || loading || !found.length)}</div>`)
-    + waitNote() + (change === 'same' ? '<p class="muted">The playlist in your library folder is up to date.</p>' : '') + songLists(name, missing, found);
+    + waitNote() + (change === 'same' ? '<p class="muted">The playlist in your library folder is up to date.</p>' : '') + songLists(name, missing, found) + rename;
 }
 // Which songs of a playlist the library has, lacks, or has under a similar title.
 function songLists(name, missing, found) {
@@ -597,10 +615,11 @@ const maintenance = () => section('Checks', 'What is wrong, missing or double', 
   tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.' + lastOf('check'), [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check'),
   tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.'))),
   tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], ''))),
-  tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"'))),
+  tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them'], ['dry-run', 'Only say what would change']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"'))),
   tool('tags', 'Get tags', 'Takes the tags of every album from MusicBrainz again: names, dates, genres, and credits such as composers, producers and performers. Replaces tags that you changed by hand. Lyrics, covers and folders stay.', [['dry-run', 'Only say what would change']], 'Get tags')])
   + section('Copies', 'Of the library, or to compare it with', [
   tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up'),
+  tool('unzip', 'Restore a backup from a file', 'For a backup that you keep elsewhere, such as on another disk. Those made here are below.', [], 'Restore', field('unzip-path', 'Backup', 'Only use backups that you made.', 'placeholder="/mnt/…/tunedex-backup.zip" required')),
   tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make'),
   ...(hasKey() ? [tool('clear', 'Clear imported downloads', 'Moves the Soulseek downloads whose songs are all in the library to the trash, and takes them off the list of slskd. Other files in your source folders, such as torrents, stay.', [['dry-run', 'Only say what would go']], 'Clear')] : []),
   tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.' + lastOf('diff'), [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
@@ -651,6 +670,7 @@ function draw() {
     document.title = `${$('view').querySelector('h1')?.textContent || 'tunedex'} · tunedex`;
     if (!first) { scrollTo(0, top); $('view').focus({preventScroll: true}); }
     if (page === 'discover' && !state.setup) loadMusic();
+    if (location.hash === '#inbox/folders' && !state.setup) loadImported();
     if (location.hash === '#playlists/checked' && !state.setup && !checked?.loading) checkPlaylist(); // The library may have changed.
   }
 }
@@ -741,14 +761,15 @@ function sure(title, about, label, tone = 'primary') {
   return new Promise(resolve => box.addEventListener('close', () => resolve(box.returnValue === 'yes'), {once: true}));
 }
 const IMPORT = [['dry-run', 'Preview only', 'Shows what would happen in the log. Changes nothing.'], ['fingerprint', 'Also match by sound', 'Helps with badly tagged files. Slower.'], ['partial', 'The folders hold only some songs of each album', 'Missing songs do not count against a match.'],
-  ['no-lyrics', 'Do not look for lyrics', ''], ['no-check', 'Do not check the new songs afterwards', ''], ['move', 'Move the files instead of copying them', 'They leave the source folder, so torrents stop sharing them.'], ['force', 'Replace albums that are already in the library', 'The old files go to Replaced files.']];
+  ['no-lyrics', 'Do not look for lyrics', ''], ['no-check', 'Do not check the new songs afterwards', ''], ['move', 'Move the files instead of copying them', 'They leave the source folder, so torrents stop sharing them.'], ['force', 'Replace albums that are already in the library', 'The old files go to Replaced files.'],
+  ['notify', 'Tell me when it is done', 'With a notification on the desktop.']];
 function setImport(values) {
   Object.keys(form).filter(k => k.startsWith('import-')).forEach(k => delete form[k]);
   for (const [k, v] of Object.entries(values)) form[`import-${k}`] = v;
 }
 function openOptions() {
   const box = $('options'), before = options('import'), all = ready();
-  box.innerHTML = `<header><h2 id="options-title">Import options</h2><p class="muted">For the next import only</p></header><div class="checks">${IMPORT.map(([id, title, about]) => `<label><input class="input" type="checkbox" id="import-${id}" ${before[id] ? 'checked' : ''}><b>${title}</b>${about && `<span class="muted">${about}</span>`}</label>`).join('')}</div>
+  box.innerHTML = `<header><h2 id="options-title">Import options</h2><p class="muted">For the next import only</p></header><div class="checks">${IMPORT.map(([id, title, about]) => `<label><input class="input" type="checkbox" id="import-${id}" ${before[id] ? 'checked' : ''}><b>${title}</b>${about && `<span class="muted">${about}</span>`}</label>`).join('')}</div>${field('import-lyrics-jobs', 'Songs at the same time, for lyrics', 'The lyrics sites limit requests, so keep it low.', `inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4" value="${e(before['lyrics-jobs'])}"`)}
     <footer>${button('Cancel', 'ghost', 'data-close')}${button('Keep for the next import', all.length ? 'outline' : 'primary', 'data-yes')}${all.length ? button(all.length === 1 ? 'Import 1 album' : `Import all ${all.length}`, 'primary', `data-yes data-import="${e(JSON.stringify(all.flatMap(w => w.folders)))}"`) : ''}</footer>`;
   box.returnValue = '';
   box.showModal();
@@ -1237,11 +1258,16 @@ document.addEventListener('click', async event => {
     state.waiting = state.waiting.filter(w => !w.folders?.some(f => folders.includes(f))); draw();
     if (await act('/api/hide-folders', body(true))) say('Removed from the list', () => act('/api/hide-folders', body(false)));
   }
+  else if (d.showdownload) { state.hiddenDownloads = state.hiddenDownloads.filter(h => h.id !== d.showdownload); draw(); act('/api/hide-download', {id: d.showdownload, hide: false}); }
+  else if (d.again) {
+    const name = d.again.split('/').pop();
+    if (await sure(`Import “${name}” again?`, 'If the album is in your library, these files take its place, also if they are worse. The old ones go to Replaced files.', 'Import again') && !(await askFor([{tool: 'import', ...options('import'), folders: [d.again], force: true, title: name, art: `/cover?folder=${encodeURIComponent(d.again)}`}])).length) { setImport({}); draw(); }
+  }
   else if (d.showfolder) { state.hidden = state.hidden.filter(h => h.folder !== d.showfolder); draw(); act('/api/hide-folders', {folders: [d.showfolder], hide: false}); }
   else if (d.trash) {
-    const folders = JSON.parse(d.trash), w = state.waiting.find(w => w.folders?.includes(folders[0])), many = folders.length > 1;
-    if (w && await sure('Delete the files?', `${by(w.album || w.name, w.artist)}: ${folders.map(f => f.split('/').pop()).join(', ')}. ${many ? 'These folders go' : 'The folder goes'} to the trash of your computer. Your library stays as it is.`, 'Delete the files', 'danger')
-      && await act('/api/trash', {folders})) say('Moved to the trash');
+    const folders = JSON.parse(d.trash), names = folders.map(f => f.split('/').pop()).join(', '), w = state.waiting.find(w => w.folders?.includes(folders[0])), many = folders.length > 1;
+    if (await sure('Delete the files?', `${w ? `${by(w.album || w.name, w.artist)}: ` : ''}${names}. ${many ? 'These folders go' : 'The folder goes'} to the trash of your computer. Your library stays as it is.`, 'Delete the files', 'danger')
+      && await act('/api/trash', {folders})) { say('Moved to the trash'); if (done) loadImported(); }
   }
   else if (d.compare) { if (!match.open.delete(d.compare)) match.open.add(d.compare); draw(); }
   else if (d.release) startImport(match.folders, {release: d.release});
@@ -1308,6 +1334,15 @@ document.addEventListener('submit', async event => {
     saveSettings(values);
   }
   else if (f.dataset.tool === 'playlist') $('csv').click();
+  else if (f.dataset.tool === 'name') { const name = form['playlist-name'] || ''; form['playlist-name'] = ''; checkPlaylist({...checked.error && checked.file, name}); }
+  else if (f.dataset.tool === 'folder') {
+    const path = form['folder-path'].trim(), chosen = options('import');
+    if (!(await askFor([{tool: 'import', ...chosen, path, title: path.split('/').filter(Boolean).pop() || path, art: ''}])).length) { setImport({}); form['folder-path'] = ''; location.hash = '#inbox'; draw(); }
+  }
+  else if (f.dataset.tool === 'unzip') {
+    const path = form['unzip-path'].trim();
+    if (await sure('Restore this backup?', `It puts the data of ${path} back. Only use backups that you made. The present data is saved first. Your music files do not change.`, 'Restore') && await run({tool: 'backup', path})) openLog();
+  }
   else if (f.dataset.tool === 'check' && form['check-unchecked'] && !form['check-fast'] && state.unchecked) { if (await start('/api/analyze', {})) openLog(); }
   else if (f.dataset.tool) {
     const tool = f.dataset.tool;

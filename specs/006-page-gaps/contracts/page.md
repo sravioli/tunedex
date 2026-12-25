@@ -19,3 +19,11 @@ A result is kept if the outcome is `ok` or `problems`; that of an import also if
 ## `POST /api/run`
 
 `{"tool": "download", "playlist": true, "songs": […]}` also takes songs of the ListenBrainz result.
+
+## New in step 2
+
+- `GET /api/imported`: the source folders that are done, as paths.
+- `state.hiddenDownloads`: `id`, `title`, `artist`. Only those that would be on a list again.
+- `POST /api/hide-download` with `hide` false: `download --show`.
+- `POST /api/playlist` with `name`: the checked playlist keeps this name; empty: that of its file.
+- `POST /api/run` or `/api/queue`: `import` with `path` in place of `folders`, and with `notify`; `backup` with `path`; `lyrics` with `dry-run`.

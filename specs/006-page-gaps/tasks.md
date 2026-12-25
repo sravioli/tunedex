@@ -9,12 +9,12 @@
 - [x] T006 Tests, README, UI-LEDGER, CHANGELOG
 
 ## Step 2: actions
-- [ ] T007 Import a folder by path
-- [ ] T008 Import again, or trash, a folder that was imported before
-- [ ] T009 Hidden downloads with "Show again"
-- [ ] T010 Restore a backup by path
-- [ ] T011 `lyrics --dry-run`, playlist name, lyrics jobs and notification of an import
-- [ ] T012 Tests and documents
+- [x] T007 Import a folder by path
+- [x] T008 Import again, or trash, a folder that was imported before
+- [x] T009 Hidden downloads with "Show again"
+- [x] T010 Restore a backup by path
+- [x] T011 `lyrics --dry-run`, playlist name, lyrics jobs and notification of an import
+- [x] T012 Tests and documents
 
 ## Step 3: small fixes
 - [ ] T013 Shop links beside downloads; library folder not there; nobody has looked yet
