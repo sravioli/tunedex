@@ -181,6 +181,8 @@ const libraryTabs = now => tabs('Which albums', [
 const pages = {
   library(tab = '') {
     if (tab === 'duplicates') return duplicates();
+    if (tab === 'checked') return checkedLibrary();
+    if (tab === 'compared') return compared();
     const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library'), waiting = arrived().length;
     if (tab === 'maintenance') return top('') + libraryTabs(tab) + waitNote() + maintenance();
     if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, (state.files.some(isBackup) ? link('Restore a backup', '#library/maintenance') : '') + link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
@@ -221,7 +223,7 @@ const pages = {
 
   inbox(tab = '') {
     const all = arrived(), coming = onTheWay(), bad = broken(), now = importRows(), halted = stuck().map(r => item(r.art || '', r.title || 'Task', e(r.error), button('Remove from queue', 'outline', `data-stop="${e(JSON.stringify(r))}"`), 'warn'));
-    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length + halted.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Automatic imports', state.imports.length]] : [])], tab));
+    const top = head('Inbox', 'New music on its way into your library', tabs('Inbox', [['', '#inbox', 'Now', all.length + coming.length + bad.length + now.length + halted.length], ['replaced', '#inbox/replaced', 'Replaced files', state.replaced.length], ...(state.imports.length ? [['automatic', '#inbox/automatic', 'Past imports', state.imports.length]] : [])], tab));
     if (tab === 'automatic') return top + imports();
     if (tab === 'replaced') return top + waitNote() + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
@@ -311,7 +313,7 @@ const pages = {
   },
 
   playlists(tab = '') {
-    return tab === 'checked' ? playlist() : head('Playlists', 'From the songs in your library') + waitNote() + playlistTools();
+    return tab === 'checked' ? playlist() : tab.startsWith('listenbrainz') ? recommended(Number(tab.split('/')[1]) || 0) : head('Playlists', 'From the songs in your library') + waitNote() + playlistTools();
   },
 
   settings: () => head('Settings') + waitNote() + general(),
@@ -421,9 +423,9 @@ function replaced() {
 
 const ago = seconds => { const minutes = Math.max(0, Math.round(Date.now() / 60000 - seconds / 60)); return minutes < 60 ? `${plural(minutes, 'minute')} ago` : moment(seconds).toLowerCase().replace(',', ' at'); };
 function imports() {
-  return section('Automatic imports', 'Newest first. Looks that found nothing new are not listed.', state.imports.map(r => {
+  return section('Past imports', 'Newest first. Those that you started here stay until tunedex stops.', state.imports.map(r => {
     const open = r.waiting.map(folder => state.waiting.find(w => w.folders?.includes(folder))).filter(Boolean), n = r.waiting.length;
-    const about = [r.failed ? 'Finished with problems' : '', r.added.length ? `${plural(r.added.length, 'album')} added: ${list(r.added)}` : 'Nothing added', n ? `${n} ${open.length ? n === 1 ? 'needs' : 'need' : 'needed'} your choice` : ''].filter(Boolean).join(' · ');
+    const about = [r.here ? '' : 'Automatic', r.failed ? 'Finished with problems' : '', r.added.length ? `${plural(r.added.length, 'album')} added: ${list(r.added)}` : 'Nothing added', n ? `${n} ${open.length ? n === 1 ? 'needs' : 'need' : 'needed'} your choice` : '', r.videos ? `${plural(r.videos, 'video')} left out` : ''].filter(Boolean).join(' · ');
     return item(null, moment(r.when), e(about), (r.log ? button('Show log', r.failed ? 'outline' : 'ghost', `data-autolog="${e(r.log)}"`) : '')
       + (open.length ? link('Choose a match', open.length === 1 ? `#match/${encodeURIComponent(open[0].folders[0])}` : '#inbox') : ''), r.failed ? 'warn' : 'muted');
   }));
@@ -455,24 +457,77 @@ async function checkPlaylist(file) {
   if (checked === mine) { checked = {...found, loading: false}; draw(); }
 }
 function playlist() {
-  const {name, loading, error, missing, found, change} = checked || {name: '', loading: true}, get = hasKey();
+  const {name, loading, error, missing, found, change} = checked || {name: '', loading: true};
   const choose = variant => button(missing ? 'Choose another file' : 'Choose file', variant, 'data-choosecsv', loading);
   const top = (title, about, actions = '') => `<a class="back" href="#playlists">${icon('back')}Playlists</a>` + head(title, about, actions);
   if (error) return top(e(name || 'Playlist'), '') + note('The playlist cannot be checked', e(error), choose('outline'));
   if (loading && !missing) return top(e(name || 'Playlist'), '') + '<p class="muted" role="status">Looking for the songs in your library…</p>';
   if (!missing) return top('Playlist', '') + empty('library', 'No playlist checked yet', 'Export a playlist from Spotify at <a class="inline" target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', choose('primary'));
-  const here = new Map(state.albums.flatMap(a => a.songs.map((s, i) => [s.id, [a, s, i]]))), once = songs => [...new Map(songs.map(s => [s.id, s])).values()];
+  return top(e(name), `${found.length} of ${plural(found.length + missing.length, 'song')} ${found.length === 1 ? 'is' : 'are'} in your library`,
+      `<div class="actions">${choose('ghost')}${button('Check again', 'outline', 'data-checkagain', loading)}${change === 'same' ? '' : button(change === 'updated' ? 'Update playlist' : 'Make playlist', 'primary', 'data-makeplaylist', busy() || loading || !found.length)}</div>`)
+    + waitNote() + (change === 'same' ? '<p class="muted">The playlist in your library folder is up to date.</p>' : '') + songLists(name, missing, found);
+}
+// Which songs of a playlist the library has, lacks, or has under a similar title.
+function songLists(name, missing, found) {
+  const get = hasKey(), here = new Map(state.albums.flatMap(a => a.songs.map((s, i) => [s.id, [a, s, i]]))), once = songs => [...new Map(songs.map(s => [s.id, s])).values()];
   const lacks = once(missing), close = once(found.filter(s => s.how === 'close title')), sure = found.filter(s => s.how !== 'close title');
   const wantIt = (songs, title, label, variant) => ask({tool: 'download', playlist: true, songs: songs.map(s => s.id), title, art: ''}, label, variant);
   const coming = s => downloads[s.id] && !failed(downloads[s.id]), left = lacks.filter(s => !coming(s) && !requested(s.id));
   const have = (s, about, more = '') => { const [a, song, i] = here.get(s.item) || []; return a ? item(cover(a), song.title, about(a, song), hear(songsIn(a)[i]) + more, 'muted', by(song.title, song.artist || a.artist)) : item('', s.title, 'No longer in your library'); };
-  return top(e(name), `${found.length} of ${plural(found.length + missing.length, 'song')} ${found.length === 1 ? 'is' : 'are'} in your library`,
-      `<div class="actions">${choose('ghost')}${button('Check again', 'outline', 'data-checkagain', loading)}${change === 'same' ? '' : button(change === 'updated' ? 'Update playlist' : 'Make playlist', 'primary', 'data-makeplaylist', busy() || loading || !found.length)}</div>`)
-    + waitNote() + (change === 'same' ? '<p class="muted">The playlist in your library folder is up to date.</p>' : '') + (lacks.length ? noKey() : '')
+  return (lacks.length ? noKey() : '')
     + section('Not in your library', '', lacks.map(s => item('', by(s.title, s.artist), e(downloads[s.id] ? progress(downloads[s.id]) : s.album), searchFor(s.search) + (get && !coming(s) ? wantIt([s], by(s.title, s.artist), 'Download', 'outline') : ''))),
       get && left.length > 1 ? wantIt(left, `${plural(left.length, 'song')} of ${name}`, `Download all ${left.length}`, 'outline') : '')
     + section('Similar title', 'Listen to check that it is the right song', close.map(s => have(s, a => e(`${by(a.album, a.artist)} · the playlist has “${s.title}” by ${s.artist}`), get && !coming(s) ? wantIt([s], by(s.title, s.artist), 'Download the right one', 'outline') : '')))
     + section('In your library', '', sure.map(s => have(s, (a, song) => `${e(`${by(a.album, a.artist)} · ${song.quality}`)}${song.notes.length ? ' · <span class="warn">Suspect</span>' : ''}`)));
+}
+
+// The last result of a task, on a page of its own. `body` and `about` get it.
+function result(tool, title, back, doing, none, about, body) {
+  const last = state.results?.[tool], runs = job.running && job.title === tool;
+  return `<a class="back" href="#${back[0]}">${icon('back')}${back[1]}</a>` + head(title, last && !runs ? `${about(last)} · ${moment(last.when)}` : '')
+    + (runs ? `<p class="muted" role="status">${doing}</p>` : last ? body(last) : empty('library', 'No result yet', none, link(`Open ${back[1]}`, `#${back[0]}`)));
+}
+const MAINTENANCE = ['library/maintenance', 'Maintenance'];
+const few = names => names.length > 5 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : list(names);
+// By the kinds of check.py. Those without a text are under "Needs attention".
+const WARNINGS = {
+  'no MusicBrainz match (imported as-is)': ['No match', 'Imported with the tags of the files. “Wrong match?” on the album finds its release.'],
+  'cover under 1000 px': ['Small cover', 'The picture is less than 1000 pixels wide or high'], 'no synced lyrics': ['No lyrics that follow the song', '“Get lyrics” in Maintenance looks for them'],
+  'probably upsampled, or made from a lossy file': null, 'albums missing tracks': null,
+  'albums sharing tracks with another album of the same artist': ['Songs that are on two albums', '“Find duplicate albums” in Maintenance lists the albums that you can remove'],
+  'albums holding the same track more than once': ['The same song more than once', 'In the same version, on one album'], 'albums with live tracks': ['Live songs', '']};
+function checkedLibrary() {
+  return result('check', 'Check of the library', MAINTENANCE, 'Checking the library. This can take some minutes.', '“Check the library” in Maintenance fills this list.', r => `${plural(r.checked, 'song')} checked`, r => {
+    const folders = new Map(state.albums.map(a => [a.folder, a])), names = new Map(state.albums.map(a => [`${a.artist} - ${a.album}`, a])), open = a => a ? link('Open album', `#album/${a.id}`, 'ghost') : '';
+    // A warning about an album is "NAME: what", one about a song has its file. Those become a row for each album.
+    const ofAlbum = ({text}) => { const at = [...text.matchAll(/: /g)].map(m => m.index).find(at => names.has(text.slice(0, at))), a = names.get(text.slice(0, at)); return a ? item(cover(a), by(a.album, a.artist), e(upper(text.slice(at + 2).split(', `tunedex')[0])), open(a)) : item('', text, ''); };
+    const ofSongs = rows => Object.entries(Object.groupBy(rows, w => w.path.split('/').slice(0, -1).join('/'))).map(([folder, songs]) => {
+      const a = folders.get(`${state.library}/${folder}`), title = path => path.split('/').pop().replace(/\.\w{2,4}$/, '').replace(/^[\d-]+ - /, ''), sizes = [...new Set(songs.map(w => w.text).filter(Boolean))];
+      return item(a ? cover(a) : '', a ? by(a.album, a.artist) : folder || 'Library folder', e([a && songs.length === a.songs.length ? 'All songs' : few(songs.map(w => title(w.path))), few(sizes).replace(/(\d)x(\d)/g, '$1 × $2')].filter(Boolean).join(' · ')), open(a)); });
+    const kinds = Object.entries(Object.groupBy(r.warnings, w => w.kind)).filter(([kind]) => WARNINGS[kind] !== null);
+    const {word = 0, line = 0, plain = 0, none = 0} = r.lyrics, other = r.warnings.some(w => WARNINGS[w.kind] === null);
+    return `<p class="muted">Lyrics: ${word} word by word, ${line} line by line, ${plain} without times, ${none} without lyrics.${other ? ' Suspect and missing songs are under <a class="inline" href="#library/attention">Needs attention</a>.' : ''}</p>`
+      + (kinds.map(([kind, rows]) => { const [title, about] = WARNINGS[kind] || [upper(e(kind)), '']; return section(title, about, rows[0].path === null ? rows.map(ofAlbum) : ofSongs(rows)); }).join('')
+      || empty('check', 'Nothing to improve', 'Every song has its match, a large cover and lyrics that follow it.'));
+  });
+}
+function compared() {
+  return result('diff', 'Comparison', MAINTENANCE, 'Reading the tags of both folders. This can take some minutes.', '“Compare with another folder” in Maintenance fills this list.', r => `With ${e(r.other)}`, r => {
+    const album = a => item(null, a.name, `${plural(a.tracks, 'song')} · ${e(a.quality)}`), better = best => r.better.filter(a => a.best === best).map(a => item(null, a.name, `${e(a.first)} here, ${e(a.second)} there`));
+    const lacks = (where, songs) => songs.length ? `Only ${where}: ${few(songs)}` : '';
+    return section('Only in the other folder', '', r.only_second.map(album)) + section('Only in your library', '', r.only_first.map(album))
+      + section('Not the same songs', 'Both have the album', r.missing.map(a => item(null, a.name, e([lacks('on the other side', a.first), lacks('in your library', a.second)].filter(Boolean).join(' · ')))))
+      + section('Better in the other folder', '', better('second')) + section('Better in your library', '', better('first'))
+      || empty('check', 'No difference', 'Both have the same albums, with the same songs in the same quality.');
+  });
+}
+function recommended(at) {
+  return result('listenbrainz', 'Playlists from ListenBrainz', ['playlists', 'Playlists'], 'Asking ListenBrainz for your playlists.', '“Playlists from ListenBrainz” makes them.', r => plural(r.playlists.length, 'playlist'), r => {
+    const one = r.playlists[at] || r.playlists[0];
+    if (!one) return empty('library', 'ListenBrainz has no playlists for you now', 'It makes them from time to time, once it knows some weeks of your listening.');
+    return tabs('Playlists', r.playlists.map((p, i) => [p.name, `#playlists/listenbrainz/${i}`, e(p.name), `${p.found.length}/${p.found.length + p.missing.length}`]), one.name) + waitNote()
+      + (one.file ? '' : '<p class="muted">No playlist was made: none of its songs is in your library.</p>') + songLists(one.name, one.missing, one.found);
+  });
 }
 
 // The searches that run and wait, then the downloads, then the folders that still grow.
@@ -536,8 +591,10 @@ const versions = [['', 'As in Settings'], ['explicit', 'Explicit'], ['clean', 'C
 const isBackup = ({name}) => name.endsWith('.zip'), ofLibrary = file => isBackup(file) || /^missing\.(csv|m3u8)$/.test(file.name);
 const files = (which, about) => section('Files made here', about, state.files.filter(which).map(file => { const {name, when} = file, backup = isBackup(file); return item(null, backup ? `Backup of ${day(when)}` : name, e(backup ? `Library database, import history and your marks · ${name}` : /\.m3u8?$/.test(name) ? 'Playlist' : name === 'missing.csv' ? 'List of missing songs' : 'List of songs'),
   (backup ? button('Restore', 'outline', `data-unzip="${e(name)}"`, busy()) : '') + `<a class="btn" data-variant="outline" download="${e(name)}" href="/file?name=${encodeURIComponent(name)}">Download</a>`); }));
+const RESULTS = {dedupe: '#library/duplicates', check: '#library/checked', diff: '#library/compared', listenbrainz: '#playlists/listenbrainz'};
+const lastOf = tool => state.results?.[tool] ? ` <a class="inline" href="${RESULTS[tool]}">See the last result</a>` : '';
 const maintenance = () => section('Checks', 'What is wrong, missing or double', [
-  tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check'),
+  tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.' + lastOf('check'), [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check'),
   tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.'))),
   tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], ''))),
   tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"'))),
@@ -546,11 +603,11 @@ const maintenance = () => section('Checks', 'What is wrong, missing or double', 
   tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up'),
   tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make'),
   ...(hasKey() ? [tool('clear', 'Clear imported downloads', 'Moves the Soulseek downloads whose songs are all in the library to the trash, and takes them off the list of slskd. Other files in your source folders, such as torrents, stay.', [['dry-run', 'Only say what would go']], 'Clear')] : []),
-  tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
+  tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.' + lastOf('diff'), [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
   + files(ofLibrary, 'Backups and lists of missing songs');
 const playlistTools = () => section('New playlists', '', [
   tool('playlist', 'Check a playlist from Spotify', 'Shows which of its songs are in your library, to hear them, download the others or make the playlist. Export it at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here. <a class="inline" href="#playlists/checked">See the last one</a>', [], 'Choose file'),
-  tool('listenbrainz', 'Playlists from ListenBrainz', state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.', [['yes', 'Also replace a playlist of mine that has the same name']], 'Make'),
+  tool('listenbrainz', 'Playlists from ListenBrainz', (state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.') + lastOf('listenbrainz'), [['yes', 'Also replace a playlist of mine that has the same name']], 'Make'),
   tool('smart', 'Smart playlists', 'Songs of the last 30 days, 24-bit songs and one list for each genre. They stay up to date after each import, until you delete them from the library folder.', [], 'Make')])
   + files(file => !ofLibrary(file), 'Playlists, and lists of the songs that you lack');
 
@@ -1235,7 +1292,7 @@ document.addEventListener('click', async event => {
     if (await run({tool: 'playlist', checked: true, yes})) openLog();
   }
   else if ('findmissing' in d) run({tool: 'missing'}, plural(state.albums.length, 'album'));
-  else if ('check' in d) { if (await run({tool: 'check'}, plural(state.albums.length, 'album'))) openLog(); }
+  else if ('check' in d) { if (await run({tool: 'check'}, plural(state.albums.length, 'album'))) location.hash = RESULTS.check; }
   else if (d.forget) { const key = d.forget === 'slskd_key'; if (await sure(key ? 'Delete the slskd key?' : 'Delete the Genius token?', key ? 'Downloads from Soulseek stop working until you add a key.' : 'Genius is then no longer a source of lyrics.', 'Delete', 'danger')) saveSettings({[d.forget]: ''}); }
 });
 document.addEventListener('keydown', event => { typed = true; const menu = event.key === 'Escape' && document.querySelector('.menu[open]'); if (menu) { menu.open = false; menu.querySelector('summary').focus(); } });
@@ -1257,7 +1314,8 @@ document.addEventListener('submit', async event => {
     if (tool === 'phone' && form['phone-push'] && !form['phone-dry-run'] && !await sure('Send the copy to the phone?', 'Music/tunedex on the phone gets the new and changed files. Files there that left your library are deleted, but only those that tunedex put there.', 'Send')) return;
     if (tool === 'clear' && !form['clear-dry-run'] && !await sure('Clear the imported downloads?', 'Their folders go to the trash of this computer, and Soulseek users can no longer get the files from there. The songs in your library stay.', 'Clear')) return;
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
-    if (tool === 'dedupe') { ticks.clear(); location.hash = '#library/duplicates'; } else openLog();
+    if (tool === 'dedupe') ticks.clear();
+    if (RESULTS[tool]) location.hash = RESULTS[tool]; else openLog();
   }
 });
 document.addEventListener('change', async event => {

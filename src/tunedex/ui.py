@@ -54,9 +54,10 @@ from .config import (
 )
 from .dedupe import quality_of, quality_text
 from .hires import qobuz_search_url, recorded_no_hires
+from .importer import album_names
 from .lyrics.formats import timed_lines
 from .lyrics.tags import read_text
-from .playlist import missing_text, playlist_name, read_exportify, search_words, song_id
+from .playlist import as_wanted, missing_text, playlist_name, read_exportify, search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, audio_files, check_paths, is_video
 from .spectrum import SECONDS, Verdicts, start_of
@@ -354,6 +355,8 @@ class Site:
     def use(self, library: Path | None, sources: list[Path], old: Path | None) -> None:
         self.duplicates: list[dict] | None = None  # What the last search for duplicate albums found,
         self.duplicate_options: list[str] = []  # and with which options.
+        self.results: dict[str, dict] = {}  # By tool: the last complete result, for its page.
+        self.imported: list[dict] = []  # What the imports of this page did, as `auto.read_runs`.
         self.known_downloads: dict[str, dict] | None = None  # What slskd said last.
         if library:
             self.library_db = organizer_library_db(library)
@@ -414,7 +417,8 @@ class Site:
             "left": self.left(have), "job": self.job_state(number, known),
             "replaced": self.replaced(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
-            "automatic": {"last": auto.last_look()} if automatic else None, "imports": auto.read_runs(self.library_db),
+            "automatic": {"last": auto.last_look()} if automatic else None, "results": self.results,
+            "imports": sorted([*self.imported, *auto.read_runs(self.library_db)], key=lambda run: -run["when"]),
         }
 
     def albums(self, by_id: dict[int, strays.Album]) -> tuple[list[dict], list[dict], int]:
@@ -569,9 +573,28 @@ class Site:
             tracks.get(album["folder"]) == album["tracks"] for album in (row, row["kept"]))]
 
     def find_duplicates(self, options: list[str]) -> None:
-        def found(data: dict) -> None:
-            self.duplicates, self.duplicate_options = data["albums"], options
+        def found(record: dict) -> None:
+            if record["outcome"] == "ok":
+                self.duplicates, self.duplicate_options = record["data"]["albums"], options
         self.run_commands("dedupe", ["dedupe", self.named, "--dry-run", *options], found=found)
+
+    def keep_result(self, tool: str, **more):
+        """For `run_commands`: keep the result for the page of the tool. One that failed or was stopped is not complete."""
+        def found(record: dict) -> None:
+            if record["outcome"] in ("ok", "problems"):
+                data = record["data"]
+                for song in (song for one in data.get("playlists", ()) for song in one["missing"]):
+                    song["search"] = qobuz_search_url(song["artist"], song["title"])
+                self.results = self.results | {tool: data | more | {"when": time.time()}}
+        return found
+
+    def keep_import(self, record: dict) -> None:
+        """For `run_commands`: what an import did, for the list of the past ones."""
+        data, failed = record["data"], record["outcome"] in ("problems", "failed")
+        if data["dry_run"] or not (data["added"] or failed or record["outcome"] == "ok"):
+            return
+        self.imported = [{"when": time.time(), "added": album_names(data["added"]), "failed": failed, "log": "", "here": True, "videos": len(data["videos"]),
+                          "waiting": [one["folder"] for one in data["skipped"] if one["reason"] != "downloading"]}, *self.imported][:auto.RUNS]
 
     def discography(self, artist: dict, fresh: bool) -> dict:
         artist = {"id": str(artist["id"]), "name": str(artist["name"]), "details": [str(value) for value in artist["details"]]}
@@ -668,7 +691,7 @@ class Site:
     def run_commands(self, title: str, *commands: list[str], request: dict | None = None,
                      folders: list[str] | None = None, found=None) -> None:
         """Run tunedex commands one after the other as the job of the page. `request`: see Job.start.
-        `folders`: the albums to import, whose progress the page shows. `found` gets the data of the result."""
+        `folders`: the albums to import, whose progress the page shows. `found` gets the record of each result: its outcome says whether it is complete."""
         def work(job: Job) -> bool:
             with job.lock:
                 job.steps, job.after = dict.fromkeys(folders or [], ""), ""
@@ -702,8 +725,8 @@ class Site:
                 if record := records.read(line):
                     job.take(record)
                     outcome = record.get("outcome")
-                    if outcome == "ok" and found:
-                        found(record["data"])
+                    if outcome and found:
+                        found(record)
             reader.join()
             code = job.process.wait()
             if outcome is None and not job.stopping:  # Refused, with the reason as its last words. Or killed.
@@ -735,7 +758,7 @@ class Site:
             commands.sort(key=lambda command: not (command[0] == folders[0] or f"--only={folders[0]}" in command))
             commands[0].append(f"--release={release}")
         self.run_commands("Import", *(["import", *command] for command in commands), folders=folders,
-                          request=body | {"tool": "import"})
+                          request=body | {"tool": "import"}, found=self.keep_import)
 
     def queue(self, requests: list[dict]) -> list[dict]:
         """Ask for several imports and downloads. Returns the refused ones, each with the reason."""
@@ -805,7 +828,7 @@ class Site:
         if tool == "listenbrainz":
             if not user_setting("listenbrainz_user"):
                 raise ValueError("enter your ListenBrainz name in Settings first")
-            return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options])
+            return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
@@ -842,7 +865,7 @@ class Site:
             other = Path(str(body.get("other") or "")).expanduser()
             if not other.is_absolute() or not other.is_dir():
                 raise ValueError(f"no such folder: {other}")
-            return self.run_commands("diff", ["diff", str(other), self.named])
+            return self.run_commands("diff", ["diff", str(other), self.named], found=self.keep_result(tool, other=str(other)))
         if tool == "playlist":
             chosen = self.checked_playlist() if body.get("checked") is True else body
             name = csv_name(str(chosen.get("filename") or ""))
@@ -856,7 +879,7 @@ class Site:
             if title:
                 options.append(f"--name={title}")
             return self.run_commands("playlist", ["playlist", str(csv_path), self.named, *options])
-        self.run_commands(tool, [tool, self.named, *options])
+        self.run_commands(tool, [tool, self.named, *options], found=self.keep_result(tool) if tool == "check" else None)
 
     def checked_playlist(self) -> dict:
         path = playlist_checked(self.library_db)
@@ -881,14 +904,16 @@ class Site:
         return found | {"name": playlist_name(path)}
 
     def want(self, only: list[str]) -> None:
-        """Keep these songs of the checked playlist: a download may run, or be tried again, when another one is checked."""
+        """Keep these songs of the playlists that the page shows: a download may run, or be tried again, when other ones are there."""
         path, chosen = playlist_songs(self.library_db), self.checked_playlist()
-        if not chosen:
-            return
+        known = [as_wanted(song) for one in self.results.get("listenbrainz", {}).get("playlists", ()) for song in one["missing"] + one["found"]]
         with tempfile.TemporaryDirectory() as folder, self.read_locks["want"]:
-            copy = Path(folder) / "checked.csv"
-            copy.write_text(chosen["content"], encoding="utf-8")
-            songs = [song for song in read_exportify(copy) if song_id(song) in only]
+            if chosen:
+                copy = Path(folder) / "checked.csv"
+                copy.write_text(chosen["content"], encoding="utf-8")
+                known += read_exportify(copy)
+            if not (songs := [song for song in known if song_id(song) in only]):
+                return
             kept = soulseek.songs_of(path, self.items()) if path.exists() else []  # Without those that arrived.
             write_whole(path, missing_text(path, list({song_id(song): song for song in kept + songs}.values())))
 

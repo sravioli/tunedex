@@ -111,6 +111,11 @@ def albums_added(library_db: Path, destination: Path, since: float) -> list[dict
                    for key, item in first.items()), key=lambda album: (album["artist"], album["album"], album["folder"]))
 
 
+def album_names(added: list[dict]) -> list[str]:
+    """What `albums_added` returns, for people."""
+    return sorted(f"{album['album']} by {album['artist']}" if album["album"] else "A song" for album in added)
+
+
 def contents_path(library_db: Path) -> Path:
     """The record of the files in each imported folder (strays.write_contents)."""
     return library_db.with_suffix(".folders.json")

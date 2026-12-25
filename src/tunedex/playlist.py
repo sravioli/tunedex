@@ -67,6 +67,18 @@ def song_data(song: Wanted) -> dict:
     return {"id": song_id(song), "artist": ", ".join(song.artists), "album": song.album, "title": song.title, "seconds": song.duration}
 
 
+def as_wanted(song: dict) -> Wanted:
+    """The song of a `song_data`. Its first artist is in the ID, so a comma in that name does no harm."""
+    first = song["id"].removesuffix(f" / {song['album']} / {song['title']}")
+    others = song["artist"].removeprefix(first).split(", ")
+    return Wanted(song["title"], [first, *filter(None, others)], song["album"], song["seconds"], "")
+
+
+def found_data(results: list[tuple[Wanted, Track | None, str]]) -> list[dict]:
+    """The songs that the library has, for programs: with their number there, and how they were found."""
+    return [song_data(song) | {"item": track.item, "how": how} for song, track, how in results if track]
+
+
 @dataclass
 class Track:
     title: str
@@ -457,8 +469,7 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         status = f"{'would be ' if dry_run else ''}{change}"
 
     missing = [song for song, track, _ in results if not track]
-    records.data(file=str(output), change=change, missing=list(map(song_data, missing)),
-                 found=[song_data(song) | {"item": track.item, "how": how} for song, track, how in results if track])
+    records.data(file=str(output), change=change, missing=list(map(song_data, missing)), found=found_data(results))
     print(f"\nPlaylist {status}: {output}\n{len(matched)} of {len(wanted)} track(s) found in the library.",
           flush=True)
     show_missing(missing)
@@ -507,7 +518,8 @@ def recommended(lists: dict[str, list[Wanted]], library: Path, library_db: Path,
                     write_whole(path, texts[path])
                 folder.mkdir(exist_ok=True)
                 write_missing_lists(folder, name, missing)
-            records.data(playlists=[{"name": name, "file": str(path) if path in texts else None, "missing": list(map(song_data, missing))}])
+            records.data(playlists=[{"name": name, "file": str(path) if path in texts else None, "missing": list(map(song_data, missing)),
+                                     "found": found_data(results)}])
     except OSError as exc:
         raise Failed(f"cannot write the playlists: {exc}") from exc
     return 0
