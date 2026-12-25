@@ -243,10 +243,13 @@ def test_a_dry_run_says_what_would_be(tmp_path, tunedex, monkeypatch):
             (("album", "remove", folder), {"removed": [str(folder)]}), (("album", "rematch", folder, "--release", GROUP), {"album": other}),
             (("replaced", "--restore", "Art/Old"), {"restored": ["Art/Old/1.flac"]}), (("replaced", "--delete", "Art/Old"), {"deleted": ["Art/Old/1.flac"]}),
             (("backup", "--restore", tmp_path / "b.zip"), {"file": str(tmp_path / "b.zip")}),
-            (("playlist", tmp_path / "p.csv"), {"file": str(tmp_path / "lib/p.m3u8"), "missing": []}),
+            (("playlist", tmp_path / "p.csv"), {"file": str(tmp_path / "lib/p.m3u8"), "change": "created", "missing": [], "found": [FOUND | {"seconds": None}]}),
             (("lyrics",), {"word": 0, "line": 1, "plain": 0, "none": 0, "kept": 0})):
         result, *_ = tunedex(*words, "--dry-run")
         assert (result["outcome"], result["data"]) == ("ok", data | {"dry_run": True}), words
+
+
+FOUND = {"id": "Art / Alb / One", "artist": "Art", "album": "Alb", "title": "One", "seconds": 1, "item": 1, "how": "title"}
 
 
 def test_backup_playlist_diff_and_hires(tmp_path, tunedex, monkeypatch):
@@ -255,8 +258,15 @@ def test_backup_playlist_diff_and_hires(tmp_path, tunedex, monkeypatch):
     assert result["data"] == {"file": str(tmp_path / "b.zip"), "dry_run": False} and (tmp_path / "b.zip").exists()
     (tmp_path / "p.csv").write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"One","Art","Alb","1000"\n"Absent","Art","Alb","1000"\n')
     result, *_ = tunedex("playlist", tmp_path / "p.csv")
-    assert result["data"] == {"dry_run": False, "file": str(tmp_path / "lib/p.m3u8"), "missing": [
-        {"id": "Art / Alb / Absent", "artist": "Art", "album": "Alb", "title": "Absent", "seconds": 1}]}
+    data = {"dry_run": False, "file": str(tmp_path / "lib/p.m3u8"), "change": "created", "missing": [
+        {"id": "Art / Alb / Absent", "artist": "Art", "album": "Alb", "title": "Absent", "seconds": 1}], "found": [FOUND]}
+    assert result["data"] == data
+    (tmp_path / "p.csv").write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Three","Art","Mine","1000"\n"Ones","Art","Alb","1000"\n')
+    result, *_ = tunedex("playlist", tmp_path / "p.csv", "--dry-run")
+    assert result["data"]["change"] == "updated" and [(song["title"], song["item"], song["how"]) for song in result["data"]["found"]] == [("Three", 3, "title"), ("Ones", 1, "close title")]
+    tunedex("playlist", tmp_path / "p.csv", "--yes")
+    result, *_ = tunedex("playlist", tmp_path / "p.csv", "--dry-run")
+    assert result["data"]["change"] == "same"
     noise(tmp_path / "old/Art/Alb/1.flac", 24, title="One", track=1, album="Alb")
     noise(tmp_path / "old/Art/Theirs/1.flac", 16, title="Four", track=1, album="Theirs")
     result, *_ = tunedex("diff", tmp_path / "old")

@@ -33,3 +33,9 @@ A file that cannot be read is left out. Another folder: 400.
 
 `GET` with the query of `/audio` gives `{"lines": [{"at": SECONDS or null, "parts": [[SECONDS or null, TEXT], …]}, …]}`, from the tags of the file. No lyrics, or tags that cannot be read: no lines.
 A line without parts is a pause. What `/audio` refuses is 404 here too.
+
+# Contract: `/api/playlist`
+
+`POST {"filename", "content"}` with a CSV of Exportify gives the `data` of `tunedex playlist CSV --dry-run --json`, with `name`, and with `search`, a link to a shop, for each missing song. Makes no playlist.
+`POST {}` checks the last good one again; `{"name": ""}` if there is none. A file that is not from Exportify: 400, and the last one stays.
+`run` with `{"tool": "playlist", "checked": true}` makes that playlist. `{"tool": "download", "playlist": true, "songs": [ID, …]}` gets songs of it, and keeps them, so that the download can be tried again when another playlist is checked.

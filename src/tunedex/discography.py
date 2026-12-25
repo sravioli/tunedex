@@ -28,7 +28,16 @@ from requests.exceptions import RequestException
 from beetsplug.quality_upgrade import quality
 
 from . import records, soulseek, strays
-from .config import WAITING, Failed, missing_list, organizer_data_dir, user_setting, verdicts_path, write_whole
+from .config import (
+    WAITING,
+    Failed,
+    missing_list,
+    organizer_data_dir,
+    playlist_songs,
+    user_setting,
+    verdicts_path,
+    write_whole,
+)
 from .playlist import Wanted, search_words, song_id, title_key
 from .scan import DISC_FOLDER, albums_of, audio_files
 from .soulseek import Copy, SlskdError, is_vinyl, names, printable
@@ -370,12 +379,12 @@ def hide(library: Path, library_db: Path, names: list[str], wanted: bool) -> int
 
 
 def songs_known(library: Path, library_db: Path, items=None) -> dict[str, Wanted]:
-    """The songs that a download may name, by ID: those that the last search found missing, and the suspect ones.
+    """The songs that a download may name, by ID: those that the last search found missing, those asked for from a playlist, and the suspect ones.
     `items`: the songs of the library, if they were read already."""
     if items is None:
         items = list(Library(str(library_db), directory=str(library)).items()) if library_db.exists() else []
-    path = missing_list(library_db)
-    songs = (soulseek.songs_of(path, items) if items and path.exists() else []) + soulseek.suspects_of(
+    lists = [path for path in (missing_list(library_db), playlist_songs(library_db)) if items and path.exists()]
+    songs = [song for path in lists for song in soulseek.songs_of(path, items)] + soulseek.suspects_of(
         items, Verdicts(verdicts_path(library_db)).entries)
     return {song_id(song): song for song in songs}
 

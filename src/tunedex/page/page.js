@@ -113,8 +113,8 @@ function turn(w) {
 const front = id => `https://coverartarchive.org/release-group/${encodeURIComponent(id)}/front-250`;
 // A download as the lists show it: an album has the ID of its release group.
 function shownDownload(id, d) {
-  const s = d.songs ? null : songBy(id), a = s && albumOf(s.artist, s.album);
-  return {title: by(d.title, d.songs ? d.artist : s?.artist), words: [d.songs ? d.artist : s?.artist, d.title].filter(Boolean).join(' '), art: d.songs ? /^[0-9a-f-]{36}$/.test(id) ? front(id) : '' : a ? cover(a) : ''};
+  const s = d.songs ? null : songBy(id), a = s && albumOf(s.artist, s.album), artist = d.songs ? d.artist : s?.artist || id.split(' / ')[0]; // A song of a playlist is in no list.
+  return {title: by(d.title, artist), words: [artist, d.title].filter(Boolean).join(' '), art: d.songs ? /^[0-9a-f-]{36}$/.test(id) ? front(id) : '' : a ? cover(a) : ''};
 }
 const broken = () => downloads.error ? [] : Object.entries(downloads).filter(([, d]) => failed(d));
 const retryOf = ([id, d]) => { const {title, art} = shownDownload(id, d); return {...(d.songs ? {tool: 'repair', albums: [id]} : {tool: 'download', songs: [id]}), title, art}; };
@@ -312,6 +312,7 @@ const pages = {
 
   settings(tab = '') {
     if (tab === 'duplicates') return duplicates();
+    if (tab === 'playlist') return playlist();
     const top = head('Settings', '', tabs('Settings', [['', '#settings', 'General'], ['tools', '#settings/tools', 'Tools'], ['files', '#settings/files', 'Files made here']], tab)) + waitNote();
     return top + (tab === 'tools' ? tools() : tab === 'files' ? files() : general());
   },
@@ -443,6 +444,36 @@ function duplicates() {
   }).join('')}</div><p class="muted">Removed files go to the Inbox, under Replaced files. You can restore them from there.</p>`;
 }
 
+// The playlist that was checked last. tunedex keeps it, so it can be checked again after an import.
+let checked = null;
+async function checkPlaylist(file) {
+  const before = file ? {name: file.filename} : checked || {name: ''}, mine = checked = {...before, loading: true, error: ''};
+  draw();
+  let found;
+  try { found = await call('/api/playlist', file || {}); } catch (error) { found = {...before, error: error.message}; }
+  if (checked === mine) { checked = {...found, loading: false}; draw(); }
+}
+function playlist() {
+  const {name, loading, error, missing, found, change} = checked || {name: '', loading: true}, get = hasKey();
+  const choose = variant => button(missing ? 'Choose another file' : 'Choose file', variant, 'data-choosecsv', loading);
+  const top = (title, about, actions = '') => `<a class="back" href="#settings/tools">${icon('back')}Tools</a>` + head(title, about, actions);
+  if (error) return top(e(name || 'Playlist'), '') + note('The playlist cannot be checked', e(error), choose('outline'));
+  if (loading && !missing) return top(e(name || 'Playlist'), '') + '<p class="muted" role="status">Looking for the songs in your library…</p>';
+  if (!missing) return top('Playlist', '') + empty('library', 'No playlist checked yet', 'Export a playlist from Spotify at <a class="inline" target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', choose('primary'));
+  const here = new Map(state.albums.flatMap(a => a.songs.map((s, i) => [s.id, [a, s, i]]))), once = songs => [...new Map(songs.map(s => [s.id, s])).values()];
+  const lacks = once(missing), close = once(found.filter(s => s.how === 'close title')), sure = found.filter(s => s.how !== 'close title');
+  const wantIt = (songs, title, label, variant) => ask({tool: 'download', playlist: true, songs: songs.map(s => s.id), title, art: ''}, label, variant);
+  const coming = s => downloads[s.id] && !failed(downloads[s.id]), left = lacks.filter(s => !coming(s) && !requested(s.id));
+  const have = (s, about, more = '') => { const [a, song, i] = here.get(s.item) || []; return a ? item(cover(a), song.title, about(a, song), hear(songsIn(a)[i]) + more, 'muted', by(song.title, song.artist || a.artist)) : item('', s.title, 'No longer in your library'); };
+  return top(e(name), `${found.length} of ${plural(found.length + missing.length, 'song')} ${found.length === 1 ? 'is' : 'are'} in your library`,
+      `<div class="actions">${choose('ghost')}${button('Check again', 'outline', 'data-checkagain', loading)}${change === 'same' ? '' : button(change === 'updated' ? 'Update playlist' : 'Make playlist', 'primary', 'data-makeplaylist', busy() || loading || !found.length)}</div>`)
+    + waitNote() + (change === 'same' ? '<p class="muted">The playlist in your library folder is up to date.</p>' : '') + (lacks.length ? noKey() : '')
+    + section('Not in your library', '', lacks.map(s => item('', by(s.title, s.artist), e(downloads[s.id] ? progress(downloads[s.id]) : s.album), searchFor(s.search) + (get && !coming(s) ? wantIt([s], by(s.title, s.artist), 'Download', 'outline') : ''))),
+      get && left.length > 1 ? wantIt(left, `${plural(left.length, 'song')} of ${name}`, `Download all ${left.length}`, 'outline') : '')
+    + section('Similar title', 'Listen to check that it is the right song', close.map(s => have(s, a => e(`${by(a.album, a.artist)} · the playlist has “${s.title}” by ${s.artist}`), get && !coming(s) ? wantIt([s], by(s.title, s.artist), 'Download the right one', 'outline') : '')))
+    + section('In your library', '', sure.map(s => have(s, (a, song) => `${e(`${by(a.album, a.artist)} · ${song.quality}`)}${song.notes.length ? ' · <span class="warn">Suspect</span>' : ''}`)));
+}
+
 // The searches that run and wait, then the downloads, then the folders that still grow.
 function onTheWay() {
   const asked = (request, status, actions) => item(request.art || '', request.title || 'Download', status, actions);
@@ -504,7 +535,7 @@ function tools() {
     ${tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.')))}
     ${tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], '')))}
     ${tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
-    + tool('playlist', 'Playlist from Spotify', 'Export the playlist at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', [['yes', 'Update it if it exists']], 'Choose file', '<input type="file" id="csv" accept=".csv" hidden>')
+    + tool('playlist', 'Check a playlist from Spotify', 'Shows which of its songs are in your library, to hear them, download the others or make the playlist. Export it at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here. <a class="inline" href="#settings/playlist">See the last one</a>', [], 'Choose file')
     + tool('smart', 'Smart playlists', 'Songs of the last 30 days, 24-bit songs and one list for each genre. They stay up to date after each import, until you delete them from the library folder.', [], 'Make')
     + tool('listenbrainz', 'Playlists from ListenBrainz', state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.', [['yes', 'Also replace a playlist of mine that has the same name']], 'Make')
     + tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make')
@@ -555,6 +586,7 @@ function draw() {
     document.title = `${$('view').querySelector('h1')?.textContent || 'tunedex'} · tunedex`;
     if (!first) { scrollTo(0, top); $('view').focus({preventScroll: true}); }
     if (page === 'discover' && !state.setup) loadMusic();
+    if (location.hash === '#settings/playlist' && !state.setup && !checked?.loading) checkPlaylist(); // The library may have changed.
   }
 }
 // A redraw makes new elements: give the focus back to the one that stands for the old one.
@@ -1185,6 +1217,13 @@ document.addEventListener('click', async event => {
     draw();
   }
   else if ('getmany' in d) getAlbums();
+  else if ('choosecsv' in d) $('csv').click();
+  else if ('checkagain' in d) checkPlaylist();
+  else if ('makeplaylist' in d) {
+    const yes = checked.change === 'updated';
+    if (yes && !await sure(`Update the playlist “${checked.name}”?`, 'It is in your library folder already. It gets the songs that are found now, in the order of the file.', 'Update')) return;
+    if (await run({tool: 'playlist', checked: true, yes})) openLog();
+  }
   else if ('findmissing' in d) run({tool: 'missing'}, plural(state.albums.length, 'album'));
   else if ('check' in d) { if (await run({tool: 'check'}, plural(state.albums.length, 'album'))) openLog(); }
   else if (d.forget) { const key = d.forget === 'slskd_key'; if (await sure(key ? 'Delete the slskd key?' : 'Delete the Genius token?', key ? 'Downloads from Soulseek stop working until you add a key.' : 'Genius is then no longer a source of lyrics.', 'Delete', 'danger')) saveSettings({[d.forget]: ''}); }
@@ -1216,7 +1255,8 @@ document.addEventListener('change', async event => {
   if (!file) return;
   const content = await file.text();
   event.target.value = ''; // The same file can be chosen again.
-  if (await run({tool: 'playlist', ...options('playlist'), filename: file.name, content})) openLog();
+  checkPlaylist({filename: file.name, content});
+  location.hash = '#settings/playlist';
 });
 let typing;
 document.addEventListener('compositionend', event => { if (['find', 'inbox'].includes(event.target.id)) { form[event.target.id] = event.target.value; draw(); } });
