@@ -12,7 +12,7 @@ While you have no library, the page shows only a setup screen. It saves everythi
   <img src="../.github/assets/library/dark.png" alt="The Library section: a grid of album covers, with a search field, filters and a menu for groups" width="1920">
 </picture>
 
-Your albums are here, with search, filters and groups.
+Your albums are here, with search, filters and groups. Point at a cover to play the album from there.
 
 ### An album
 
@@ -27,7 +27,7 @@ wrong match, or remove the album.
 ### Needs attention
 
 This filter lists the suspect songs with their spectrum, the missing songs, the albums under 24-bit, and what you hid
-there.
+there. The search field works here too. A long list begins with 200 rows, and "Show all" adds the rest.
 
 "It's fine" on a suspect song tells tunedex to treat the song as genuine. [Fake quality](library.md#fake-quality)
 explains why a song is suspect.

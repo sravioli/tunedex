@@ -295,6 +295,18 @@ def test_a_long_list_begins_with_its_first_rows():
     assert "Show all 251" not in Names(whole).found and whole.count('<div class="item">') == 251
 
 
+def test_a_search_in_needs_attention():
+    some, none = page("form.find = 'DRONES'; const some = pages.library('attention'); form.find = 'zzz'; return [some, pages.library('attention')];")
+    assert "Drones by Muse" in some and "Showbiz" not in some and "Get copies of all" not in some  # "All" would be more than what is shown.
+    assert "Nothing fits" in none and "Nothing needs attention" not in none
+    assert "1 of 3 albums" in page("form.find = 'drones'; return pages.library('');")
+
+
+def test_unsaved_changes_are_said():
+    before, after = page("const before = pages.settings(); edited.add('set-old'); return [before, pages.settings()];")
+    assert "Unsaved changes" not in before and "Unsaved changes" in after
+
+
 def test_a_month_keeps_its_capital():
     assert page("return [within(1e9), within(Date.now() / 1000)].map(text => text.split(' at ')[0]);") == ["9 September 2001", "today"]
 

@@ -14,7 +14,7 @@ svg.icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-w
 svg.icon:has(use[href="#i-running"]){animation:turn 1s linear infinite}
 .text>span .icon,.album .icon,.what .icon,.badge .icon{width:14px;height:14px;display:inline-block;vertical-align:-2px;margin-inline-end:6px}.badge .icon{width:12px;height:12px;margin-inline-end:0}.album .art .icon{width:40px;height:40px;margin:0}
 .btn[data-tone=danger]{color:var(--destructive)}
-:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+:focus-visible,.btn:focus-visible,nav.tabs>a:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 
 html{--bar:0px}html:has(#player:not([hidden])){--bar:89px;scroll-padding-bottom:100px} /* The height of the player. */
 #side{position:sticky;z-index:4;top:0;height:calc(100dvh - var(--bar));overflow:auto;display:flex;flex-direction:column;gap:4px;padding:12px 8px;background:var(--sidebar)}
@@ -61,22 +61,28 @@ nav.tabs small{font-size:12px;line-height:16px;font-weight:400}
 
 .group{display:grid;gap:14px;content-visibility:auto;contain-intrinsic-size:auto 300px;margin:-4px;padding:4px}
 /* Many albums in one group: each card is skipped by itself while it is off the screen. */
-.group.long{content-visibility:visible}.group.long .covers{gap:16px 17px;margin:-4px}.group.long .album{content-visibility:auto;contain-intrinsic-size:auto 260px;padding:4px}
+.group.long{content-visibility:visible}.group.long .covers{gap:16px 17px;margin:-4px}.group.long .tile{content-visibility:auto;contain-intrinsic-size:auto 260px;padding:4px}
 .title{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
 .title .muted{flex:1}.group .title .muted{flex:none}
 .covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:24px 25px}
 .album{display:grid;gap:10px;align-content:start;text-align:start;border-radius:8px;width:100%}
 button.album{cursor:pointer}button.album:disabled{cursor:default}
 .album>span:last-child{display:grid;gap:2px;overflow-wrap:anywhere}.album b{font-weight:500}
+/* The play button of a cover: under the pointer, and while it plays. */
+.tile{position:relative;container-type:inline-size;display:grid}.play{position:absolute;top:calc(100cqw - 44px);right:8px;border-radius:50%;opacity:0;transition:opacity .12s;box-shadow:0 2px 8px rgb(0 0 0/.3)}.play .icon{fill:currentColor}.play:active{translate:none}
+.tile:hover .play,.play[data-on]{opacity:1}.group.long .play{top:calc(100cqw - 40px);right:12px}@media(hover:none){.play:not([data-on]){display:none}}
 .art{position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;border-radius:8px;background:var(--muted);color:var(--muted-foreground)}
 .art svg{width:40px;height:40px;stroke-width:1.75}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.release-card .album{position:relative}.tick{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);opacity:0;scale:.7;transition:opacity .12s,scale .12s var(--ease)}.tick .icon{margin:0}[aria-pressed=true]>.tick{opacity:1;scale:1}
+@media(hover:hover){[aria-pressed=false]:hover>.tick{opacity:.55;scale:1}}
+.head.chosen{position:sticky;z-index:2;top:0;margin:-12px 0;padding:12px 0;background:var(--background)}
 .album[aria-pressed=true] .art::after{content:"";position:absolute;inset:0;border:3px solid var(--primary);border-radius:inherit}
 a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-underline-offset:3px}
 
 .section{display:grid;gap:12px}
 .item{gap:8px 14px;padding:14px 16px;border-color:var(--border);border-radius:8px;flex-wrap:wrap}
-.item>.art{width:48px;flex:none;border-radius:6px}.item>.art svg{width:20px;height:20px;stroke-width:2}
+.item>a{flex:none}.item b a:hover{text-decoration:underline;text-underline-offset:3px}.item>.art,.item>a>.art{width:48px;flex:none;border-radius:6px}.item>.art svg,.item>a>.art svg{width:20px;height:20px;stroke-width:2}
 .item>.text{flex:1 1 260px;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.item b{font-weight:500}
 .item>.actions,.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .item>.actions{justify-content:flex-end;margin-inline-start:auto} /* Below the text where there is no room beside it. */
@@ -102,7 +108,7 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 .songs td{padding:10px 8px;vertical-align:top;color:var(--muted-foreground);white-space:nowrap}
 .songs td:first-child{width:36px;text-align:end}.songs td:nth-child(2){color:var(--foreground);white-space:normal;overflow-wrap:anywhere}
 .songs td:last-child{text-align:end}.songs .warn,.songs .badge{font-weight:500}
-.songs:not(.names) td:nth-child(2){width:100%}.songs:not(.names) td:nth-child(4){min-width:58px}.songs.names td:last-child{white-space:normal}.songs td.lost,.songs tr:has(.lost){color:var(--muted-foreground)}
+.songs:not(.names) td:nth-child(2){width:100%}.songs:not(.names) td:nth-child(4){min-width:58px}.songs.names td:last-child{white-space:normal}.songs td.warn{color:var(--warning)}.songs td.lost,.songs tr:has(.lost){color:var(--muted-foreground)}
 .release{display:grid;gap:12px;padding:16px;background:var(--card);border:1px solid var(--border);border-radius:10px}
 .release>div{display:flex;flex-wrap:wrap;gap:14px;align-items:center}.release .art{width:64px;border-radius:6px}.release .art svg{width:24px;height:24px}
 .release .text{flex:1 1 240px;display:grid;gap:3px}
@@ -115,7 +121,7 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 .tool{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:16px;border:1px solid var(--border);border-radius:10px}
 .tool>svg{width:20px;height:20px;align-self:flex-start;color:var(--muted-foreground)}.tool>div:nth-of-type(1){flex:1 1 320px;display:grid;gap:4px}.tool h3{font-size:14px;line-height:20px}
 .options{display:flex;flex-wrap:wrap;gap:8px 20px;padding-top:8px}.options label{display:flex;gap:8px;align-items:center;cursor:pointer}
-.tool .field{max-width:480px}.tool p a{text-decoration:underline;text-underline-offset:3px}
+.tool>.btn{min-width:88px}.tool .field{max-width:480px}.tool p a{text-decoration:underline;text-underline-offset:3px}
 .empty{flex:1;min-height:60vh;gap:16px}.empty>header{gap:6px;max-width:400px}.empty h2{font-size:16px;line-height:24px}
 .empty>header>p{text-wrap:pretty;line-height:20px}.empty>.actions{flex-direction:row;justify-content:center;width:auto}.empty figure{margin:0 0 10px}.empty figure svg.icon{width:20px;height:20px}
 
@@ -156,6 +162,9 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 .face{width:56px;border-radius:50%;flex:none}.face svg{width:24px;height:24px}.head.artist>div:first-of-type{flex:1 1 240px;display:grid;gap:4px}
 .release-card{display:grid;gap:6px;align-content:start;justify-items:start}
 .songs-link,.inline{color:var(--muted-foreground);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.songs-link{font-size:13px}
+/* Save stays in view while something is not saved. */
+@media(min-width:768px){.save.unsaved{position:sticky;z-index:2;bottom:var(--bar);margin:-12px 0;padding:12px 0;background:var(--background);border-top:1px solid var(--border)}}.save b{font-weight:500;color:var(--foreground)}
+.pick:has(>:checked)>.item{border-color:var(--foreground)}
 .pick{display:flex;gap:14px;align-items:center}.pick>.item{flex:1;min-width:0}
 .inner{display:grid;border-top:1px solid var(--border);margin:0 -16px -14px;padding:4px 16px;flex:0 0 calc(100% + 32px)}
 .inner>div{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:8px 0 8px 62px}.inner>div+div{border-top:1px solid var(--border)}
@@ -184,7 +193,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   main{padding:20px 16px 160px;gap:16px}
   .head{gap:16px}.head>.search{width:100%}.head>div:first-child{flex-basis:100%}.library>div:first-child p{display:none}
   .covers{grid-template-columns:1fr 1fr;gap:20px}
-  .item>.text{flex-basis:calc(100% - 80px)}.item>.actions{flex-basis:100%}.note>div:nth-of-type(1){flex-basis:calc(100% - 40px)}
+  .tool{gap:12px 14px}.tool>svg+div:nth-of-type(1){flex-basis:calc(100% - 40px)}.item>.text{flex-basis:calc(100% - 80px)}.item>.actions{flex-basis:100%}.note>div:nth-of-type(1){flex-basis:calc(100% - 40px)}
   .columns>:first-child,.columns>.panel{flex:1 1 100%}.top>.art{width:169px}.top>div{flex-basis:100%}
   .brand{display:none}
   #side{position:fixed;z-index:4;inset:auto 0 0;height:auto;padding:0;gap:0;flex-direction:column-reverse;overflow:visible}
@@ -200,6 +209,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   #activity .who{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .btn,.input:not([type=checkbox]),.select,.field>:is(input,select){min-height:40px}#player .btn[data-size=icon]{min-width:40px}.options label{min-height:40px}.head>form,.head>form .search{width:100%}nav.tabs{height:46px}nav.tabs>a{height:40px;padding:9px}
   .songs-link,.inline,.back{min-height:40px}.more>summary{padding:10px 0}
+  #activity .btn{gap:0;min-width:40px;padding:0;font-size:0}#activity .btn .icon{margin:0}#activity .btn:not(:has(.icon)){font-size:14px;padding:0 8px} /* One line: the names stay for a screen reader. */
   #activity .queue{font-size:12px;line-height:16px}#activity div:last-child{padding:0}
   #notice{inset:auto 16px 150px;width:auto;max-width:none}#notice span{flex:1}
   .title{flex-wrap:wrap}.title h2{flex:1}.title .muted{order:3;flex-basis:100%}
