@@ -29,7 +29,7 @@ from test_config import as_words, wrong_values
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
 from test_tunedex import flac, noise
 
-from tunedex import auto, cli, config, discography, discover, importer, playlist, records, replaced, setup, ui
+from tunedex import auto, check, cli, config, discography, discover, importer, playlist, records, replaced, setup, ui
 from tunedex.fields import open_library
 
 
@@ -132,6 +132,7 @@ def test_the_page_has_a_text_for_every_name():
         table = re.search(rf"^const {name} = \{{(.*?)\}};", script, re.MULTILINE | re.DOTALL)[1]
         return {quoted or plain for quoted, plain in re.findall(r"(?:'([^']+)'|(?<![\w'])(\w+)): ?(?=[\['])", table)}
     assert set(records.PROBLEMS) <= keys("PROBLEMS")
+    assert {check.FOREIGN, check.LEFT} <= keys("WARNINGS")
     assert keys("ENDS") == set(records.ENDS)
     assert set(records.STEPS) - {"song", "album"} <= keys("STEPS") | keys("ENDS") | keys("AFTER")
 
@@ -470,6 +471,31 @@ def test_the_results_stay_for_their_pages(person):
     for outcome in ("failed", "stopped"):  # Not complete.
         keep({"outcome": outcome, "data": {"checked": 0, "warnings": []}})
     assert site.state()["results"]["check"] == found
+
+
+def test_a_changed_sound_that_is_fine(person, monkeypatch):
+    site, asked = opened(person), []
+    monkeypatch.setattr(ui, "call", lambda *words: asked.append(words))
+    kinds = [{"kind": check.FOREIGN, "path": "Art/1.flac", "text": ""}, {"kind": check.FOREIGN, "path": "Art/2.flac", "text": ""}, {"kind": check.LEFT, "path": "Art/1.flac", "text": ""}]
+    site.keep_result("check")({"outcome": "ok", "data": {"checked": 2, "warnings": kinds}})
+    with served(site) as ask:
+        assert ask("/api/ok", {"path": str(site.library / "Art/1.flac"), "ok": True})[0] == 200
+    assert asked == [("check", site.named, f"--fine={site.library / 'Art/1.flac'}")] and site.state()["results"]["check"]["warnings"] == kinds[1:]
+
+
+def test_damaged_folders(person, monkeypatch):
+    site, asked = opened(person), []
+    far = person / "far"
+    far.mkdir()
+    (far / "1.flac").touch()
+    importer.find_damage([person / "in/A", far], site.library_db, keep=True)  # Empty files.
+    rows = {row["name"]: row["damaged"] for row in site.state()["waiting"]}
+    assert rows == {"A": ["1.flac"], "B": [], "far": ["1.flac"]} and site.waiting_folder(str(far)) == far
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **_: asked.extend(commands))
+    site.start_import({"folders": [str(person / "in/A")], "damaged": True})
+    site.start_tool({"tool": "clean", "dry-run": True})
+    site.start_tool({"tool": "clean"})
+    assert "--damaged" in asked[0] and [command[2:] for command in asked[1:]] == [["--clean", "--dry-run"], ["--clean", "--yes"]]
 
 
 def test_a_failed_search_does_not_say_that_there_are_no_duplicates(person, monkeypatch):

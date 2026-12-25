@@ -553,7 +553,7 @@ def test_a_preview_of_a_chosen_release_asks_nothing(places, monkeypatch, capsys)
     """As the import: the person has chosen already."""
     seen = []
     monkeypatch.setattr(importer, "run_beets", lambda command: seen.append((command, Path(command[command.index("-c") + 1]).read_text())) or 0)
-    assert run(monkeypatch, "import", places["in"] + "/Muse/Drones", "--release", places["ID"], "--dry-run") == 0
+    assert run(monkeypatch, "import", places["in"] + "/Muse/Drones", "--release", places["ID"], "--dry-run", "--damaged") == 0  # Its files are empty.
     (command, settings), (move, _) = seen
     assert places["ID"] in command and places["in"] + "/Muse/Drones" in command and "--pretend" in move
     assert "quiet: yes" in settings and "strong_rec_thresh: 1.0" in settings and "copy: no" in settings and "write: no" in settings

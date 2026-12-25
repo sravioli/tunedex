@@ -17,7 +17,7 @@ def message(imported: int, waiting: int, failed: bool) -> str:
     if imported:
         parts.append(f"Added music to {imported} album{'s' * (imported != 1)}")
     if waiting:
-        parts.append(f"{waiting} folder{'s' * (waiting != 1)} not imported: choose the match in tunedex ui")
+        parts.append(f"{waiting} folder{'s' * (waiting != 1)} not imported: see the Inbox in tunedex ui")
     if failed:
         parts.append("There were problems, see the log")
     return ". ".join(parts)

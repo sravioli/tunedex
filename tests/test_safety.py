@@ -135,7 +135,8 @@ def test_a_dry_run_finds_what_would_fail(shelf, tmp_path):
 @pytest.mark.parametrize("command", [["album", "remove", "{folder}", "--library={root}", "--yes"], ["dedupe", "--library={root}", "--yes"],
                                      ["import", "{source}", "--library={root}", "--auto", "--no-lyrics"], ["lyrics", "--library={root}"],
                                      ["album", "rematch", "{folder}", "--library={root}", "--release=1c9f1380-2516-4fc9-a3e6-f9f61941d090"],
-                                     ["replaced", "--library={root}", "--restore=Old"], ["check", "--library={root}"]])
+                                     ["replaced", "--library={root}", "--restore=Old"], ["check", "--library={root}"],
+                                     ["check", "--library={root}", "--clean", "--yes"]])
 def test_nothing_changes_while_the_drive_is_not_there(shelf, tmp_path, command):
     root, db, folder = shelf
     root.rename(tmp_path / "unplugged")

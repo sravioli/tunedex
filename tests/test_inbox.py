@@ -186,3 +186,84 @@ def test_clearing_after_an_import(imported, monkeypatch, capsys):
     monkeypatch.setattr(soulseek, "connect", lambda: (_ for _ in ()).throw(soulseek.SlskdError("off")))
     inbox.clear_after_import(imported.library, imported.db, [imported.source])
     assert "Cannot clear the imported downloads: off" in capsys.readouterr().err
+
+
+# ---- Damaged songs
+
+@pytest.fixture
+def damaged(tmp_path, monkeypatch, capfd):
+    """Four albums: a cut FLAC, a cut MP3 on its second disc, one that is fine, and a cut one outside of the sources."""
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    source, root = tmp_path / "in", tmp_path / "lib"
+    config.save_user_settings({"library": str(root), "source": str(source)})
+    for name in ("Art/Flac/1.flac", "Art/Flac/2.flac", "Art/Mp3/CD 1/1.mp3", "Art/Mp3/CD 2/2.mp3", "Art/Fine/1.flac", "Far/1.flac"):
+        album = name.split("/")[-2] if "Mp3" not in name else "Mp3"
+        noise((source if name.startswith("Art") else tmp_path) / name, seconds=3, title=Path(name).stem, track=int(Path(name).stem), album=album)
+    for path in (source / "Art/Flac/2.flac", tmp_path / "Far/1.flac"):
+        path.write_bytes(path.read_bytes()[:-30000])
+    cut = source / "Art/Mp3/CD 2/2.mp3"
+    data = bytearray(cut.read_bytes())
+    data[-9000:-4000] = b"\xff" * 5000
+    cut.write_bytes(data[:-1000])
+    tested, decode = [], importer.decode_error
+    monkeypatch.setattr(importer, "decode_error", lambda path: tested.append(path.name) or decode(path))
+
+    def run(*arguments):
+        tested.clear()
+        monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, arguments), "--json"])
+        cli.main()
+        out, err = capfd.readouterr()
+        return json.loads(out.splitlines()[-1])["data"], err
+    return SimpleNamespace(source=source, db=config.organizer_library_db(root), far=tmp_path / "Far", run=run, tested=tested, quick=("--as-is", "--no-lyrics", "--no-check"))
+
+
+def test_a_damaged_song_stays_out(damaged):
+    source, db = damaged.source, damaged.db
+    flac, mp3 = str(source / "Art/Flac"), str(source / "Art/Mp3")
+    left = [{"folder": flac, "reason": "damaged", "songs": ["2.flac"]}, {"folder": mp3, "reason": "damaged", "songs": ["CD 2/2.mp3"]}]
+    data, _ = damaged.run("import", source, "--auto", "--dry-run", *damaged.quick)
+    assert data["skipped"] == left and not importer.damage_path(db).exists()
+    data, said = damaged.run("import", source, "--auto", *damaged.quick)
+    assert data["skipped"] == left and [album["album"] for album in data["added"]] == ["Fine"] and len(damaged.tested) == 5
+    assert flac in said and "2.flac: " in said and "--damaged" in said
+    assert set(importer.read_damage(db)) == {flac, mp3}  # The imported one is done.
+    # It stays in the Inbox, and is not read again and again.
+    assert damaged.run("import", source, *damaged.quick)[0] == {"added": [], "skipped": left, "videos": [], "dry_run": False} and not damaged.tested
+    assert damaged.run("inbox")[0]["folders"] == [{"path": flac, "state": "damaged"}, {"path": mp3, "state": "damaged"}]
+    assert (status := damaged.run("status")[0])["damaged"] == 2 and status["waiting"] == status["skipped"] == 0
+    rows = inbox.waiting(db, [source], [])
+    assert [row["damaged"] for row in rows] == [["2.flac"], ["2.mp3"]]
+    # Another copy of the song: only that one is tested.
+    noise(source / "Art/Flac/2.flac", seconds=3, title="2", track=2, album="Flac")
+    assert [row["damaged"] for row in inbox.waiting(db, [source], [])] == [[], ["2.mp3"]]
+    data, _ = damaged.run("import", source, "--auto", *damaged.quick)
+    assert [album["album"] for album in data["added"]] == ["Flac"] and damaged.tested == ["2.flac"]
+    data, _ = damaged.run("import", source, "--auto", "--damaged", *damaged.quick)
+    assert data["skipped"] == [] and [album["album"] for album in data["added"]] == ["Mp3"] and not damaged.tested
+    assert importer.read_damage(db) == {} and damaged.run("inbox")[0]["folders"] == []
+
+
+def test_a_damaged_folder_from_elsewhere_stays_in_the_inbox(damaged):
+    """As the hook of qBittorrent brings it."""
+    damaged.run("import", damaged.far, "--auto", *damaged.quick)
+    assert {"path": str(damaged.far), "state": "damaged"} in damaged.run("inbox")[0]["folders"]
+    noise(damaged.far / "1.flac", title="1", track=1, album="Far")
+    assert {"path": str(damaged.far), "state": "new"} in damaged.run("inbox")[0]["folders"]
+
+
+def test_new_songs_that_are_damaged(damaged):
+    """beets knows the folder already: it must neither forget it nor take the new song for imported."""
+    folder = damaged.source / "Art/Fine"
+    damaged.run("import", damaged.source, "--only", folder, "--auto", *damaged.quick)
+    shutil.copy(damaged.source / "Art/Flac/2.flac", folder / "2.flac")
+    for _ in range(2):
+        data, _ = damaged.run("import", damaged.source, "--only", folder, "--auto", *damaged.quick)
+        assert [one["songs"] for one in data["skipped"]] == [["2.flac"]]
+        assert {"path": str(folder), "state": "damaged"} in damaged.run("inbox")[0]["folders"]
+
+
+def test_a_release_is_imported_whole_or_not(damaged, monkeypatch):
+    monkeypatch.setattr(importer, "run_beets", lambda *_, **__: pytest.fail("the fine folder is not that release"))
+    data, _ = damaged.run("import", damaged.source, "--only", damaged.source / "Art/Flac", "--only", damaged.source / "Art/Fine", "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090")
+    assert {Path(one["folder"]).name: one["songs"] for one in data["skipped"]} == {"Flac": ["2.flac"], "Fine": []}

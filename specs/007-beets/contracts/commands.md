@@ -15,8 +15,8 @@ Exit codes, `--json`, `--yes` and `--dry-run` as in [001](../../001-cli-engine/c
 | `playlist --mix MINUTES` | `--rule QUERY`, `--name NAME` | `file` |
 | `playlist --concert LINK` | From setlist.fm | as `playlist` |
 | `tags --from-files` | Lists what other programs changed; `--yes` takes it over | `changed` |
-| `check` | Also `leftover files` and `sound changed without tunedex`. `--clean` moves leftovers to the trash, after asking | `warnings` |
-| `import` | New: `--damaged` (import them too), `--by-tags`. A SOURCE may be a zip or one song. `skipped` can have the reason `damaged`. From story 9, `--release` also takes the link of a release at Bandcamp or Discogs | as now |
+| `check` | Also `leftover files` and `sound changed without tunedex`. `--clean` does only this: it moves leftovers to the trash, after asking (`--yes`, `--dry-run`). `--fine` also accepts a changed sound | `warnings`; with `--clean`: `removed` |
+| `import` | New: `--damaged` (import them too), `--by-tags`. A SOURCE may be a zip or one song. `skipped` can have the reason `damaged`, then with `songs`. `inbox` has the state `damaged`, and `status` counts it. From story 9, `--release` also takes the link of a release at Bandcamp or Discogs | as now |
 | `album matches` | New: `--also bandcamp`, `--also discogs`; `--song-list` prints the list for MusicBrainz | `matches`: new `reasons` (`[{"name", "share"}]`, largest first, in points of the score), `song_reasons` (`[{"number", "title", "reasons"}]`), `hint` (names of the facts that put it before a near one), `source`; `song_list`, also without `--song-list` |
 | `discography --all` | What the library lacks of all its artists; albums only, `--eps`, `--singles` | `albums` |
 | `server` | Tells the server to look; says if it does not answer | `answered` |

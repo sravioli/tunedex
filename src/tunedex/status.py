@@ -14,7 +14,7 @@ def read(library: Path, library_db: Path, sources: list[Path]) -> dict:
     folders = [folder["state"] for folder in inbox.states(library, library_db, sources, look=False)]
     listed = missing_list(library_db)
     return {
-        "waiting": folders.count("new"), "skipped": folders.count("skipped"),
+        "waiting": folders.count("new"), "skipped": folders.count("skipped"), "damaged": folders.count("damaged"),
         "missing": len(soulseek.songs_of(listed, songs)) if listed.exists() else None,
         "suspect": len(soulseek.suspects_of(songs, Verdicts(verdicts_path(library_db)).entries)),
         "failed_downloads": len(discography.failed(library, library_db, sources, songs)),
@@ -35,6 +35,7 @@ def run(library: Path, library_db: Path, sources: list[Path]) -> int:
     for text, command in (
             (f"Folders to import: {found['waiting']}", "inbox"),
             (f"Albums without a sure match: {found['skipped']}", "import --skipped"),
+            (f"Albums with damaged songs: {found['damaged']}", "inbox"),
             ("Missing songs: Nobody has looked yet", "download --list") if missing is None else (f"Missing songs: {missing}", "download"),
             (f"Songs of suspect quality: {found['suspect']}", "download --suspects"),
             (f"Failed downloads: {found['failed_downloads']}", "download --repair"),

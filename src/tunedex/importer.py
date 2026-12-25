@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from beets.library.exceptions import ReadError
 from reflink import ReflinkImpossibleError, reflink
 
 from . import discography, follow, records, replaced, strays
-from .check import need_drive, run_check
+from .check import decode_error, need_drive, run_check
 from .config import (
     BEET,
     WAITING,
@@ -33,9 +34,11 @@ from .config import (
     user_setting,
     user_sources,
     write_config,
+    write_whole,
 )
 from .lyrics import lyrics_pass
 from .missing import missing_by_album, print_missing_tracks
+from .pool import thread_pool
 from .scan import audio_files, is_video, still_downloading
 
 
@@ -49,6 +52,7 @@ class Options:
     force: bool = False
     fingerprint: bool = False
     partial: bool = False
+    damaged: bool = False
     move: bool = False
     no_lyrics: bool = False
     no_check: bool = False
@@ -127,6 +131,65 @@ def pending_albums(albums: list[Path], library_db: Path) -> tuple[list[Path], li
                               strays.read_contents(contents_path(library_db)))
     new = set(not_imported(albums, library_db.with_suffix(".state.pickle")))
     return more_songs, [album for album in albums if album in new or album in more_songs]
+
+
+def damage_path(library_db: Path) -> Path:
+    """What the test for damage found in the folders that wait: {folder: {song: {"stamp", "error"}}}. So it reads no song twice."""
+    return library_db.with_suffix(".damaged.json")
+
+
+def read_damage(library_db: Path) -> dict[str, dict[str, dict]]:
+    try:
+        return json.loads(damage_path(library_db).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def _stamp(file: Path) -> str:
+    """Another one if the file is another one now; "" if it is gone."""
+    try:
+        stat = file.stat()
+    except OSError:
+        return ""
+    return f"{stat.st_size}/{stat.st_mtime_ns}"
+
+
+def damaged_songs(folder: str, songs: dict[str, dict]) -> dict[str, str]:
+    """Of a folder in `read_damage`: its damaged songs, with the reason. Not those that are other files by now."""
+    return {name: song["error"] for name, song in songs.items() if song["error"] and _stamp(Path(folder, name)) == song["stamp"]}
+
+
+def find_damage(folders: list[Path], library_db: Path, keep: bool) -> dict[Path, dict[str, str]]:
+    """The folders with damaged songs (see `damaged_songs`). Decodes each song that was not tested yet. `keep`: write down what it finds."""
+    if not (shutil.which("flac") or shutil.which("ffmpeg")):
+        return {}
+    known, found, new = read_damage(library_db), {}, []
+    for folder in folders:
+        before = known.get(str(folder), {})
+        found[str(folder)] = songs = {}
+        for name in strays.folder_files(folder):
+            stamp = _stamp(folder / name)
+            if before.get(name, {}).get("stamp") == stamp:
+                songs[name] = before[name]
+            elif not is_video(folder / name):
+                new.append((folder, name, stamp))
+    if new:
+        print(f"\nTesting {len(new)} song(s) for damage...", flush=True)
+    try:
+        with thread_pool(os.cpu_count() or 4) as pool:
+            for (folder, name, stamp), error in zip(new, pool.map(lambda song: decode_error(song[0] / song[1]), new), strict=True):
+                found[str(folder)][name] = {"stamp": stamp, "error": (error or "").partition("\n")[0]}
+    finally:  # A stop keeps what was tested.
+        if keep and new:
+            write_whole(damage_path(library_db), json.dumps({name: songs for name, songs in known.items() if Path(name).is_dir()} | found, indent=0))
+    return {folder: songs for folder in folders if (songs := damaged_songs(str(folder), found[str(folder)]))}
+
+
+def forget_damage(library_db: Path, folders: Iterable[str]) -> None:
+    """These folders are imported."""
+    known = read_damage(library_db)
+    if gone := known.keys() & set(folders):
+        write_whole(damage_path(library_db), json.dumps({name: songs for name, songs in known.items() if name not in gone}, indent=0))
 
 
 def clones(file: Path, destination: Path) -> bool:
@@ -419,6 +482,17 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
     if videos := [file for album in pending for file in sorted(audio_files(album)) if is_video(file)]:
         print(f"\nLeft out, these are videos and not songs ({len(videos)}):", *(f"  {file}" for file in videos), sep="\n")
         records.data(videos=[str(file) for file in videos])
+    damage = {} if options.damaged else find_damage(pending, library_db, keep=not options.dry_run)
+    if damage:
+        # The folders of one release belong together: without the damaged one, another one would stand for the album.
+        left = pending if release else list(damage)
+        print(f"\nNot imported, damaged ({len(left)}). To import them all the same, use --damaged:")
+        for folder in left:
+            print(f"  {folder}", *(f"    {name}: {error}" for name, error in damage.get(folder, {}).items()), sep="\n")
+            records.progress("skip", folder)
+        records.data(skipped=[{"folder": str(folder), "reason": "damaged", "songs": list(damage.get(folder, ()))} for folder in left])
+        albums, pending, more_songs = ([folder for folder in some if folder not in left] for some in (albums, pending, more_songs))
+        contents = {folder: files for folder, files in contents.items() if Path(folder) not in left}
     folders_read = [strays.read_folder(album) for album in pending]
     # Without --auto the user decides on each match.
     known = discography.releases_of(folders_read, library_db) if options.auto and not release and not as_is else {}
@@ -587,6 +661,7 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         waiting = set(not_imported(albums, statefile))
         strays.write_contents(contents_path(library_db), {
             folder: files for folder, files in contents.items() if Path(folder) not in waiting})
+        forget_damage(library_db, (folder for folder in contents if Path(folder) not in waiting))
         unanswered += note_log("\n".join(line for line in log_now().splitlines() if line not in {f"skip {path}" for path in homeless}))
         note_skipped(homeless, "album not in the library")
         records.data(added=albums_added(library_db, destination, import_started))

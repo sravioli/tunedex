@@ -86,6 +86,7 @@ cog check main..HEAD
 | `src/tunedex/backup.py`, `notify.py`          | The `backup` command, and desktop notifications.                                                           |
 | `src/tunedex/lyrics/`                         | Lyrics: the servers, which results are sure (`proof.py`), TTML/QRC to LRC, lyrics tags.                    |
 | `src/tunedex/check.py`, `hires.py`, `diff.py` | The `check`, `hi-res` and `diff` commands.                                                                 |
+| `src/tunedex/care.py`                         | Leftover files, and sound that another program changed.                                                    |
 | `src/beetsplug/`                              | beets plugins, such as `quality_upgrade`, `title_retry` and `more_tags`.                                   |
 
 ## Best practices

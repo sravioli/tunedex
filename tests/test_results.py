@@ -80,7 +80,7 @@ def test_last_steps_of_an_import_report_a_failure(library, tmp_path, monkeypatch
     monkeypatch.setattr(importer, "run_beets", beets)
     monkeypatch.setattr(importer, "not_imported", lambda folders, state: folders)
     monkeypatch.setattr(importer.Item, "from_path", classmethod(lambda cls, path: Item()))
-    args = importer.Options(dry_run=False, force=False, auto=True, move=False, fingerprint=False, partial=False, no_lyrics=True, no_check=True)
+    args = importer.Options(dry_run=False, force=False, auto=True, move=False, fingerprint=False, partial=False, no_lyrics=True, no_check=True, damaged=True)
     assert importer.run([tmp_path / "src"], root, [folder], args, config.organizer_data_dir()) == 1
     assert {"import", "move", "replaygain", "write"} <= set(ran)
 

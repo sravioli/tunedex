@@ -27,6 +27,7 @@ the `.replaced` folder of the library, and [you can put it back](library.md#undo
 | `--dry-run`     | Show the matches and the output paths. Change nothing.                         |
 | `--fingerprint` | Also match by audio fingerprint (AcoustID). This is slower.                    |
 | `--force`       | Import albums again that are already in your library (see below).              |
+| `--damaged`     | Also import folders with damaged songs (see below).                            |
 | `--move`        | Move the files instead of copying them.                                        |
 | `--partial`     | Accept folders that hold only some songs of each album (see below).            |
 | `--only FOLDER` | Import only this album folder of SOURCE. Repeat the option for more folders.   |
@@ -56,6 +57,15 @@ skips the albums without a sure match.
 since then. With `--list`, it only lists the albums.
 
 It takes the same options, except `--auto`, `--notify`, `--also`, `--only`, `--release` and `--as-is`.
+
+### Damaged songs
+
+Before an import, tunedex decodes the songs of the folders that it will import. If a song is damaged, for example cut off,
+the whole folder stays out, and tunedex names the song. The Inbox lists the folder under "Damaged". The other folders are
+imported.
+
+Put a good copy of the song in the folder, and the next import takes it. To import the folder as it is, use `--damaged`, or
+"Import anyway" on the page. tunedex remembers the result, so it does not decode the same files again.
 
 ## Tags
 

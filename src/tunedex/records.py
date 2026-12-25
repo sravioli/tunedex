@@ -35,12 +35,13 @@ _DOWNLOADED = {"asked": [], "not_found": []}
 _CHANGED = {"changed": []}  # The folders, IDs or files whose mark is different now.
 # By form of a command: the keys of its `data`, with what they hold if there is nothing.
 DATA = {
-    "status": {"waiting": 0, "skipped": 0, "missing": None, "suspect": 0, "failed_downloads": 0, "new_releases": None, "auto": False},
+    "status": {"waiting": 0, "skipped": 0, "missing": None, "damaged": 0, "suspect": 0, "failed_downloads": 0, "new_releases": None, "auto": False},
     "import": _IMPORTED | {"dry_run": False},
     "auto": _IMPORTED,
     "check": {"checked": 0, "lyrics": {}, "warnings": []},
     "check --fine": _CHANGED,
     "check --not-fine": _CHANGED,
+    "check --clean": {"removed": [], "dry_run": False},
     "download": _DOWNLOADED,
     "download --list": {"songs": []},
     "download --hide": _CHANGED,

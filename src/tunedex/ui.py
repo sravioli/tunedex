@@ -34,7 +34,7 @@ from mutagen import MutagenError
 from PIL import Image
 
 from . import auto, discography, discover, edit, facts, inbox, query, records, setup, soulseek, strays
-from .check import embedded_cover
+from .check import FOREIGN, embedded_cover
 from .config import (
     CONFIG_PATH,
     PREFERENCES,
@@ -92,7 +92,7 @@ AUDIO_KINDS = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
 MAX_BODY = 32 * 1024 * 1024  # A playlist CSV is the largest.
 
 # What the forms of the page may pass on: per command, its flags and its options with fixed values.
-IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is", "notify")
+IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is", "notify", "damaged")
 TOOLS = {
     "check": (("fast",), {}),
     "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
@@ -112,6 +112,7 @@ TOOLS = {
     "phone": (("push", "dry-run"), {}),
     "smart": ((), {}),
     "clear": (("dry-run",), {}),
+    "clean": (("dry-run",), {}),
     "listenbrainz": (("yes",), {}),
     "download": ((), {}),
     "discography": ((), {}),
@@ -651,6 +652,12 @@ class Site:
                 self.results = self.results | {tool: data | more | {"when": time.time()}}
         return found
 
+    def forget_change(self, path: str) -> None:
+        """The person said that the sound of this song is fine: the last check need not name it any more."""
+        if last := self.results.get("check"):
+            self.results = self.results | {"check": last | {"warnings": [
+                one for one in last["warnings"] if one["kind"] != FOREIGN or str(self.library / one["path"]) != path]}}
+
     def keep_import(self, record: dict) -> None:
         """For `run_commands`: what an import did, for the list of the past ones."""
         data, failed = record["data"], record["outcome"] in ("problems", "failed")
@@ -905,6 +912,8 @@ class Site:
             return self.run_commands(tool, [tool, self.named, *options, *(["--yes"] if "--push" in options else [])])  # The page has asked.
         if tool == "clear":
             return self.run_commands(tool, ["inbox", self.named, "--clear", *(options or ["--yes"])])  # The page has asked.
+        if tool == "clean":
+            return self.run_commands(tool, ["check", self.named, "--clean", *(options or ["--yes"])])  # The page has asked.
         if tool == "smart":
             return self.run_commands(tool, ["playlist", self.named, "--smart"])
         if tool == "listenbrainz":
@@ -1148,7 +1157,7 @@ class Site:
         """A folder of a source, or one that an import skipped. No other folder."""
         folder = Path(name).resolve()
         inside = any(folder.is_relative_to(source.resolve()) for source in self.sources)
-        return folder if name and folder.is_dir() and (inside or Path(name) in inbox.skipped(self.library_db)) else None
+        return folder if name and folder.is_dir() and (inside or Path(name) in (*inbox.skipped(self.library_db), *inbox.damaged(self.library_db))) else None
 
     def folder_songs(self, folders: list[str]) -> list[dict]:
         """The songs of folders that wait to be imported, to hear them first."""
@@ -1421,6 +1430,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     site.trash([str(folder) for folder in body["folders"]])
                 elif self.path == "/api/ok":
                     call("check", site.named, f"--{'fine' if body['ok'] is True else 'not-fine'}={body['path']}")
+                    if body["ok"] is True:
+                        site.forget_change(str(body["path"]))
                 else:
                     return self.json({"error": "not found"}, 404)
                 self.json({"ok": True})
