@@ -8,16 +8,17 @@
   you ask for it.
 - Page: Discover begins with both lists. "Listen" plays previews from Deezer, "Not for me" and "Hide" take one off for good.
 - `tunedex phone`: a smaller copy of the library in a folder, in the quality of the new setting `phone_quality` (Opus 96 to 256, MP3 320, 16-bit
-  FLAC or the original files). Later runs make only what is new or has changed. `--push` sends it to an Android phone by USB. The page has it in Tools.
+  FLAC or the original files). Later runs make only what is new or has changed. `--push` sends it to an Android phone by USB. The page has it in Library, under Maintenance.
 - `tunedex playlist --listenbrainz`: the playlists that ListenBrainz makes for you, from the songs of your library, with a list of those that you lack.
-The new setting `listenbrainz_user` is your name there. The page has it in Tools.
+The new setting `listenbrainz_user` is your name there. The page has it in Playlists.
 - `tunedex playlist --smart`: playlists of the last 30 days, of the 24-bit songs and of each genre, which each import brings up to date.
-- Page: "Check a playlist from Spotify" in Tools, in place of "Playlist from Spotify": which songs of a playlist you have, have under a similar title, or lack,
+- Page: "Check a playlist from Spotify" in Playlists, in place of "Playlist from Spotify": which songs of a playlist you have, have under a similar title, or lack,
   with "Play" and "Download". It makes the playlist only when you press "Make playlist". `tunedex playlist --json` has the new keys `found` and `change`.
 - Page: "Play" for each album, song, suspect song and replaced file, and for the folders in the Inbox, before you import them. The player is a bar with the
   cover, the song before and after, the position and the volume, and it stays while you use the page. The space bar plays and pauses. "Lyrics" shows the words as they are sung. "Compare" switches between a
   replaced file and the present one at the same position, before you delete the old one for good. The files are played as they are:
   a format that your browser does not know, such as ALAC in many of them, is not converted.
+- Page: Settings holds only the settings. Its tools for the library are in Library, under "Maintenance", with the backups. "Playlists" is a section of its own.
 - An album with songs in two qualities shows both, that of most songs first, such as "16/44.1, 24/96". Before, the higher one was first, and the Library said only "Mixed quality".
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the
   automatic import. It shows while no library is set.

@@ -299,7 +299,7 @@ A playlist of yours with one of these names stays as it is.
 
 ```sh
 tunedex config listenbrainz_user=NAME # your name there; tunedex needs no token
-tunedex playlist --listenbrainz # or "Playlists from ListenBrainz" in Settings > Tools
+tunedex playlist --listenbrainz # or "Playlists from ListenBrainz" in Playlists
 ```
 
 This makes a playlist in the library folder of the songs that you have, matched by their MusicBrainz ID, then as those from Spotify. Run it again when there are new ones: it replaces its own files,
@@ -344,19 +344,21 @@ imports with their logs, as long as systemd keeps those.
 
 ## The page
 
-`tunedex ui` runs the commands above from the browser: each button is a command that you can also type. Without a library it shows only the setup. It has four sections, and a player to check songs by ear: the
+`tunedex ui` runs the commands above from the browser: each button is a command that you can also type. Without a library it shows only the setup. It has five sections, and a player to check songs by ear: the
 space bar plays and pauses, and "Lyrics" shows the words as they are sung, so you hear at once if they are wrong or late. Press a line to go there.
 
 - **Library**: the albums, with search, filters and groups. "Needs attention" lists the suspect songs
   (with their spectrum), the missing songs, the albums under 24-bit, and what you hid there. Press a
   cover for the album's songs and edition, to hear them, get a better copy, correct a wrong match or remove it.
+  "Maintenance" checks the library, finds missing songs and duplicate albums (you choose which ones to remove), gets lyrics, makes backups and the copy for the phone,
+  and compares the library with another folder. The backups are there too, to restore or download them.
 - **Inbox**: the folders to import, with "Play" to hear them first, how far each album of an import is, the queue of imports and downloads (imports go first, and it goes on
   after a restart of the page; what cannot start then stays there with the reason), and the replaced files, where "Compare" lets you hear the old and the present file in turn. "Remove from the list" hides a folder for good, also from
   the automatic import; "Delete the files" moves it to the trash. "Import options" has the options of `tunedex import`; they count for the next import only.
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
 - **Discover**: what is new from your artists, and artists you may like, with previews. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
-- **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page), runs the tools, and holds the files they made.
-  "Copy for the phone", "Smart playlists" and "Playlists from ListenBrainz" are there too. "Find duplicate albums" lists them, and you choose which ones to remove.
+- **Playlists**: checks a playlist from Spotify, makes the ones from ListenBrainz and the smart playlists, and holds the files that this makes.
+- **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page).
 
 Two more settings:
 
@@ -412,7 +414,7 @@ updates without asking, `--dry-run` only checks: it lists the songs that you lac
 second download of the same playlist (`Jam (1).csv`) updates the same playlist. Use
 `--output FILE` or `--name NAME` to change where the playlist goes or its name.
 
-On the page, "Check a playlist from Spotify" in Settings > Tools does the same: choose the CSV, and it shows the songs that you lack, those with a
+On the page, "Check a playlist from Spotify" in Playlists does the same: choose the CSV, and it shows the songs that you lack, those with a
 similar title, and those that you have, with "Play" to check them by ear. From there you can download the others, or make the playlist. The last
 playlist stays there, and is checked again each time you open it.
 

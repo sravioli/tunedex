@@ -203,8 +203,8 @@ CHECKED = """checked = {name: 'Trip', loading: false, error: '', change: 'create
   state.albums[0].songs[1].notes = [];"""
 PAGES = {
     "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
-    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "tools": "'tools'", "files": "'files'", "duplicates": "'duplicates'", "playlist": "'playlist'"}
-FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "tools": "settings", "files": "settings", "duplicates": "settings", "playlist": "settings"}
+    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'"}
+FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists"}
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -213,7 +213,7 @@ def test_each_button_says_what_it_is_for(name):
     html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});")
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
-    assert len(names) >= {"library": 0, "settings": 2, "files": 2, "automatic imports": 2}.get(name, 3), names
+    assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2}.get(name, 3), names
 
 
 def test_a_name_begins_with_what_is_seen_and_is_safe():
@@ -258,7 +258,7 @@ SERVER = """
 """
 
 
-@pytest.mark.parametrize("address", ["", "#library", "#inbox", "#settings", "#settings/tools", "#album/1", "#setup"])
+@pytest.mark.parametrize("address", ["", "#library", "#inbox", "#settings", "#library/maintenance", "#playlists", "#album/1", "#setup"])
 def test_the_setup_is_all_there_is(address):
     html, nav, library, source = page(SERVER + f"location.hash = '{address}'; draw(); return [view(), document.getElementById('nav').innerHTML, field('set-library'), field('set-source')];", NEW)
     assert nav == "" and (library, source) == ("", "/in") and "first import makes it" in html
@@ -503,9 +503,9 @@ def test_the_player_shows_the_album():
 
 def test_a_checked_playlist():
     html, bare, made, same, none, wrong = page(CHECKED + """state.settings.values.slskd_key = true;
-        const html = pages.settings('playlist'); state.settings.values.slskd_key = false; const bare = pages.settings('playlist');
-        checked.change = 'updated'; const made = pages.settings('playlist'); checked.change = 'same'; const same = pages.settings('playlist');
-        checked = {name: ''}; const none = pages.settings('playlist'); checked = {name: 'x', error: 'no <b>'}; return [html, bare, made, same, none, pages.settings('playlist')];""")
+        const html = pages.playlists('checked'); state.settings.values.slskd_key = false; const bare = pages.playlists('checked');
+        checked.change = 'updated'; const made = pages.playlists('checked'); checked.change = 'same'; const same = pages.playlists('checked');
+        checked = {name: ''}; const none = pages.playlists('checked'); checked = {name: 'x', error: 'no <b>'}; return [html, bare, made, same, none, pages.playlists('checked')];""")
     names = Names(html).found
     assert "2 of 5 songs are in your library" in html and "<i>" not in html
     assert names.count("Download: Lost by Low") == 1 and "Download all 2" in names  # It is in the playlist twice.
@@ -620,16 +620,38 @@ def test_the_player_is_not_in_what_is_redrawn():
     assert 'id="audio"' in html and 'id="audio"' not in view
 
 
-def test_the_name_at_listenbrainz_is_in_settings_and_tools():
+def test_the_name_at_listenbrainz_is_in_settings_and_playlists():
     settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"listenbrainz_user": "<b>x"}}
-    without, with_it, form = (page("return pages.settings('tools');"), page("return pages.settings('tools');", settings=settings), page("return pages.settings('');"))
+    without, with_it, form = (page("return pages.playlists('');"), page("return pages.playlists('');", settings=settings), page("return pages.settings('');"))
     assert "Enter your ListenBrainz name in Settings first" in without and "Enter your ListenBrainz name" not in with_it and "<b>x" not in with_it
     assert 'data-tool="listenbrainz"' in without and 'id="set-listenbrainz_user"' in form
 
 
-def test_the_phone_folder_is_named_in_tools():
+def test_the_phone_folder_is_named_in_maintenance():
     settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"phone": "/mnt/<b>x"}}
-    without, with_it, form = (page("return pages.settings('tools');"), page("return pages.settings('tools');", settings=settings), page("return pages.settings('');"))
+    without, with_it, form = (page("return pages.library('maintenance');"), page("return pages.library('maintenance');", settings=settings), page("return pages.settings('');"))
     assert "Choose its folder in Settings first" in without and "/mnt/&#60;b&#62;x" in with_it and "<b>x" not in with_it
     choices = re.search(r'id="set-phone_quality">(.*?)</select>', form)[1]
     assert set(re.findall(r'value="([\w-]*)"', choices)) == {"", *config.QUALITIES} - {"opus-160"}
+
+
+def test_settings_holds_only_settings():
+    settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
+    tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "backup", "phone", "diff"], ["playlist", "listenbrainz", "smart"]]
+    files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
+    assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
+
+
+def test_a_backup_can_be_restored_into_an_empty_library():
+    empty, maintenance, without = page("""state.albums = []; const found = [pages.library(''), pages.library('maintenance')];
+        state.files = []; return [...found, pages.library('')];""")
+    assert "Your library is empty" in empty and 'href="#library/maintenance"' in empty and "data-unzip" in maintenance
+    assert "#library/maintenance" not in without
+
+
+def test_each_link_of_the_page_leads_somewhere():
+    """A part that has moved leaves no link to its old place."""
+    script = (ui.PAGE / "page.js").read_text()
+    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked"}
+    assert not re.search(r"\bin Tools\b|Open Tools", script)

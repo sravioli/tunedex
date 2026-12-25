@@ -44,7 +44,6 @@ const named = (title, actions) => actions.replace(/(<(button|a|summary)\b[^>]*>)
 const songName = s => `${s.title}, ${s.album}`; // The same song may be on two albums.
 const item = (src, title, status, actions = '', tone = 'muted', name = title) => `<div class="item">${src === null ? '' : art(src)}<div class="text"><b>${e(title)}</b><span class="${tone}">${status}</span></div>${actions && `<div class="actions">${named(e(name), actions)}</div>`}</div>`;
 const section = (title, about, rows, action = '') => rows.length ? `<section class="section"><div class="title"><h2>${title}</h2><span class="muted">${about}</span>${action}</div>${rows.join('')}</section>` : '';
-const stack = rows => rows.length ? `<div class="section">${rows.join('')}</div>` : '';
 const tabs = (label, rows, now) => `<nav class="tabs" aria-label="${label}">${rows.map(([id, href, name, count]) => `<a href="${href}" ${id === now ? 'aria-current="page"' : ''}>${name}${count === undefined ? '' : ` <small>${count}</small>`}</a>`).join('')}</nav>`;
 const head = (title, about = '', side = '', kind = '') => `<header class="head ${kind}"><div><h1>${title}</h1>${about && `<p class="muted">${about}</p>`}</div>${side}</header>`;
 const finder = (id, hint) => `<div class="search">${icon('search')}<input class="input" type="search" id="${id}" placeholder="${hint}" aria-label="${hint}"></div>`;
@@ -177,13 +176,14 @@ const GROUPS = {
 const libraryTabs = now => tabs('Which albums', [
   ['', '#library', 'All', state.albums.length], ['attention', '#library/attention', 'Needs attention', suspects().length + missing().length + low().length],
   ['24-bit', '#library/24-bit', '24-bit', state.albums.filter(a => !under(a)).length], ['vinyl', '#library/vinyl', 'Vinyl rips', state.albums.filter(a => a.vinyl).length],
-  ...(state.left ? [['left', '#library/left', 'Left to rebuild', state.left.filter(a => !a.done).length]] : [])], now);
+  ...(state.left ? [['left', '#library/left', 'Left to rebuild', state.left.filter(a => !a.done).length]] : []), ['maintenance', '#library/maintenance', 'Maintenance']], now);
 
 const pages = {
   library(tab = '') {
-    const waiting = arrived().length;
-    if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
-    const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library');
+    if (tab === 'duplicates') return duplicates();
+    const top = side => head('Library', plural(state.albums.length, 'album'), side, 'library'), waiting = arrived().length;
+    if (tab === 'maintenance') return top('') + libraryTabs(tab) + waitNote() + maintenance();
+    if (!state.albums.length && tab !== 'left') return head('Library') + empty('library', 'Your library is empty', `Import the albums you have downloaded and they show up here.${waiting ? ` ${waiting} ${waiting === 1 ? 'is' : 'are'} waiting in the Inbox.` : ''}`, (state.files.some(isBackup) ? link('Restore a backup', '#library/maintenance') : '') + link('Open Settings', '#settings') + link('Open Inbox', '#inbox', 'primary'));
     if (tab === 'attention') return top('') + libraryTabs(tab) + attention();
     if (tab === 'left' && state.left) return top('') + libraryTabs(tab) + (section('Left to rebuild', 'In your old library, but not in this one yet', state.left.filter(a => !a.done).map(a => item('', by(a.album, a.artist), `${plural(a.tracks, 'song')} in the old library`, searchFor(a.search) + button('Find in Discover', 'outline', `data-find="${e(a.artist)}"`))))
       || empty('check', 'Everything is rebuilt', 'This library has every album of the old one.'));
@@ -310,12 +310,11 @@ const pages = {
       ${shown.length ? `<div class="covers">${shown.map(card).join('')}</div>` : '<p class="muted">You have all of these.</p>'}` : '<p class="muted">MusicBrainz lists no releases of this artist.</p>');
   },
 
-  settings(tab = '') {
-    if (tab === 'duplicates') return duplicates();
-    if (tab === 'playlist') return playlist();
-    const top = head('Settings', '', tabs('Settings', [['', '#settings', 'General'], ['tools', '#settings/tools', 'Tools'], ['files', '#settings/files', 'Files made here']], tab)) + waitNote();
-    return top + (tab === 'tools' ? tools() : tab === 'files' ? files() : general());
+  playlists(tab = '') {
+    return tab === 'checked' ? playlist() : head('Playlists', 'From the songs in your library') + waitNote() + playlistTools();
   },
+
+  settings: () => head('Settings') + waitNote() + general(),
 };
 
 // What the player can play, and the buttons for it.
@@ -431,10 +430,10 @@ function imports() {
 const ticked = row => ticks.get(row.folder) ?? !row.reasons.length;
 function duplicates() {
   const rows = state.duplicates, chosen = (rows || []).filter(ticked), looking = job.running && job.title === 'dedupe';
-  const top = `<a class="back" href="#settings/tools">${icon('back')}Tools</a>` + head('Duplicate albums', 'All songs of these albums are also in a larger album', rows?.length && !looking ? button(chosen.length ? `Remove ${plural(chosen.length, 'album')}` : 'Choose albums to remove', 'primary', 'data-dedupe', !chosen.length || busy()) : '');
+  const top = `<a class="back" href="#library/maintenance">${icon('back')}Maintenance</a>` + head('Duplicate albums', 'All songs of these albums are also in a larger album', rows?.length && !looking ? button(chosen.length ? `Remove ${plural(chosen.length, 'album')}` : 'Choose albums to remove', 'primary', 'data-dedupe', !chosen.length || busy()) : '');
   if (looking) return top + '<p class="muted" role="status">Comparing the albums. This can take some minutes.</p>';
-  if (!rows) return top + empty('library', 'Not looked for yet', '“Find duplicate albums” in Tools fills this list.', link('Open Tools', '#settings/tools'));
-  if (!rows.length) return top + empty('check', 'No duplicate albums', 'No album has all its songs in a larger album.', link('Open Tools', '#settings/tools'));
+  if (!rows) return top + empty('library', 'Not looked for yet', '“Find duplicate albums” in Maintenance fills this list.', link('Open Maintenance', '#library/maintenance'));
+  if (!rows.length) return top + empty('check', 'No duplicate albums', 'No album has all its songs in a larger album.', link('Open Maintenance', '#library/maintenance'));
   return top + waitNote() + `<div class="section">${rows.map(row => {
     const id = `dup ${row.folder}`, open = unfolded.has(id), name = by(row.album, row.artist);
     const line = [row.year || '', plural(row.tracks, 'song'), row.lost.length ? `in place of it: ${row.kept.album}, ${plural(row.kept.tracks, 'song')}` : `all are also in ${row.kept.album}, ${plural(row.kept.tracks, 'song')}`].filter(Boolean).join(' · ');
@@ -456,7 +455,7 @@ async function checkPlaylist(file) {
 function playlist() {
   const {name, loading, error, missing, found, change} = checked || {name: '', loading: true}, get = hasKey();
   const choose = variant => button(missing ? 'Choose another file' : 'Choose file', variant, 'data-choosecsv', loading);
-  const top = (title, about, actions = '') => `<a class="back" href="#settings/tools">${icon('back')}Tools</a>` + head(title, about, actions);
+  const top = (title, about, actions = '') => `<a class="back" href="#playlists">${icon('back')}Playlists</a>` + head(title, about, actions);
   if (error) return top(e(name || 'Playlist'), '') + note('The playlist cannot be checked', e(error), choose('outline'));
   if (loading && !missing) return top(e(name || 'Playlist'), '') + '<p class="muted" role="status">Looking for the songs in your library…</p>';
   if (!missing) return top('Playlist', '') + empty('library', 'No playlist checked yet', 'Export a playlist from Spotify at <a class="inline" target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here.', choose('primary'));
@@ -519,32 +518,36 @@ function general() {
       + byItself())}
     ${part('What to keep', 'Used when a song or album exists in several versions.', choice('set-keep', 'Version of a song', [['', 'No preference'], ['explicit', 'Explicit (album version)'], ['clean', 'Clean'], ['radio', 'Radio edit']], 'For missing songs and duplicate albums.')
       + choice('set-prefer', 'Edition of an album', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.'))}
-    ${part('Phone', 'A smaller copy of the library, made in Tools.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
+    ${part('Phone', 'A smaller copy of the library. “Copy for the phone” in Library, under Maintenance, makes it.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
       + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.'))}
     ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values)
-      + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Tools.', 'placeholder="Not set" autocomplete="off"')
+      + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Playlists.', 'placeholder="Not set" autocomplete="off"')
       + (slskd || token ? `<div class="actions">${slskd ? button('Delete the key', 'ghost', 'data-tone="danger" data-forget="slskd_key"', busy()) : ''}${token ? button('Delete the token', 'ghost', 'data-tone="danger" data-forget="genius_token"', busy()) : ''}</div>` : ''))}
     <div class="head"><div><p class="muted">Saved in ${e(state.settings.path)}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
 }
-function tools() {
-  const tool = (id, title, about, options, label, more = '') => `<form class="tool" data-tool="${id}"><div><h2>${title}</h2><p class="muted">${about}</p>${options.length ? `<div class="options">${options.map(([name, text]) => `<label><input class="input" type="checkbox" id="${id}-${name}"> ${text}</label>`).join('')}</div>` : ''}${named(title, more)}</div>
-    ${named(title, `<button class="btn" data-variant="outline" ${busy() ? 'disabled' : ''}>${label}</button>`)}</form>`;
-  const rare = (id, ...fields) => `<details class="more" data-fold="${id}" ${unfolded.has(id) ? 'open' : ''}><summary>More options</summary><div class="pair">${fields.join('')}</div></details>`;
-  const versions = [['', 'As in Settings'], ['explicit', 'Explicit'], ['clean', 'Clean'], ['radio', 'Radio edit']];
-  return `<div class="section">${tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check')}
-    ${tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.')))}
-    ${tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], '')))}
-    ${tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))}`
-    + tool('playlist', 'Check a playlist from Spotify', 'Shows which of its songs are in your library, to hear them, download the others or make the playlist. Export it at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here. <a class="inline" href="#settings/playlist">See the last one</a>', [], 'Choose file')
-    + tool('smart', 'Smart playlists', 'Songs of the last 30 days, 24-bit songs and one list for each genre. They stay up to date after each import, until you delete them from the library folder.', [], 'Make')
-    + tool('listenbrainz', 'Playlists from ListenBrainz', state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.', [['yes', 'Also replace a playlist of mine that has the same name']], 'Make')
-    + tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make')
-    + tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))
-    + tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up') + '</div>';
-}
-const files = () => stack(state.files.map(({name, when}) => { const backup = name.endsWith('.zip'); return item(null, backup ? `Backup of ${day(when)}` : name, e(backup ? `Library database, import history and your marks · ${name}` : /\.m3u8?$/.test(name) ? 'Playlist' : name === 'missing.csv' ? 'List of missing songs' : 'List of songs'),
-    (backup ? button('Restore', 'outline', `data-unzip="${e(name)}"`, busy()) : '') + `<a class="btn" data-variant="outline" download="${e(name)}" href="/file?name=${encodeURIComponent(name)}">Download</a>`); }))
-  || empty('settings', 'No files yet', 'Backups, playlists and lists of missing songs show up here.', link('Open Tools', '#settings/tools'));
+// The form of a command: its tick boxes and fields are `<id>-<option>`.
+const tool = (id, title, about, options, label, more = '') => `<form class="tool" data-tool="${id}"><div><h3>${title}</h3><p class="muted">${about}</p>${options.length ? `<div class="options">${options.map(([name, text]) => `<label><input class="input" type="checkbox" id="${id}-${name}"> ${text}</label>`).join('')}</div>` : ''}${named(title, more)}</div>
+  ${named(title, `<button class="btn" data-variant="outline" ${busy() ? 'disabled' : ''}>${label}</button>`)}</form>`;
+const rare = (id, ...fields) => `<details class="more" data-fold="${id}" ${unfolded.has(id) ? 'open' : ''}><summary>More options</summary><div class="pair">${fields.join('')}</div></details>`;
+const versions = [['', 'As in Settings'], ['explicit', 'Explicit'], ['clean', 'Clean'], ['radio', 'Radio edit']];
+const isBackup = ({name}) => name.endsWith('.zip'), ofLibrary = file => isBackup(file) || /^missing\.(csv|m3u8)$/.test(file.name);
+const files = (which, about) => section('Files made here', about, state.files.filter(which).map(file => { const {name, when} = file, backup = isBackup(file); return item(null, backup ? `Backup of ${day(when)}` : name, e(backup ? `Library database, import history and your marks · ${name}` : /\.m3u8?$/.test(name) ? 'Playlist' : name === 'missing.csv' ? 'List of missing songs' : 'List of songs'),
+  (backup ? button('Restore', 'outline', `data-unzip="${e(name)}"`, busy()) : '') + `<a class="btn" data-variant="outline" download="${e(name)}" href="/file?name=${encodeURIComponent(name)}">Download</a>`); }));
+const maintenance = () => section('Checks', 'What is wrong, missing or double', [
+  tool('check', 'Check the library', 'Tests every file and its tags, volume, cover, lyrics and audio quality. Changes nothing.', [...(state.unchecked ? [['unchecked', `Only the sound of ${plural(state.unchecked, 'song')} not checked yet`]] : []), ['fast', 'Skip the audio test (faster)']], 'Check'),
+  tool('missing', 'Find missing songs', 'Lists the songs that your albums lack. Changes nothing in the library.', [['live', 'Also live songs'], ['no-fingerprint', 'Match by title and length only (faster)'], ['m3u', 'Make a playlist file']], 'Find', rare('missing', choice('missing-keep', 'Version of a song, this time', versions, 'If you have this version, the others are left out.'))),
+  tool('dedupe', 'Find duplicate albums', 'Lists the albums whose songs are all in a larger album. You choose which ones to remove.', [['no-fingerprint', 'Do not compare the sound']], 'Find', rare('dedupe', choice('dedupe-keep', 'Version never to lose', versions, ''), choice('dedupe-prefer', 'Edition to keep', [['', 'As in Settings'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], ''))),
+  tool('lyrics', 'Get lyrics', 'Looks for the lyrics of every song, with a time for each word if possible. Takes only lyrics that are sure to be right.', [['force', 'Also check songs that have them']], 'Get lyrics', rare('lyrics', field('lyrics-lyrics-jobs', 'Songs at the same time', 'The lyrics sites limit requests, so keep it low.', 'inputmode="numeric" pattern="[1-9][0-9]?" placeholder="4"')))])
+  + section('Copies', 'Of the library, or to compare it with', [
+  tool('backup', 'Back up', 'Saves the library database, the import history and your marks. Your music and settings are not in it.', [], 'Back up'),
+  tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make'),
+  tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.', [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
+  + files(ofLibrary, 'Backups and lists of missing songs');
+const playlistTools = () => section('New playlists', '', [
+  tool('playlist', 'Check a playlist from Spotify', 'Shows which of its songs are in your library, to hear them, download the others or make the playlist. Export it at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here. <a class="inline" href="#playlists/checked">See the last one</a>', [], 'Choose file'),
+  tool('listenbrainz', 'Playlists from ListenBrainz', state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.', [['yes', 'Also replace a playlist of mine that has the same name']], 'Make'),
+  tool('smart', 'Smart playlists', 'Songs of the last 30 days, 24-bit songs and one list for each genre. They stay up to date after each import, until you delete them from the library folder.', [], 'Make')])
+  + files(file => !ofLibrary(file), 'Playlists, and lists of the songs that you lack');
 
 // ---- Drawing
 const route = () => { const [page, ...rest] = (location.hash.slice(1) || 'library').split('/'); return [Object.hasOwn(pages, page) ? page : 'library', rest.length ? decodeURIComponent(rest.join('/')) : undefined]; };
@@ -564,7 +567,7 @@ function draw() {
   if (!state) return;
   const [page, rest] = route(), here = {album: 'library', rematch: 'library', match: 'inbox'}[page] || page, moved = place !== (location.hash || '#library');
   const inbox = state.setup ? 0 : arrived().length + onTheWay().length + broken().length + importRows().length + stuck().length;
-  const nav = state.setup ? '' : [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['settings', 'Settings', '']]
+  const nav = state.setup ? '' : [['library', 'Library', state.albums.length], ['inbox', 'Inbox', inbox || ''], ['discover', 'Discover', ''], ['playlists', 'Playlists', ''], ['settings', 'Settings', '']]
     .map(([id, name, count]) => `<a href="#${id}" ${id === here ? 'aria-current="page"' : ''}>${icon(id)}<span>${name}</span><small>${count}</small></a>`).join('');
   if ($('nav').dataset.now !== nav) keepFocus(() => { $('nav').innerHTML = $('nav').dataset.now = nav; });
   if (!moved && holding()) { late = true; return; }
@@ -586,7 +589,7 @@ function draw() {
     document.title = `${$('view').querySelector('h1')?.textContent || 'tunedex'} · tunedex`;
     if (!first) { scrollTo(0, top); $('view').focus({preventScroll: true}); }
     if (page === 'discover' && !state.setup) loadMusic();
-    if (location.hash === '#settings/playlist' && !state.setup && !checked?.loading) checkPlaylist(); // The library may have changed.
+    if (location.hash === '#playlists/checked' && !state.setup && !checked?.loading) checkPlaylist(); // The library may have changed.
   }
 }
 // A redraw makes new elements: give the focus back to the one that stands for the old one.
@@ -986,7 +989,7 @@ function showVolume() {
 
 // The lyrics of the song that plays, in place of the page. `lyrics`: null while they are closed; `at`: the line that is sung; `shown`: the line that was scrolled to. `reading`: when the person last moved in them.
 let lyrics = null, frame = 0, reading = 0;
-const lyricsOf = lines => !lines.length ? '<p class="muted">This file has no lyrics. “Get lyrics” in <a href="#settings/tools">Tools</a> looks for them.</p>' : lines.map(({at, parts}) => {
+const lyricsOf = lines => !lines.length ? '<p class="muted">This file has no lyrics. “Get lyrics” in <a href="#library/maintenance">Maintenance</a> looks for them.</p>' : lines.map(({at, parts}) => {
   const words = parts.map(([from, text]) => `<span${from === null ? '' : ` data-from="${from}"`}>${e(text)}</span>`).join('');
   return at === null ? `<p>${words || '&nbsp;'}</p>` : `<button type="button" data-line="${at}" ${words ? '' : 'aria-label="No words"'}>${words || '<span>♪</span>'}</button>`;
 }).join('');
@@ -1246,7 +1249,7 @@ document.addEventListener('submit', async event => {
     const tool = f.dataset.tool;
     if (tool === 'phone' && form['phone-push'] && !form['phone-dry-run'] && !await sure('Send the copy to the phone?', 'Music/tunedex on the phone gets the new and changed files. Files there that left your library are deleted, but only those that tunedex put there.', 'Send')) return;
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
-    if (tool === 'dedupe') { ticks.clear(); location.hash = '#settings/duplicates'; } else openLog();
+    if (tool === 'dedupe') { ticks.clear(); location.hash = '#library/duplicates'; } else openLog();
   }
 });
 document.addEventListener('change', async event => {
@@ -1256,7 +1259,7 @@ document.addEventListener('change', async event => {
   const content = await file.text();
   event.target.value = ''; // The same file can be chosen again.
   checkPlaylist({filename: file.name, content});
-  location.hash = '#settings/playlist';
+  location.hash = '#playlists/checked';
 });
 let typing;
 document.addEventListener('compositionend', event => { if (['find', 'inbox'].includes(event.target.id)) { form[event.target.id] = event.target.value; draw(); } });

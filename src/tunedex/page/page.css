@@ -106,7 +106,7 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 .field>textarea{min-height:38px;resize:vertical;field-sizing:content}.field>select{width:100%}
 .toggle{display:flex;gap:16px;align-items:center}.toggle>span{flex:1;display:grid;gap:4px}
 .tool{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:16px;border:1px solid var(--border);border-radius:10px}
-.tool>div:first-child{flex:1 1 320px;display:grid;gap:4px}.tool h2{font-size:14px;line-height:20px}
+.tool>div:first-child{flex:1 1 320px;display:grid;gap:4px}.tool h3{font-size:14px;line-height:20px}
 .options{display:flex;flex-wrap:wrap;gap:8px 20px;padding-top:8px}.options label{display:flex;gap:8px;align-items:center;cursor:pointer}
 .tool .field{max-width:480px}.tool p a{text-decoration:underline;text-underline-offset:3px}
 .empty{flex:1;min-height:60vh;gap:16px}.empty>header{gap:6px;max-width:400px}.empty h2{font-size:16px;line-height:24px}
@@ -176,7 +176,7 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   .columns>:first-child,.columns>.panel{flex:1 1 100%}.top>.art{width:169px}.top>div{flex-basis:100%}
   .brand{display:none}
   #side{position:fixed;z-index:4;inset:auto 0 0;height:auto;padding:0;gap:0;flex-direction:column-reverse;overflow:visible}
-  #nav{grid-template-columns:repeat(4,1fr);width:100%;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:0;border-top:1px solid var(--border)}
+  #nav{grid-template-columns:repeat(5,1fr);width:100%;padding:8px 8px max(8px,env(safe-area-inset-bottom));gap:0;border-top:1px solid var(--border)}
   #nav a{flex-direction:column;gap:4px;padding:8px 4px;font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}
   #nav a[aria-current]{color:var(--foreground)}#nav small,#nav:empty{display:none}
   #player{position:static;height:auto;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:8px 16px}
