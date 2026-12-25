@@ -39,3 +39,4 @@ in a browser). All are built. Add new ones here.
 | "Play" on albums, songs, suspect songs, replaced files and folders in the Inbox; "Compare" on replaced files | In the page, without a mockup | Asked for later. "Is this song fine?" and "Delete for good" could not be answered by ear |
 | Settings: "Phone"; Maintenance: "Copy for the phone"; Playlists: "Smart playlists", "Playlists from ListenBrainz" | In the page, without a mockup | Asked for later. They use the parts of Settings and of the tools |
 | Settings: tabs "Tools" and "Files made here" | Library has "Maintenance", and "Playlists" is a section. Each holds the files that it makes | Asked for later: Settings held everything that had no other place |
+| Inbox: "Other folders", "Downloads that you took off the list"; Maintenance: "Restore a backup from a file"; checked playlist: "Name of the playlist" | In the page, without a mockup | Asked for later: these needed the terminal |

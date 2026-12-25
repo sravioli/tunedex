@@ -59,7 +59,7 @@ from .lyrics.formats import timed_lines
 from .lyrics.tags import read_text
 from .playlist import as_wanted, missing_text, playlist_name, read_exportify, search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
-from .scan import AUDIO_EXTENSIONS, audio_files, check_paths, is_video
+from .scan import AUDIO_EXTENSIONS, albums_of, audio_files, check_paths, is_video
 from .spectrum import SECONDS, Verdicts, start_of
 from .text import VERSIONS
 
@@ -88,12 +88,12 @@ AUDIO_KINDS = {".flac": "audio/flac", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
 MAX_BODY = 32 * 1024 * 1024  # A playlist CSV is the largest.
 
 # What the forms of the page may pass on: per command, its flags and its options with fixed values.
-IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is")
+IMPORT_FLAGS = ("dry-run", "force", "fingerprint", "partial", "move", "no-lyrics", "no-check", "as-is", "notify")
 TOOLS = {
     "check": (("fast",), {}),
     "missing": (("live", "no-fingerprint"), {"keep": VERSIONS}),
     "dedupe": (("no-fingerprint",), {"keep": VERSIONS, "prefer": PREFERENCES}),
-    "lyrics": (("force",), {}),
+    "lyrics": (("force", "dry-run"), {}),
     "tags": (("dry-run",), {}),
     "diff": ((), {}),
     "playlist": (("yes",), {}),
@@ -166,6 +166,21 @@ def csv_name(filename: str) -> str:
     if name.lower() == "missing.csv":  # tunedex keeps its own list under that name.
         raise ValueError("missing.csv is the name of tunedex's own list: rename the file first")
     return name
+
+
+def playlist_title(body: dict) -> str:
+    """The name that the person gave a playlist, "" for that of its file."""
+    if "/" in (title := str(body.get("name") or "").strip()):
+        raise ValueError("a playlist name cannot contain /")
+    return title
+
+
+def there(typed: str, file: bool = False) -> Path:
+    """A folder, or a file, that the person typed."""
+    path = Path(typed.strip()).expanduser()
+    if not path.is_absolute() or not (path.is_file() if file else path.is_dir()):
+        raise ValueError(f"no such {'file' if file else 'folder'}: {typed.strip()}")
+    return path
 
 
 def start(*command: str) -> subprocess.Popen:
@@ -414,6 +429,7 @@ class Site:
             "files": self.files_by_time(),
             "waiting": self.with_ready(inbox.waiting(self.library_db, self.sources, have, automatic)), "looking": self.looking(),
             "hidden": [{"folder": str(folder), "name": folder.name} for folder in inbox.hidden_folders(self.library_db) if folder.is_dir()],
+            "hiddenDownloads": self.hidden_downloads(),
             "left": self.left(have), "job": self.job_state(number, known),
             "replaced": self.replaced(), "wanted": self.wanted(),
             "noHires": recorded_no_hires(), "duplicates": self.duplicates_now(albums), "settings": settings,
@@ -552,6 +568,18 @@ class Site:
         return [{"id": name, "title": one["title"], "artist": one["artist"], "album": one.get("album"), "last": one["last"],
                  "search": qobuz_search_url(one["artist"], one["title"])}
                 for name, one in discography.read_looking(self.library_db).items()]
+
+    def hidden_downloads(self) -> list[dict]:
+        """The downloads that the person took off the list and that would be on it again."""
+        if not (hidden := {name for name in discography.read_hidden(self.library_db) if not name.startswith("/")}):
+            return []
+        items = self.items()
+        songs = discography.songs_known(self.library, self.library_db, items)
+        found = [{"id": name, "title": song.title, "artist": next(iter(song.artists), "")} for name, song in songs.items() if name in hidden]
+        record = discography.read_record(self.library_db)
+        for group in discography.failed(self.library, self.library_db, self.sources, items, hidden=True) & record.keys():
+            found.append({"id": group, "title": record[group][-1]["title"], "artist": record[group][-1].get("artist", "")})
+        return sorted(found, key=lambda one: (one["artist"].casefold(), one["title"].casefold()))
 
     def call_inbox(self, option: str, folders: list[str], *more: str) -> None:
         if not folders:
@@ -740,20 +768,27 @@ class Site:
         return folders
 
     def start_import(self, body: dict) -> None:
-        folders = self.check_folders([str(folder) for folder in body["folders"]])
+        path = body.get("path") and there(str(body["path"])).resolve()
+        if path:  # Any folder that the person typed. It is checked again when it comes from the queue.
+            check_paths(self.library, [path], None)
+            if not (folders := [str(folder) for folder in albums_of([path])]):
+                raise ValueError(f"no music in {path}")
+            body = body | {"path": str(path), "folders": folders}
+        else:
+            folders = self.check_folders([str(folder) for folder in body["folders"]])
         options = flags(body, IMPORT_FLAGS) + ["--auto"]
         if jobs := body.get("lyrics-jobs"):
             options.append(f"--jobs={int(jobs)}")
         release = str(body.get("release") or "")
         sources = [source for source in self.sources if any(Path(folder).is_relative_to(source) for folder in folders)]
         inside = [folder for folder in folders if any(Path(folder).is_relative_to(source) for source in sources)]
-        commands = []
-        if inside:
+        commands = [[str(path), self.named, *options]] if path else []
+        if inside and not path:
             # Together: a song in one source may complete an album in another.
             commands.append([str(sources[0]), self.named, *(f"--also={source}" for source in sources[1:]),
                              *options, *(f"--only={folder}" for folder in inside)])
         # Skipped folders from elsewhere: each one is its own source.
-        commands += [[folder, self.named, *options] for folder in folders if folder not in inside]
+        commands += [[folder, self.named, *options] for folder in folders if folder not in inside and not path]
         if release:  # For the album itself; the songs that join it follow.
             commands.sort(key=lambda command: not (command[0] == folders[0] or f"--only={folders[0]}" in command))
             commands[0].append(f"--release={release}")
@@ -832,7 +867,8 @@ class Site:
         if tool == "backup":
             if (name := body.get("restore")) and name not in self.files():
                 raise ValueError("no such backup")
-            return self.run_commands(tool, [tool, self.named, *([f"--restore={self.outputs / name}"] if name else [])])
+            backup = there(str(body["path"]), file=True) if body.get("path") else name and self.outputs / name
+            return self.run_commands(tool, [tool, self.named, *([f"--restore={backup}"] if backup else [])])
         if tool == "download":
             only = [str(song) for song in body.get("songs") or []]
             if body.get("playlist") is True:
@@ -862,15 +898,12 @@ class Site:
             return self.run_commands("Download", [tool, discography.check_id(str(body["artist"])), self.named,
                                                   *(f"--download={group}" for group in chosen)], request=body)
         if tool == "diff":
-            other = Path(str(body.get("other") or "")).expanduser()
-            if not other.is_absolute() or not other.is_dir():
-                raise ValueError(f"no such folder: {other}")
+            other = there(str(body.get("other") or ""))
             return self.run_commands("diff", ["diff", str(other), self.named], found=self.keep_result(tool, other=str(other)))
         if tool == "playlist":
             chosen = self.checked_playlist() if body.get("checked") is True else body
             name = csv_name(str(chosen.get("filename") or ""))
-            if (title := str(body.get("name") or "").strip()) and "/" in title:
-                raise ValueError("a playlist name cannot contain /")
+            title = playlist_title(chosen if body.get("checked") is True else body)
             if self.job.occupied():
                 raise Busy
             self.outputs.mkdir(exist_ok=True)
@@ -887,21 +920,24 @@ class Site:
 
     def check_playlist(self, body: dict) -> dict:
         """Which songs of a playlist the library has. Without a new one: of the last one, which stays for that and for its downloads."""
-        chosen = {"filename": csv_name(str(body["filename"])), "content": str(body["content"])} if body else self.checked_playlist()
+        chosen = {"filename": csv_name(str(body["filename"])), "content": str(body["content"])} if "filename" in body else self.checked_playlist()
         if not chosen:
             return {"name": ""}
+        if "name" in body:  # Kept with the playlist, for the next check and for making it.
+            chosen["name"] = playlist_title(body)
+        title = chosen.get("name")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / chosen["filename"]
             path.write_text(chosen["content"], encoding="utf-8")
             try:
-                found = call("playlist", str(path), self.named, "--dry-run")
+                found = call("playlist", str(path), self.named, "--dry-run", *([f"--name={title}"] if title else []))
             except ValueError as exc:
-                raise ValueError(str(exc).replace(f"{folder}/", "")) from exc
+                raise ValueError(str(exc).replace(f"{folder}/", "").replace("--name", "name")) from exc
         if body:
             write_whole(playlist_checked(self.library_db), json.dumps(chosen))
         for song in found["missing"]:
             song["search"] = qobuz_search_url(song["artist"], song["title"])
-        return found | {"name": playlist_name(path)}
+        return found | {"name": title or playlist_name(path)}
 
     def want(self, only: list[str]) -> None:
         """Keep these songs of the playlists that the page shows: a download may run, or be tried again, when other ones are there."""
@@ -1201,6 +1237,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                     return self.json(discography.recent_artists())
                 if url.path == "/api/discover":
                     return self.json(site.discover())
+                if url.path == "/api/imported":
+                    return self.json([str(folder) for folder in inbox.imported(site.library_db, site.sources)])
                 if url.path == "/api/downloads":
                     try:
                         return self.json(site.downloads())
@@ -1277,7 +1315,7 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/no-hires":
                     call("hi-res", site.named, f"--{'hide' if body['recorded'] is True else 'show'}={body['name']}")
                 elif self.path == "/api/hide-download":
-                    call("download", site.named, f"--hide={body['id']}")
+                    call("download", site.named, f"--{'show' if body.get('hide') is False else 'hide'}={body['id']}")
                 elif self.path == "/api/hide-folders":
                     site.call_inbox("hide" if body["hide"] is True else "show", [str(folder) for folder in body["folders"]])
                 elif self.path == "/api/trash":

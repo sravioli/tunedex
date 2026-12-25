@@ -35,6 +35,7 @@ ACTIONS = {
     "no-hires": ({"name": "Art - Alb", "recorded": True}, ["hi-res", "--hide", "Art - Alb"]),
     "no-hires, back": ({"name": "Art - Old", "recorded": False}, ["hi-res", "--show", "Art - Old"]),
     "hide-download": ({"id": "Art / Alb / Lost"}, ["download", "--hide", "Art / Alb / Lost"]),
+    "hide-download, back": ({"id": "Art / Alb / Gone", "hide": False}, ["download", "--show", "Art / Alb / Gone"]),
     "hide-folders": ({"folders": ["{in}/New"], "hide": True}, ["inbox", "--hide", "{in}/New"]),
     "hide-folders, back": ({"folders": ["{in}/Hidden"], "hide": False}, ["inbox", "--show", "{in}/Hidden"]),
     "trash": ({"folders": ["{in}/New"]}, ["inbox", "--trash", "{in}/New", "--yes"]),
@@ -47,16 +48,21 @@ ACTIONS = {
     "hide-music, back": ({"kind": "artist", "id": ID, "hide": False}, ["discover", "--show", ID]),
     "run import": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True},
                    ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto"]),
+    "run import, by path": ({"path": "{else}", "as-is": True, "no-lyrics": True}, ["import", "{else}", "--as-is", "--no-lyrics", "--auto"]),
+    "run import, again": ({"folders": ["{in}/New"], "as-is": True, "no-lyrics": True, "force": True},
+                          ["import", "{in}", "--only", "{in}/New", "--as-is", "--no-lyrics", "--auto", "--force"]),
     "run check": ({}, ["check"]),
     "run missing": ({"no-fingerprint": True, "live": True, "m3u": True}, ["download", "--list", "--no-fingerprint", "--live", "--output", "{files}/missing.m3u8"]),
     "run dedupe": ({"no-fingerprint": True}, ["dedupe", "--dry-run", "--no-fingerprint"]),
     "run dedupe, remove": ({"folders": ["{lib}/Art/Alb"]}, ["dedupe", "--only", "{lib}/Art/Alb", "--yes", "--no-fingerprint"]),
     "run lyrics": ({}, ["lyrics"]),
+    "run lyrics, dry-run": ({"dry-run": True}, ["lyrics", "--dry-run"]),
     "run tags": ({}, ["tags"]),
     "run tags, dry-run": ({"dry-run": True}, ["tags", "--dry-run"]),
     "run tags, album": ({"folder": "{lib}/Art/Alb"}, ["tags", "{lib}/Art/Alb"]),
     "run diff": ({"other": "{more}"}, ["diff", "{more}"]),
     "run playlist": ({"filename": "Mine.csv", "content": "{csv}"}, ["playlist", "{files}/Mine.csv"]),
+    "run playlist, named": ({"filename": "Mine.csv", "content": "{csv}", "name": "Other"}, ["playlist", "{files}/Mine.csv", "--name", "Other"]),
     "run remove": ({"folder": "{lib}/Art/Alb"}, ["album", "remove", "{lib}/Art/Alb", "--yes"]),
     "run rematch": ({"folder": "{lib}/Art/Alb", "release": ID}, ["album", "rematch", "{lib}/Art/Alb", "--release", ID]),
     "run replaced, restore": ({"action": "restore", "paths": ["Art/Old/1.flac"]}, ["replaced", "--restore", "Art/Old/1.flac", "--yes"]),
@@ -69,6 +75,7 @@ ACTIONS = {
     "run phone": ({}, ["phone"]),
     "run phone, dry-run": ({"dry-run": True}, ["phone", "--dry-run"]),
     "run backup, restore": ({"restore": "tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
+    "run backup, restore by path": ({"path": "{files}/tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
     "run download": ({"songs": ["Art / Alb / Lost"]}, ["download", "--only", "Art / Alb / Lost"]),
     "run download, all": ({"songs": []}, ["download", "--from", "{files}/missing.csv"]),
     "run download, suspects": ({"suspects": True}, ["download", "--suspects"]),
@@ -113,6 +120,7 @@ def world(tmp_path, monkeypatch):
     noise(source / "New/1.flac", title="Three", track=1, album="New")
     noise(source / "Hidden/1.flac", title="Four", track=1, album="Hidden")
     more.mkdir()
+    noise(place / "else/Far/1.flac", title="Five", track=1, album="Far")
     noise(db.with_suffix(".replaced") / "Art/Old/1.flac", title="Old", track=1, album="Old")
     (db.with_suffix(".replaced") / "record.json").write_text("{}")
     (place / "phone").mkdir()
@@ -123,7 +131,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
     config.save_user_settings({"library": str(root), "source": str(source), "phone": str(place / "phone"), "listenbrainz_user": "someone", "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
     hires.record_no_hires(["Art - Old"], set())
-    discography.set_hidden(db, {str(source / "Hidden")}, True)
+    discography.set_hidden(db, {str(source / "Hidden"), "Art / Alb / Gone"}, True)
     with discover.changing(db) as known:
         known["releases"][ID] = {"title": "Soon", "kind": "Albums", "date": "2999-01-01", "artist": "Art", "artist_ids": [ID], "told": False}
         known["hidden"][ID] = {"kind": "artist", "name": "Art"}
@@ -138,7 +146,7 @@ def world(tmp_path, monkeypatch):
         str(root / "Art/Deluxe/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": True, "limit": 0}}))
     backup.run(root, db, files / "tunedex-backup-1.zip", None)
     shutil.copytree(place, tmp_path / "before")
-    names = {"lib": root, "in": source, "more": more, "files": files, "csv": csv}
+    names = {"lib": root, "in": source, "more": more, "else": place / "else", "files": files, "csv": csv}
 
     def again():
         shutil.rmtree(place)
@@ -231,6 +239,6 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch") and "download" not in name
+    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

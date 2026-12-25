@@ -927,9 +927,10 @@ def still_wanted(looking: dict[str, dict], library: Path, library_db: Path, item
     return songs | {song_id(song): song for song in soulseek.lacking(others, items, other_albums=True)}
 
 
-def failed(library: Path, library_db: Path, sources: list[Path], items) -> set[str]:
+def failed(library: Path, library_db: Path, sources: list[Path], items, hidden: bool = False) -> set[str]:
     """The downloads that did not work, by the records alone: what nobody shared, and the albums that had to be asked for
-    again and still lack songs. `items`: the songs of the library."""
+    again and still lack songs. `items`: the songs of the library.
+    `hidden`: only those that the person took off the list, else only the others."""
     downloads, looking = Downloads(library, library_db, sources, ask=False), read_looking(library_db)
     songs = still_wanted(looking, library, library_db, items)
     found = {name for name in looking if (not downloads.in_library(name) if UUID.fullmatch(name) else name in songs)}
@@ -938,7 +939,7 @@ def failed(library: Path, library_db: Path, sources: list[Path], items) -> set[s
         if attempt["repairs"] and not attempt.get("settled") and any(
                 not downloads.has(group, attempt, title) and not downloads.came(name, attempt) for name, (_, _, title, _) in attempt["songs"].items()):
             found.add(group)
-    return found - read_hidden(library_db)
+    return found & read_hidden(library_db) if hidden else found - read_hidden(library_db)
 
 
 def search_again(downloads: Downloads) -> None:
