@@ -29,6 +29,7 @@ SAVED = "2c9f1380-2516-4fc9-a3e6-f9f61941d090"
 ACTIONS = {
     "analyze": ({}, ["check", "--new-audio"]),
     "matches": ({"folders": ["{in}/New"]}, ["album", "matches", "{in}/New"]),
+    "matches, also": ({"folders": ["{in}/New"], "also": ["bandcamp", "x"]}, ["album", "matches", "--also=bandcamp", "{in}/New"]),
     "settings": ({"library": "{lib}", "source": "{in}\n{more}", "old": "", "keep": "clean", "prefer_country": "gb,XE", "prefer_original": "yes", "slskd_url": "http://localhost:1", "genius_token": "key"},
                  ["config", "library={lib}", "source={in}", "source={more}", "old=", "keep=clean", "prefer_country=gb,XE", "prefer_original=yes", "slskd_url=http://localhost:1", "genius_token=-"]),
     "settings, automatic import": ({"auto": True}, ["auto", "--on"]),
@@ -259,7 +260,7 @@ def test_the_page_and_the_command_do_the_same(world, name):
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"
     assert worked == (outcome == "ok"), (outcome, said, done.stderr)
-    changes = name not in ("matches", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
+    changes = name not in ("matches", "matches, also", "suggest", "run listenbrainz", "settings, refused", "run clear", "run clear, dry-run", "run check", "run dedupe", "run lyrics", "run lyrics, dry-run", "run tags", "run tags, dry-run", "run tags, album", "run diff", "run rematch",
                            "run clean, dry-run", "run server", "run concert", "run share", "run lacking", "covers", "run covers", "run changed", "run changed, yes") and "download" not in name
     if changes and name.split()[-1] not in ("discography", "better", "repair", "missing", "import)"):
         assert by_page != before or name == "settings, automatic import", said

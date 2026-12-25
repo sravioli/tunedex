@@ -32,7 +32,7 @@ the `.replaced` folder of the library, and [you can put it back](library.md#undo
 | `--partial`     | Accept folders that hold only some songs of each album (see below).            |
 | `--only FOLDER` | Import only this album folder of SOURCE. Repeat the option for more folders.   |
 | `--also DIR`    | Import another source folder together with SOURCE. Repeat the option for more. |
-| `--release ID`  | Import the folder as this MusicBrainz release, without asking (see below).     |
+| `--release ID`  | Import the folder as this MusicBrainz release, without asking (see below). Also a link of [Bandcamp or Discogs](services.md#bandcamp-and-discogs) |
 | `--as-is`       | Keep the tags of the files, without a MusicBrainz match.                       |
 | `--no-lyrics`   | Do not get lyrics.                                                             |
 | `--no-check`    | Do not check the new songs after the import. The check decodes each one.       |

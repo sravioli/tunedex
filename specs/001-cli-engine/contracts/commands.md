@@ -75,7 +75,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `check` | `--new-audio`, `--fine FILE`, `--not-fine FILE`, `--clean`, with it `--yes`, `--dry-run` |
 | `download` | `--from FILE`, `--list`, `--repair`, `--yes`, `--hide ID`, `--show ID` |
 | `hi-res` | `--hide ALBUM`, `--show ALBUM` |
-| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release`, `--song-list` |
+| `album matches` | More than one FOLDER, `--artist`, `--album`, `--release`, `--also NAME`, `--song-list` |
 | `album remove`, `album rematch`, `replaced`, `backup --restore`, `lyrics`, `tags`, `playlist`, `phone`, `inbox --trash`, `inbox --clear` | `--dry-run` |
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `search` | `--albums`, `--output FILE.csv` ([007](../../007-beets/contracts/commands.md)) |

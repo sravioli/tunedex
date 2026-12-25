@@ -44,6 +44,7 @@ from .config import (
     Failed,
     checked,
     configured_library,
+    elsewhere,
     missing_list,
     organizer_library_db,
     output_dir,
@@ -500,7 +501,8 @@ class Site:
             known = by_id.get(album.id)
             albums.append({
                 "id": album.id, "folder": os.path.dirname(os.path.join(self.library, os.fsdecode(items[0]["path"]))) if items else "",
-                "release": album.mb_albumid or "", "artistId": album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
+                "release": "" if elsewhere(album.mb_albumid or "") else album.mb_albumid or "", "elsewhere": elsewhere(album.mb_albumid or ""),
+                "artistId": "" if elsewhere(album.mb_albumid or "") else album.mb_albumartistid or "", "artist": album.albumartist, "album": album.album,
                 "year": album.original_year or album.year or 0, "tracks": len(items), "quality": quality_of(kinds),
                 "vinyl": any("vinyl" in own.get(item["id"], {}) for item in items),
                 "rating": songs[0]["rating"] if len({song["rating"] for song in songs}) == 1 else 0, "favorite": bool(songs) and all(song["favorite"] for song in songs),
@@ -1037,6 +1039,7 @@ class Site:
         else:
             self.check_folders(folders)
         words = [f"--{name}={value}" for name in ("artist", "album", "release") if (value := str(body.get(name) or "").strip())]
+        words += [f"--also={name}" for name in body.get("also") or () if name in ("bandcamp", "discogs")]
         self.newest = mine = object()  # The page shows only the newest search.
         if before := self.search:
             before.terminate()

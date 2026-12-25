@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from beets.autotag.distance import Distance
 from beets.autotag.hooks import AlbumInfo, TrackInfo
-from beets.library import Item
+from beets.library import Item, Library
 from test_tunedex import noise
 
 from tunedex import config
@@ -55,7 +55,7 @@ def test_matches_of_a_folder(tmp_path):
     [match] = result["data"]["matches"]
     assert (match["artist"], match["album"], len(match["tracks"]) + len(match["extra"])) == ("-dash", "Else", 2)
     code, result, _ = matches(tmp_path / "in/Alb", library, "--album=Nothing")
-    assert (code, result["outcome"], result["data"]) == (0, "ok", {"matches": [], "song_list": "1. One - Art (0:01)"})
+    assert (code, result["outcome"], result["data"]) == (0, "ok", {"matches": [], "unanswered": [], "song_list": "1. One - Art (0:01)"})
     assert not (tmp_path / "lib").exists()  # It changes nothing.
 
 
@@ -189,3 +189,126 @@ def test_a_preference_orders_the_list(tmp_path):
     by_country = matches(tmp_path / "in/Alb", library, script=two)[1]["data"]["matches"]
     assert [match["release"] for match in plain] == ["A", "B"] and [match["release"] for match in by_country] == ["B", "A"]
     assert by_country[0]["hint"] == ["prefer_country"] and {match["score"] for match in plain} == {match["score"] for match in by_country}
+
+
+# ---- Bandcamp and Discogs, with stand-ins for the services
+
+ELSEWHERE = r'''
+import json, os, sys
+from urllib3.util.retry import Retry
+Retry.sleep = lambda *_: None
+import httpx, requests
+DISCOGS = {"id": 123, "type": "release", "title": "Alb", "uri": "https://www.discogs.com/release/123-Art-Alb", "resource_url": "https://api.discogs.com/releases/123", "year": 2001, "released": "2001", "country": "UK",
+           "artists": [{"name": "Art", "id": 5, "anv": "", "join": "", "role": "", "tracks": "", "resource_url": ""}], "genres": ["Rock"], "styles": ["Indie"], "formats": [{"name": "CD", "qty": "1", "descriptions": ["Album"]}],
+           "labels": [{"name": "Lab", "catno": "L1", "id": 9}], "tracklist": [{"position": str(n), "type_": "track", "title": t, "duration": "0:01"} for n, t in ((1, "One"), (2, "Two"))]}
+PAGE = {"@type": "MusicAlbum", "@id": "https://art.bandcamp.com/album/alb", "name": "Alb", "datePublished": "02 Mar 2001 00:00:00 GMT", "byArtist": {"name": "Art", "@id": "https://art.bandcamp.com"},
+        "publisher": {"@id": "https://art.bandcamp.com", "name": "Art", "genre": "https://bandcamp.com/tag/rock"}, "keywords": ["rock"], "numTracks": 2,
+        "albumRelease": [{"@type": ["MusicRelease", "Product"], "@id": "https://art.bandcamp.com/album/alb", "name": "Alb", "musicReleaseFormat": "DigitalFormat", "additionalProperty": [{"name": "item_type", "value": "a"}]}],
+        "track": {"itemListElement": [{"position": n, "item": {"@type": "MusicRecording", "@id": f"https://art.bandcamp.com/track/{t.lower()}", "name": t, "duration": "P00H00M01S"}} for n, t in ((1, "One"), (2, "Two"))]}}
+def note(url, headers):
+    with open(os.environ["ASKED"], "a") as file:
+        file.write(json.dumps([str(url), dict(headers)]) + "\n")
+def send(self, request, **_):
+    note(request.url, request.headers)
+    mode = os.environ.get("DISCOGS", "")
+    if "api.discogs.com" not in request.url or mode == "off":
+        raise requests.ConnectionError(f"no way to {request.url}")
+    answer = requests.Response()
+    answer.status_code, answer.url, answer.request = int(mode or 200), request.url, request
+    found = {"message": "no"} if mode else {"pagination": {"per_page": 5, "items": 1, "page": 1, "pages": 1, "urls": {}}, "results": [DISCOGS | {"title": "Art - Alb", "artists": None}]} if "/search" in request.url else DISCOGS
+    answer._content = json.dumps(found).encode()
+    return answer
+requests.adapters.HTTPAdapter.send = send
+def get(self, url, **_):
+    note(url, {})
+    if os.environ.get("BANDCAMP") == "off":
+        raise httpx.ConnectError("no")
+    return httpx.Response(200, text='<script type="application/ld+json">\n' + json.dumps(PAGE) + "\n</script>", request=httpx.Request("GET", url))
+def post(self, url, **_):
+    note(url, {})
+    if os.environ.get("BANDCAMP") == "off":
+        raise httpx.ConnectError("no")
+    root = "https://art.bandcamp.com/album/alb" if os.environ.get("BANDCAMP") != "own" else "https://art.example/album/alb"
+    return httpx.Response(200, json={"auto": {"results": [{"type": "a", "name": "Alb", "band_name": "Art", "item_url_path": root}]}}, request=httpx.Request("POST", url))
+httpx.Client.get, httpx.Client.post = get, post
+'''
+TOKEN = "discogs-secret-77"
+
+
+@pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    """Runs tunedex and its beets with the stand-ins. Returns the code, the result, all the output and the requests."""
+    (tmp_path / "python").mkdir()
+    (tmp_path / "python/sitecustomize.py").write_text(ELSEWHERE)
+    (tmp_path / "cwd").mkdir()
+    (tmp_path / "cwd/response.json").write_text("mine")
+    asked = tmp_path / "asked.txt"
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "python"))
+    monkeypatch.setenv("ASKED", str(asked))
+    for number, title in enumerate(("One", "Two"), 1):
+        noise(tmp_path / f"in/Alb/{number}.flac", title=title, track=number, album="Alb", artist="Art", albumartist="Art", comment="Visit https://art.example")
+    config.save_user_settings({"discogs_token": TOKEN})
+
+    def run(*words, **environment):
+        asked.write_text("")
+        done = subprocess.run([sys.executable, "-c", MAIN, *map(str, words), f"--library={tmp_path / 'lib'}", "--json"], capture_output=True, text=True, timeout=120, check=False,
+                              cwd=tmp_path / "cwd", env=os.environ | environment, stdin=subprocess.DEVNULL)
+        assert TOKEN not in done.stdout + done.stderr and (tmp_path / "cwd/response.json").read_text() == "mine"
+        lines = done.stdout.splitlines()
+        return done.returncode, json.loads(lines[-1]) if lines else {}, done.stdout + done.stderr, [json.loads(line) for line in asked.read_text().splitlines()]
+    return run
+
+
+def test_other_services_only_on_request(tmp_path, elsewhere):
+    folder = tmp_path / "in/Alb"
+    _, _, _, asked = elsewhere("album", "matches", folder)
+    assert asked and all("musicbrainz.org" in url for url, _ in asked)
+    code, result, text, asked = elsewhere("album", "matches", folder, "--also", "bandcamp", "--also", "discogs")
+    found = {match["source"]: match for match in result["data"]["matches"]}
+    assert code == 0 and found.keys() == {"Bandcamp", "Discogs"} and result["data"]["unanswered"] == ["MusicBrainz"], text
+    assert found["Bandcamp"]["release"] == "https://art.bandcamp.com/album/alb" and found["Discogs"]["release"] == "https://www.discogs.com/release/123-Art-Alb"
+    assert all(match["score"] > 90 and len(match["tracks"]) == 2 for match in found.values()), found
+    assert all(TOKEN not in url and "art.example" not in url for url, _ in asked)  # Not the address in the comment of the song.
+    assert {headers["Authorization"] for url, headers in asked if "discogs" in url} == {f"Discogs token={TOKEN}"}
+
+
+def test_other_services_that_do_not_answer(tmp_path, elsewhere):
+    folder = tmp_path / "in/Alb"
+    for words, environment, said in ((["--also=bandcamp"], {"BANDCAMP": "off"}, "Bandcamp"), (["--also=discogs"], {"DISCOGS": "off"}, "Discogs did not answer"), (["--also=discogs"], {"DISCOGS": "401"}, "Discogs does not take the token"),
+                                     (["--also=discogs"], {"DISCOGS": "429"}, "Discogs answered 429"), (["--release=https://www.discogs.com/release/123"], {"DISCOGS": "401"}, "Discogs does not take the token"),
+                                     (["--release=https://art.bandcamp.com/album/alb"], {"BANDCAMP": "off"}, "Bandcamp did not answer")):
+        code, result, text, _ = elsewhere("album", "matches", folder, *words, **environment)
+        assert code == 1 and result["outcome"] == "failed" and said in text, (words, text)
+    code, result, text, _ = elsewhere("album", "matches", folder, "--also=bandcamp", BANDCAMP="own")
+    assert "art.example" not in json.dumps(result) + text  # A page that `import --release` would not take.
+    config.save_user_settings({"discogs_token": ""})
+    for words in (["album", "matches", folder, "--also=discogs"], ["import", tmp_path / "in", "--release=https://www.discogs.com/release/123"]):
+        code, _, text, asked = elsewhere(*words)
+        assert code == 2 and "discogs_token" in text and not asked
+
+
+@pytest.mark.parametrize(("link", "release", "page"), [("https://art.bandcamp.com/album/alb?from=x", "https://art.bandcamp.com/album/alb", "https://art.bandcamp.com/album/alb"),
+                                                       ("https://www.discogs.com/release/123-Art-Alb", "123", "https://www.discogs.com/release/123")])
+def test_import_from_another_service(tmp_path, elsewhere, link, release, page):
+    noise(tmp_path / "in/More/1.flac", title="Two", track=2, album="Alb", artist="Art", albumartist="Art")
+    code, result, text, _ = elsewhere("import", tmp_path / "in/Alb", "--release", link, "--no-lyrics", "--no-check")
+    assert [album["album"] for album in result["data"]["added"]] == ["Alb"], text
+    root = tmp_path / "lib"
+    [album] = Library(str(config.organizer_library_db(root)), directory=str(root)).albums()
+    assert (album.mb_albumid, len(album.items()), album.albumartist) == (release, 2, "Art") and config.elsewhere(album.mb_albumid) == page
+    # Later, nothing asks there by itself.
+    _, _, text, asked = elsewhere("import", tmp_path / "in/More", "--auto", "--no-lyrics", "--no-check")
+    assert not [url for url, _ in asked if "discogs" in url or "bandcamp" in url], text
+    code, _, text, _ = elsewhere("tags")
+    assert code == 0, text
+    code, _, text, _ = elsewhere("tags", os.path.dirname(os.fsdecode(album.items()[0].path)))
+    assert code == 1 and "no MusicBrainz match" in text
+
+
+def test_the_settings_of_an_import_name_no_other_service():
+    for more in ({}, {"auto": True}, {"auto": True, "chosen": True}, {"preview": True}, {"auto": True, "sources": ("",)}):
+        text = config.make_config(module.Path("/lib"), module.Path("/lib.db"), **more)
+        assert not {"- bandcamp", "- discogs", "- other_sources"} & {line.strip() for line in text.splitlines()} and "user_token" not in text
+    for link, found in (("https://art.bandcamp.com/album/alb", "bandcamp"), ("https://evil.example/album/alb", ""), ("http://art.bandcamp.com/album/alb", ""), ("https://bandcamp.com.evil.example/album/alb", ""),
+                        ("https://evil.example/?https://art.bandcamp.com/album/alb", ""), ("1c9f1380-2516-4fc9-a3e6-f9f61941d090", "")):
+        assert config.source_of(link)[0] == found, link

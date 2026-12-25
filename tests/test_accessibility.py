@@ -326,6 +326,21 @@ def test_the_playlist_of_a_concert():
     assert "Not in your library" in html and "Similar title" in html and "Not in your library" not in none
 
 
+def test_other_services_are_asked_after_a_press():
+    code = MATCH % "/in/Four" + """const all = [pages.match('/in/Four')]; state.settings.values.discogs_token = true; all.push(pages.match('/in/Four'));
+        form.also = ['bandcamp']; match.unanswered = ['Bandcamp <i>']; Object.assign(data.releases[1], {source: 'Bandcamp', url: 'https://art.bandcamp.com/album/x'}); Object.assign(data.releases[0], {source: 'MusicBrainz'}); all.push(pages.match('/in/Four'));
+        state.albums[0].release = ''; state.albums[0].elsewhere = 'https://www.discogs.com/release/1'; const own = pages.album('1');
+        const sent = []; call = async (path, body) => { sent.push(body); return {matches: [], song_list: '', unanswered: []}; };
+        await startMatch(['/in/Four'], 'Low', 'Far'); form.also = ['bandcamp']; await loadMatches(match.folders, false); await startMatch(['/lib/Muse/Showbiz'], 'Low', 'Far', true);
+        match.loading = false; match.folder = state.albums[0].folder; return [...all, own, sent.map(body => body.also), pages.rematch('1')];"""
+    without, both, asked, album, sent, rematch = page(code)
+    offers = lambda html: re.findall(r'data-asktoo="(\w+)"', html)  # noqa: E731
+    assert (offers(without), offers(both), offers(asked), offers(rematch)) == (["bandcamp"], ["bandcamp", "discogs"], ["discogs"], [])
+    assert "From Bandcamp" in asked and "cannot find its missing songs" in asked and "From Bandcamp" not in both and "Bandcamp &#60;i&#62; did not answer" in asked
+    assert "https://art.bandcamp.com/album/x" in asked and "Open in Discogs" in album and "From Discogs" in album and "Get tags again" not in album
+    assert sent == [[], ["bandcamp"], []]
+
+
 def test_what_went_wrong_beside_a_task_is_said():
     job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
     html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)

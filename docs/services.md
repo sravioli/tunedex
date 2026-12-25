@@ -12,6 +12,7 @@ except for that of your own music server.
 | AcoustID | Your key, and the fingerprint, the length and the MusicBrainz ID of your songs | Only with `tunedex share acoustid` or its button |
 | setlist.fm | Your key, and the ID of one concert | Only with `tunedex playlist --concert` or its button |
 | Microsoft Translator | Your key, and the lyrics of one song | Only with "Translate" in the player |
+| Bandcamp, Discogs | The artist and the name of one album, or its link; Discogs also your token | Only with `tunedex album matches --also`, "Ask Bandcamp too", "Ask Discogs too", or if you import such a link |
 
 [Discover](discover.md#what-these-features-send) lists what the features there send.
 
@@ -80,3 +81,19 @@ Make a Translator resource in Azure with the region "Global", because keys of ot
 ```sh
 tunedex config translate_to=en translator_key=-
 ```
+
+## Bandcamp and Discogs
+
+If MusicBrainz does not have an album, Bandcamp or Discogs may have it. Press "Ask Bandcamp too" or "Ask Discogs too" where
+you choose a match, or:
+
+```sh
+tunedex album matches FOLDER --also bandcamp --also discogs
+tunedex import FOLDER --release LINK # the link of the release that fits
+```
+
+Discogs needs a token, from <https://www.discogs.com/settings/developers>: `tunedex config discogs_token=-`. From Bandcamp,
+tunedex reads only pages at `bandcamp.com`, not those of artists with an address of their own.
+
+Automatic imports use MusicBrainz only. For an album from Bandcamp or Discogs, tunedex cannot find missing songs, get the
+tags again, show the booklet or share fingerprints. If MusicBrainz gets the album later, use "Wrong match?" to change it.

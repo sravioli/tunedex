@@ -289,7 +289,8 @@ const pages = {
     return `<a class="back" href="${e(from)}">${icon('back')}Library</a><header class="top">${art(cover(a))}<div><h1>${e(a.album)}</h1><p class="artist">${e(a.artist)}</p>
       <p class="muted">${[a.year || '', plural(a.tracks, 'song'), `${Math.round(a.songs.reduce((n, s) => n + s.seconds, 0) / 60)} min`].filter(Boolean).join(' · ')}</p>
       <div class="badges">${[...a.quality.split(', '), a.vinyl ? 'Vinyl rip' : '', ...kindsOf(a), x.media, upper(a.genres[0] || '')].filter(Boolean).map(v => `<span class="badge" data-variant="secondary">${e(v)}</span>`).join('')}</div>
-      <div class="actions">${a.songs.length ? button(player?.key === `album ${a.id}` ? 'Stop' : 'Play', 'primary', `data-playalbum="${a.id}"`) : ''}${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : ''}${marksOf(a, 'album', a.album)}${menu('More', [`<button type="button" data-edit="${a.id}">Edit</button>`, `<button type="button" data-covers="${a.id}">Change cover</button>`, `<a href="#rematch/${a.id}">Wrong match?</a>`, ...(a.release ? [`<button type="button" data-tags="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" ${busy() ? 'disabled' : ''}>Get tags again${busy() ? ' (tunedex is busy)' : ''}</button>`] : []), `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<button type="button" data-alltags="${a.id}" ${known?.songs ? '' : 'disabled'}>Show all tags</button>`, `<button type="button" data-open="${a.id}">Open in player</button>`, ...(a.release ? [`<button type="button" data-scans="${a.id}">Show back cover and booklet</button>`] : []), `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
+      <div class="actions">${a.songs.length ? button(player?.key === `album ${a.id}` ? 'Stop' : 'Play', 'primary', `data-playalbum="${a.id}"`) : ''}${hasKey() ? betterOf(a, 'outline') : ''}${a.release ? link('Open in MusicBrainz', `https://musicbrainz.org/release/${encodeURIComponent(a.release)}`) : a.elsewhere ? link(`Open in ${a.elsewhere.includes('discogs.com') ? 'Discogs' : 'Bandcamp'}`, a.elsewhere) : ''}${marksOf(a, 'album', a.album)}${menu('More', [`<button type="button" data-edit="${a.id}">Edit</button>`, `<button type="button" data-covers="${a.id}">Change cover</button>`, `<a href="#rematch/${a.id}">Wrong match?</a>`, ...(a.release ? [`<button type="button" data-tags="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" ${busy() ? 'disabled' : ''}>Get tags again${busy() ? ' (tunedex is busy)' : ''}</button>`] : []), `<button type="button" data-copy="${e(a.folder)}" data-said="Folder path copied">Copy the folder path</button>`, `<button type="button" data-alltags="${a.id}" ${known?.songs ? '' : 'disabled'}>Show all tags</button>`, `<button type="button" data-open="${a.id}">Open in player</button>`, ...(a.release ? [`<button type="button" data-scans="${a.id}">Show back cover and booklet</button>`] : []), `<hr><button type="button" data-remove="${e(a.folder)}" data-what="${e(by(a.album, a.artist))}" data-tone="danger" ${busy() ? 'disabled' : ''}>Remove album${busy() ? ' (tunedex is busy)' : ''}</button>`])}</div></div></header>`
+      + (a.elsewhere ? `<p class="muted">From ${a.elsewhere.includes('discogs.com') ? 'Discogs' : 'Bandcamp'}. ${LESS}</p>` : '')
       + fakes.map(s => note(`“${e(s.title)}” is probably not real ${e(s.quality)}`, downloads[s.id] ? e(progress(downloads[s.id])) : stops(s.notes) ? `The sound stops at ${stops(s.notes)} kHz, so it was likely made from a lower-quality file.` : `${e(upper(why(s)))}.`,
         button('It’s fine', 'ghost', `data-ok="${e(s.path)}"`) + hear(suspectSong(s)) + button('See spectrum', 'outline', `data-spectrum="${e(s.path)}"`) + searchFor(s.search) + (hasKey() ? copyOf(s) : ''))).join('')
       + (row ? note(lacks(row) === 1 ? '1 song is missing' : `${lacks(row)} songs are missing`, e(titles(row)), searchFor(row.search) + (!row.songs.length ? findMissing() : hasKey() ? songsOf(row) : '')) + (row.songs.length ? '' : waitNote()) : '')
@@ -470,10 +471,12 @@ const REASONS = {data_source: 'source of the tags', artist: 'artist', album: 'al
 // Why a release is before others with nearly the same score.
 const HINTS = {barcode: 'the folder names its barcode', catalognum: 'the folder names its catalogue number', year: 'the folder names its year', country: 'the folder names its country', prefer_country: 'you prefer its country', prefer_original: 'you prefer the first edition'};
 const reasonsOf = x => [x.reasons.length ? `Points lost: ${x.reasons.map(r => `${REASONS[r.name] || r.name} ${r.share}`).join(', ')}` : '', x.hint.length ? `Higher in the list because ${x.hint.map(h => HINTS[h] || h).join(', ')}` : ''].filter(Boolean).map(line => `<br>${e(line)}`).join('');
+// Bandcamp and Discogs get the artist and the album only after a press.
+const SOURCES = ['Bandcamp', 'Discogs'], LESS = 'tunedex cannot find its missing songs, get its tags again or show its booklet, as MusicBrainz does not know it.';
 // The releases that MusicBrainz offers for a folder of the Inbox, or for an album of the library.
 function releases({back: [from, href], title, about, take, extra, aside, first = '', current}) {
   const m = match, where = d => d.filter(Boolean).map(v => /^X?[A-Z]{2}$/.test(v) ? country(v) : v === 'Digital Media' ? 'Digital' : v);
-  const picture = x => `https://coverartarchive.org/release/${encodeURIComponent(x.release)}/front-250`;
+  const other = x => x.source && x.source !== 'MusicBrainz', picture = x => other(x) ? '' : `https://coverartarchive.org/release/${encodeURIComponent(x.release)}/front-250`;
   const edition = x => [x.album, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(', '); // Several have the same title.
   const open = (x, best) => {
     const differs = Object.fromEntries(x.song_reasons.map(s => [s.number, s.reasons.filter(r => !['track_title', 'track_length'].includes(r.name)).map(r => REASONS[r.name] || r.name).join(', ')])); // The row says those two already.
@@ -481,16 +484,18 @@ function releases({back: [from, href], title, about, take, extra, aside, first =
       ...x.missing.map(t => [...t.match(/^([\d-]+)\. (.*)$/s)?.slice(1) ?? ['', t], 'You don’t have it', true])].sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, {numeric: true}));
     const flaws = [x.missing.length ? `${plural(x.missing.length, 'song')} missing` : '', x.extra.length ? `${x.extra.length} of your songs ${x.extra.length === 1 ? 'is' : 'are'} not on it` : ''].filter(Boolean);
     return `<article class="release"><div>${art(picture(x))}<div class="text"><h2>${e(x.album)}</h2><span class="muted">${e([x.artist, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(' · '))}</span>
-      <span class="${flaws.length ? 'warn' : ''}">${e([`${Math.round(x.score)}% match`, ...flaws].join(', '))}</span><span class="muted">${reasonsOf(x).replace('<br>', '')}</span></div>
-      ${named(e(edition(x)), (best ? '' : button('Close', 'ghost', `data-compare="${e(x.release)}"`)) + (/^https:\/\//.test(x.url) ? link('MusicBrainz', x.url, 'ghost') : '') + take(x, best ? 'primary' : 'outline'))}</div>
+      <span class="${flaws.length ? 'warn' : ''}">${e([`${Math.round(x.score)}% match`, ...flaws].join(', '))}</span><span class="muted">${reasonsOf(x).replace('<br>', '')}</span>${other(x) ? `<span class="warn">From ${e(x.source)}. ${LESS}</span>` : ''}</div>
+      ${named(e(edition(x)), (best ? '' : button('Close', 'ghost', `data-compare="${e(x.release)}"`)) + (/^https:\/\//.test(x.url) ? link(x.source || 'MusicBrainz', x.url, 'ghost') : '') + take(x, best ? 'primary' : 'outline'))}</div>
       <table class="songs names">${columns('Number', 'Title', 'Your file')}<tbody>${[...songs, ...x.extra.map(t => ['', t, upper(extra), true])].map(([number, title, about, bad]) => `<tr><td>${e(number)}</td><td>${e(title)}</td><td class="${bad ? 'warn' : ''}">${e(about)}</td></tr>`).join('')}</tbody></table></article>`;
   };
+  const asked = SOURCES.filter(name => (form.also || []).includes(name.toLowerCase())), silent = (m.unanswered || []).length ? `<p class="warn">${e(list(m.unanswered))} did not answer.</p>` : '';
+  const more = current !== undefined ? '' : SOURCES.filter(name => !asked.includes(name)).map(name => name === 'Discogs' && !state.settings.values.discogs_token ? '' : button(`Ask ${name} too`, 'outline', `data-asktoo="${name.toLowerCase()}" ${m.loading ? 'disabled' : ''}`)).join('');
   const found = m.list.filter(x => x.release !== current);
-  const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? '<p class="muted">Searching MusicBrainz…</p>' : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
-    : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`].filter(Boolean).join(' · ')) + reasonsOf(x), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
+  const results = m.error ? `<p class="bad">${e(m.error)}</p>` : m.loading ? `<p class="muted">Searching ${list(['MusicBrainz', ...asked])}…</p>` : !found.length ? `<p class="muted">No ${m.list.length ? 'other ' : ''}release found. Change the artist or album, or paste a MusicBrainz link.</p>`
+    : found.map((x, i) => i === 0 || m.open.has(x.release) ? open(x, i === 0) : item(picture(x), x.album, e([x.year || '', where(x.details.slice(0, 2)).join(', '), plural(x.total, 'song'), `${Math.round(x.score)}% match`, other(x) ? `from ${x.source}` : ''].filter(Boolean).join(' · ')) + reasonsOf(x), button('Compare songs', 'outline', `data-compare="${e(x.release)}"`) + take(x, 'outline'), 'muted', edition(x))).join('');
   return `<a class="back" href="${href}">${icon('back')}${from}</a>${head(title, e(about))}${current === undefined ? '' : waitNote()}
-    <div class="columns match"><div class="section">${first}${results}</div><form class="panel" id="research"><h2>Not in the list?</h2>
-    ${field('match-artist', 'Artist')}${field('match-album', 'Album')}${field('match-release', 'or MusicBrainz link', '', 'placeholder="https://musicbrainz.org/…"')}
+    <div class="columns match"><div class="section">${first}${results}${silent}${more ? `<div class="actions">${more}</div>` : ''}</div><form class="panel" id="research"><h2>Not in the list?</h2>
+    ${field('match-artist', 'Artist')}${field('match-album', 'Album')}${field('match-release', current === undefined ? 'or link' : 'or MusicBrainz link', current === undefined ? 'Of a release at MusicBrainz, Bandcamp or Discogs' : '', 'placeholder="https://musicbrainz.org/…"')}
     <button class="btn" data-variant="outline" ${m.loading ? 'disabled' : ''}>Search again</button>${m.songs ? `<hr><b>MusicBrainz lacks it?</b><p class="muted">Anyone with an account can add a release. Paste the song list into the track parser there, one disc at a time.</p>${button('Copy the song list', 'outline', `data-copy="${e(m.songs)}" data-said="The song list is copied"`)}${link('Add it to MusicBrainz', 'https://musicbrainz.org/release/add')}` : ''}<hr>${aside}</form></div>`;
 }
 
@@ -694,6 +699,7 @@ const KEYS = {
   genius_token: ['Genius token', 'Genius is then no longer a source of lyrics.'],
   acoustid_key: ['AcoustID key', 'You can then no longer share fingerprints.'],
   setlist_key: ['setlist.fm key', 'You can then no longer make playlists of concerts.'],
+  discogs_token: ['Discogs token', 'You can then no longer ask Discogs for a match.'],
   translator_key: ['translator key', 'You can then no longer translate lyrics.'],
   server_key: ['key of the music server', 'The server may then refuse to look for new files.'],
 };
@@ -710,7 +716,8 @@ const otherServices = () => part('Other services', 'Each one is asked only for w
   + secret('set-setlist_key', 'setlist.fm key', state.settings.values.setlist_key, 'It is saved. Type a new one to replace it.', 'From setlist.fm/settings/api. Only for “From a concert” in Playlists.')
   + secret('set-translator_key', 'Microsoft Translator key', state.settings.values.translator_key, 'It is saved. Type a new one to replace it.', 'For “Translate” beside the lyrics of the song that plays. The service gets the lyrics when you press it.')
   + field('set-translate_to', 'Translate to', 'The code of a language, such as en, it or pt-BR.', 'placeholder="Not set" autocomplete="off"')
-  + forgetKeys('acoustid_key', 'setlist_key', 'translator_key'));
+  + secret('set-discogs_token', 'Discogs token', state.settings.values.discogs_token, 'It is saved. Type a new one to replace it.', 'From discogs.com/settings/developers. Only for “Ask Discogs too” when you choose a match.')
+  + forgetKeys('acoustid_key', 'setlist_key', 'translator_key', 'discogs_token'));
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
@@ -1145,15 +1152,16 @@ async function stop(request) {
 const mark = (path, ok) => { const s = state.suspects.find(s => s.path === path); if (s) s.ok = ok; draw(); };
 async function hide(path, on, off, name) { if (await act(path, on)) say(`${name} is hidden`, () => act(path, off)); }
 async function startMatch(folders, artist, album, library = false) {
+  form.also = [];
   Object.assign(form, {'match-artist': artist, 'match-album': album, 'match-release': ''});
   await loadMatches(folders, library);
 }
 async function loadMatches(folders, library) {
-  const mine = match = {folder: folders[0], folders, library, loading: true, error: '', list: [], songs: '', open: new Set()};
-  const wanted = {folders, library, artist: form['match-artist'], album: form['match-album'], release: form['match-release']};
+  const mine = match = {folder: folders[0], folders, library, loading: true, error: '', list: [], songs: '', open: new Set(), unanswered: []};
+  const wanted = {folders, library, artist: form['match-artist'], album: form['match-album'], release: form['match-release'], also: form.also || []};
   await null; // Called while drawing: that comes first.
   draw();
-  try { ({matches: mine.list, song_list: mine.songs} = await call('/api/matches', wanted)); } catch (error) { mine.error = error.message; }
+  try { ({matches: mine.list, song_list: mine.songs, unanswered: mine.unanswered = []} = await call('/api/matches', wanted)); } catch (error) { mine.error = error.message; }
   mine.loading = false;
   if (match === mine) { $('live').textContent = mine.error || `${plural(mine.list.length, 'release')} found`; draw(); }
 }
@@ -1525,6 +1533,7 @@ document.addEventListener('click', async event => {
     if (await sure('Delete the files?', `${w ? `${by(w.album || w.name, w.artist)}: ` : ''}${names}. ${many ? 'These folders go' : 'The folder goes'} to the trash of your computer. Your library stays as it is.`, 'Delete the files', 'danger')
       && await act('/api/trash', {folders})) { say('Moved to the trash'); if (done) loadImported(); }
   }
+  else if (d.asktoo) { form.also = [...(form.also || []), d.asktoo]; loadMatches(match.folders, match.library); }
   else if (d.compare) { if (!match.open.delete(d.compare)) match.open.add(d.compare); draw(); }
   else if (d.release) startImport(match.folders, {release: d.release});
   else if (d.rematch) { const a = state.albums.find(a => a.folder === match.folder); if (a && await run({tool: 'rematch', folder: a.folder, release: d.rematch}, by(a.album, a.artist))) { match = null; location.hash = '#library'; } }

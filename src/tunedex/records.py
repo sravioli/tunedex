@@ -50,7 +50,7 @@ DATA = {
     "discography --all": {"albums": []},
     "discography --download": _DOWNLOADED,
     "album better": _DOWNLOADED,
-    "album matches": {"matches": [], "song_list": ""},
+    "album matches": {"matches": [], "unanswered": [], "song_list": ""},
     "album remove": {"removed": [], "dry_run": False},
     "album rematch": {"album": None, "dry_run": False},
     "album edit": {"changed": [], "folder": None, "dry_run": False},

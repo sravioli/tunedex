@@ -190,6 +190,8 @@ If MusicBrainz lacks the release, `--song-list` prints the songs in the form tha
 [page for a new release](https://musicbrainz.org/release/add) reads. An empty line separates the discs, as the parser
 takes one disc at a time.
 
+`--also bandcamp` and `--also discogs` look [there too](services.md#bandcamp-and-discogs).
+
 ### album rematch
 
 Tags, names and moves the album in FOLDER again, as the MusicBrainz release that `--release ID` names. See

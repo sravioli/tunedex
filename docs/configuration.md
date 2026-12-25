@@ -45,6 +45,7 @@ slskd" tries its address and key before you save.
 | `setlist_key`       | Your key of setlist.fm, for [playlists of concerts](playlists.md#playlists-of-concerts).                                                                                   |
 | `translator_key`    | Your key of Microsoft Translator, for [translated lyrics](services.md#translated-lyrics).                                                                                  |
 | `translate_to`      | The code of the language to translate to, such as `en`, `it` or `pt-BR`.                                                                                                   |
+| `discogs_token`     | Your token of [Discogs](services.md#bandcamp-and-discogs), to look for matches there too.                                                                                  |
 
 Options that you type override the settings.
 

@@ -16,6 +16,7 @@ import time
 import tomllib
 import urllib.parse
 import weakref
+from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 
@@ -76,18 +77,19 @@ def make_config(
     force: bool = False, move: bool = False, auto: bool = False, fingerprint: bool = False,
     partial: bool = False, incomplete: bool = False,
     chosen: bool = False, as_is: bool = False, target: int = 0,
-    rematch: bool = False,
+    rematch: bool = False, sources: Iterable[str] = (),
 ) -> str:
     """Build a beets config; preview keeps only the plugins needed for matching.
 
     Without force every step keeps work already done, so a re-run changes nothing.
     """
-    yaml_force = "yes" if force else "no"
+    sources, yaml_force = [*filter(None, sources)], "yes" if force else "no"
+    # sources: "bandcamp" and "discogs", after the person asked for them. Never in an import that chooses by itself.
     # musicbrainz is a plugin in beets 2.x: without it there is no metadata source.
     # chroma (AcoustID) is opt-in: it costs a few seconds and extra lookups per album.
     # no_videos, first: a video named like a song is not imported.
     # title_retry: a very bad match is searched again without "(Remastered 2021)" etc.
-    plugin_names = ["no_videos", "musicbrainz", *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
+    plugin_names = ["no_videos", "musicbrainz", *(["other_sources", *sources] if sources else []), *(["chroma"] if fingerprint else []), "title_retry", "inline", "zero"]
     # Without --force, a duplicate album replaces only the tracks it has in better
     # quality (beetsplug/quality_upgrade.py); --force replaces the whole album.
     # Either way, the replaced files go to replaced_dir, never deleted.
@@ -113,9 +115,9 @@ def make_config(
     plugin_names.append("album_progress")  # Last: it reports when the other ones are through.
     plugin_yaml = "\n".join(f"  - {name}" for name in plugin_names)
 
-    optional_plugins = ""
+    optional_plugins = f"discogs:\n  user_token: {json.dumps(user_setting('discogs_token'))}\n" if "discogs" in sources else ""
     if not preview:
-        optional_plugins = '''
+        optional_plugins += '''
 # Fetch full-size artwork (Cover Art Archive/iTunes originals, not thumbnails).
 # minwidth rejects the small covers bundled with downloads; maxwidth caps huge scans.
 fetchart:
@@ -265,6 +267,33 @@ asciify_paths: no
 # beets' defaults, plus the CD pregap ("hidden track one audio") that rippers save as track 0.
 ignore: [".*", "*~", "System Volume Information", "lost+found", "*(HTOA)*"]
 '''
+
+
+# The links of releases that are not at MusicBrainz.
+BANDCAMP_LINK = re.compile(r"https://[a-z0-9-]+\.bandcamp\.com/(?:album|track)/[^\s/?#]+")
+DISCOGS_LINK = re.compile(r"https://(?:www\.)?discogs\.com/(?:[^\s?#]+/)?release/([0-9]+)[^\s/?#]*")
+
+
+def source_of(release: str) -> tuple[str, str]:
+    """The plugin of beets that knows this release, and the ID that it gives it. Two times nothing: MusicBrainz."""
+    if found := BANDCAMP_LINK.match(release):
+        return "bandcamp", found[0]
+    if found := DISCOGS_LINK.match(release):
+        need_source("discogs")
+        return "discogs", found[1]
+    return "", ""
+
+
+def need_source(name: str) -> None:
+    if name not in ("bandcamp", "discogs"):
+        raise ValueError(f"not bandcamp or discogs: {name}")
+    if name == "discogs" and not user_setting("discogs_token"):
+        raise ValueError("Discogs wants your token, from https://www.discogs.com/settings/developers. Save it with: tunedex config discogs_token=-")
+
+
+def elsewhere(release: str) -> str:
+    """The page of an album of the library that is from Bandcamp or Discogs. Nothing: it is from MusicBrainz, or has no release."""
+    return release if BANDCAMP_LINK.match(release) else f"https://www.discogs.com/release/{release}" if release.isdigit() else ""
 
 
 def load_beets(settings: str) -> None:

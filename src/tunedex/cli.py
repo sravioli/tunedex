@@ -306,7 +306,7 @@ def import_command(
     also: Annotated[list[Path], typer.Option("--also", metavar="DIR", help="Another source folder, imported together with SOURCE (repeatable)")] = [],  # noqa: B006
     only: Annotated[list[Path], typer.Option("--only", metavar="FOLDER", help="Import only this album folder of SOURCE (repeatable)")] = [],  # noqa: B006
     release: Annotated[str, typer.Option("--release", metavar="ID", show_default=False, help=(
-        "Import the folder as this MusicBrainz release (ID or URL) without asking. Other folders given with it must hold songs "
+        "Import the folder as this MusicBrainz release (ID or URL), or as the one at this Bandcamp or Discogs link, without asking. Other folders given with it must hold songs "
         "of the same album"))] = "",
     as_is: Annotated[bool, typer.Option("--as-is", help="Import with the tags of the files, without a MusicBrainz match")] = False,
     damaged: Annotated[bool, typer.Option("--damaged", help="Import folders with damaged songs too. Without it, they are left out")] = False,
@@ -342,6 +342,8 @@ def import_command(
         if unknown := chosen - set(albums):
             raise WrongUse(f"--only: not an album folder of {', '.join(map(str, sources))}: {', '.join(map(str, sorted(unknown)))}")
         albums = [album for album in albums if album in chosen]
+    with wrong_use():
+        config.source_of(release)  # Discogs without a token.
     if release and len(albums) > 1 and not only:
         raise WrongUse("--release needs one album: choose its folder with --only.")
     run = import_and_notify if notify and not dry_run else importer.run
@@ -774,6 +776,7 @@ def matches_command(
     artist: Annotated[str, typer.Option("--artist", show_default=False, help="Search for this artist, not the one in the files")] = "",
     album: Annotated[str, typer.Option("--album", show_default=False, help="Search for this album name")] = "",
     release: Annotated[str, typer.Option("--release", metavar="ID", show_default=False, help="Look only at this MusicBrainz release (ID or link)")] = "",
+    also: Annotated[list[str], typer.Option("--also", metavar="NAME", help="Ask bandcamp or discogs too (repeatable). Discogs needs `discogs_token` in the settings")] = [],  # noqa: B006
     song_list: Annotated[bool, typer.Option("--song-list", help="Only print the songs, in the form that the track parser of MusicBrainz reads. To add a release that is not there")] = False,
 ) -> int:
     """List the releases with how well they fit, what cost them points, and which songs they lack or have more. Changes nothing."""
@@ -782,7 +785,7 @@ def matches_command(
         for folder in folders:
             if not folder.expanduser().is_dir():
                 raise ValueError(f"no such directory: {folder}")
-        return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release, song_list)
+        return matches.run(root, organizer_library_db(root), [folder.expanduser().resolve() for folder in folders], artist, album, release, song_list, also)
 
 
 @command("album info", "Show the credits, the facts and all tags of an album")
