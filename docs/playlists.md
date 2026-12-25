@@ -33,6 +33,12 @@ playlist (`Jam (1).csv`) updates the same playlist.
 - `--yes` updates without asking.
 - `--dry-run` only checks. It lists the songs that you lack and those with a similar title, and writes nothing.
 
+### When songs move
+
+After an import, a rematch, a removal, a dedupe or a restore, tunedex changes the paths in every `.m3u8` and `.m3u` file
+in the library folder, also in those that you made with another program. Everything else in the file stays. A song that
+leaves the library keeps its line, because `tunedex replaced --restore` can put it back there.
+
 ### On the page
 
 "Check a playlist from Spotify" in Playlists does the same. Choose the CSV, and the page shows three groups of songs:

@@ -28,6 +28,7 @@ PROBLEMS = (
     "never copied to the library, import the album again",
     "not imported", "not removed", "not downloaded", "not on the phone", "service", "step failed",
 )
+NOTES = ("playlist", "rule", "server")
 
 _IMPORTED = {"added": [], "skipped": [], "videos": []}
 _DOWNLOADED = {"asked": [], "not_found": []}
@@ -142,6 +143,7 @@ class Run:
 
     def __init__(self, form: str) -> None:
         self.form, self.data, self.problems, self.ended = form, deepcopy(DATA.get(form, {})), 0, False
+        self.notes: list[dict] = []
 
 
 _channel: Channel | None = None
@@ -207,6 +209,13 @@ def problem(name: str, path: Path | str | None = None, text: str = "") -> None:
         _channel.write({"type": "problem", "problem": name, "path": None if path is None else str(path), "text": clean(text)})
 
 
+def note(kind: str, text: str) -> None:
+    """Something beside the work went wrong, such as a playlist that cannot be written. The command has still worked."""
+    assert kind in NOTES, kind
+    print(clean(text), file=sys.stderr)
+    _run.notes.append({"kind": kind, "text": clean(text)})
+
+
 def data(**values) -> None:
     """What was changed or found, for the result. Lists grow. What is not part of this command's data is passed
     over: an import runs the check too, for example."""
@@ -223,7 +232,8 @@ def result(code: int, error: str | None = None, declined: bool = False) -> int:
     if _channel and not _run.ended:  # A stop may come right after it.
         _run.ended = True
         _channel.write({"type": "result", "command": _run.form.partition(" --")[0], "outcome": outcome, "code": code,
-                        "problems": _run.problems, "error": error and clean(error), "data": _run.data})
+                        "problems": _run.problems, "error": error and clean(error), "data": _run.data}
+                       | ({"notes": _run.notes} if _run.notes else {}))
     return code
 
 

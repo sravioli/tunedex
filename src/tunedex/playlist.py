@@ -10,6 +10,7 @@ import re
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
 from contextlib import redirect_stdout, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -213,6 +214,18 @@ def m3u8_entries(text: str, folder: Path) -> dict[Path, str]:
     return entries
 
 
+def change_lines(path: Path, now: Callable[[Path], Path | None]) -> None:
+    """Change the paths in an M3U file for which `now` knows another one. All other bytes stay."""
+    old = path.read_bytes()
+    lines = os.fsdecode(old).split("\n")
+    for number, line in enumerate(lines):
+        name = line.removesuffix("\r")
+        if name.strip() and not name.startswith(("#", "\ufeff")) and (song := now(Path(os.path.normpath(path.parent / name)))):
+            lines[number] = (str(song) if os.path.isabs(name) else os.path.relpath(song, path.parent)) + line[len(name):]
+    if (new := os.fsencode("\n".join(lines))) != old:
+        write_whole(path, new)
+
+
 def playlist_changes(old_text: str, new_text: str, folder: Path) -> tuple[list[str], list[str]]:
     """The tracks the new playlist adds and removes, by their labels."""
     old, new = m3u8_entries(old_text, folder), m3u8_entries(new_text, folder)
@@ -382,7 +395,7 @@ def refresh(library: Path, library_db: Path) -> None:
         with redirect_stdout(io.StringIO()):
             smart(library, library_db)
     except (OSError, Failed) as exc:
-        print(f"The smart playlists could not be brought up to date: {exc}", file=sys.stderr)
+        records.note("playlist", f"The smart playlists could not be brought up to date: {exc}")
 
 
 def confirm_update(output: Path, old_text: str, new_text: str, assume_yes: bool) -> None:

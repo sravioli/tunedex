@@ -12,12 +12,11 @@ from pathlib import Path
 
 from beets.library import Album, Library
 
-from . import ask, records, replaced
+from . import ask, follow, playlist, records, replaced
 from .check import run_check
-from .config import BEET, Failed, make_config, run_beets, verdicts_path, write_config
+from .config import BEET, Failed, make_config, run_beets, write_config
 from .importer import level_albums, lock_library, preview_albums
 from .lyrics import lyrics_pass
-from .spectrum import Verdicts
 
 RELEASE_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -42,6 +41,7 @@ def remove_albums(root: Path, library_db: Path, album_ids: list[int]) -> list[in
             album = library.get_album(album_id)
             records.problem("not removed", album and album.items()[0].filepath.parent, str(exc))
             failed.append(album_id)
+    follow.moved(root, library_db)
     return failed
 
 
@@ -89,8 +89,7 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
             raise Failed(f"{name}: MusicBrainz did not give that release. Try again in a minute.")
         print(f"{name} would become that release. Nothing was changed.")
         return 0
-    # beets moves the files within the library and gives them new IDs; their inodes stay.
-    before = {item.filepath.stat().st_ino: item.filepath for item in album.items() if item.filepath.exists()}
+    before = follow.places(album.items())
 
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".yaml", prefix="tunedex-run-") as run_config:
         run_config.write(make_config(root, library_db, auto=True, chosen=True, rematch=True))
@@ -105,12 +104,7 @@ def rematch(root: Path, library_db: Path, data_dir: Path, folder: Path, release:
         cover = run_beets([*BEET, "-c", run_config.name, "fetchart", "-f", f"id:{new.id}"])
 
     items = list(new.items())
-    verdicts = Verdicts(verdicts_path(library_db))
-    moved = [(item.filepath, verdicts.take(old)) for item in items if item.filepath.exists()
-             and (old := before.get(item.filepath.stat().st_ino)) and old != item.filepath]
-    for path, entry in moved:
-        verdicts.put(path, entry)
-    verdicts.save()
+    follow.moved(root, library_db, follow.changes(before, items))
     config_path = write_config(root, library_db)
     late = {"the match": code == 0, "the cover": cover == 0, "the loudness": level_albums(config_path, library, {new.id})}
     for step in (step for step, worked in late.items() if not worked):
@@ -166,6 +160,8 @@ def update_tags(root: Path, library_db: Path, data_dir: Path, folder: Path | Non
         records.problem("step failed", None, f"beets reported an error (exit code {code})")
     changed = sum(before.get(song) != tags for song, tags in after.items())
     records.data(songs=changed)
+    if not dry_run:
+        playlist.refresh(root, library_db)  # The genres may be others.
     print(f"\n{'Would change' if dry_run else 'Changed'} the tags of {changed} song(s).")
     if unanswered:
         print(f"MusicBrainz did not give the release of {len(unanswered)} album(s), try again later:", *(f"  {name}" for name in unanswered), sep="\n")
@@ -218,6 +214,7 @@ def manage_replaced(root: Path, library_db: Path, data_dir: Path, restore: list[
         return 0
     library = Library(str(library_db), directory=str(root))
     changed = replaced.restore(library, root, folder, paths)
+    follow.moved(root, library_db)
     records.data(restored=names)
     worked = level_albums(write_config(root, library_db), library, changed)
     if not worked:

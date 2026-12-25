@@ -19,7 +19,7 @@ from beets.library import Item, Library
 from beets.library.exceptions import ReadError
 from reflink import ReflinkImpossibleError, reflink
 
-from . import discography, playlist, records, strays
+from . import discography, follow, records, replaced, strays
 from .check import need_drive, run_check
 from .config import (
     BEET,
@@ -335,7 +335,7 @@ def sort_singles(singles: list[strays.Album], library: list[strays.Album],
 
 
 def finish_new_tracks(options: Options, destination: Path, library_db: Path, config_path: Path, data_dir: Path,
-                      import_started: float, *, interrupted: bool, failed: bool) -> int:
+                      import_started: float, *, interrupted: bool, failed: bool, moves: dict[Path, Path] | None = None) -> int:
     """Fetch the lyrics of the tracks just imported and check them. Returns the exit code of the import."""
     # From the database, not by walking the library: beets records when it added each track
     # (--force re-imports files at the same paths, so a before/after diff would miss them).
@@ -346,7 +346,7 @@ def finish_new_tracks(options: Options, destination: Path, library_db: Path, con
     if not newly_imported:
         print("\nNo new destination tracks were created; lyrics lookup and checks skipped.")
         return 130 if interrupted else 1 if failed else 0
-    playlist.refresh(destination, library_db)
+    follow.moved(destination, library_db, moves)
     if interrupted:
         named = shlex.quote(str(destination))
         print(f"Their lyrics and checks were skipped: run `tunedex lyrics --library {named}` and `tunedex check --library {named}`.")
@@ -467,6 +467,8 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         return 1 if result_code else 0
 
     destination.mkdir(parents=True, exist_ok=True)
+    before = follow.places(Library(str(library_db), directory=str(destination)).items())
+    had = replaced.read_record(replaced.replaced_dir(library_db)).keys()
     import_started = options.started = time.time()
     config_path = write_config(destination, library_db)
     # beets appends here every album it skipped or imported as-is.
@@ -613,8 +615,12 @@ def run(sources: list[Path], destination: Path, albums: list[Path], options: Opt
         print("\n".join(f"  {album}" for album in downloading))
     print(f"Full log: {import_log}. Run `tunedex import --skipped` to choose matches for the skipped albums.")
 
+    # Taken out by the import. On another disk than the library, their inode may belong to a new file by now.
+    out = {destination / entry["path"] for name, entry in replaced.read_record(replaced.replaced_dir(library_db)).items() if name not in had}
+    moves = follow.changes({inode: path for inode, path in before.items() if path not in out},
+                           Library(str(library_db), directory=str(destination)).items())
     code = finish_new_tracks(options, destination, library_db, config_path, data_dir, import_started,
-                             interrupted=interrupted, failed=bool(failures or unanswered))
+                             interrupted=interrupted, failed=bool(failures or unanswered), moves=moves)
     if code != 130 and user_setting("clear_downloads") == "yes" and user_setting("slskd_key"):  # Last: the check says which songs are suspect.
         from .inbox import clear_after_import  # It needs this module.
         clear_after_import(destination, library_db, [source.expanduser().resolve() for source in user_sources()])

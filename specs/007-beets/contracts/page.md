@@ -1,0 +1,26 @@
+# Contract: the page
+
+Every change runs a command of [commands.md](commands.md) through `POST /api/run`, with new names in `TOOLS`. New requests that only read:
+
+| Request | Answer |
+|---|---|
+| `GET /api/album?id=` | Credits, facts, links, tags, other versions, marks. Not in `/api/state`, which is asked for often |
+| `GET /api/search?q=` | `songs` and `albums` (IDs), or `error` with `meant` |
+| `GET /api/stats?q=` | As `stats` |
+| `POST /api/covers` | Candidates of one album, each with a number |
+| `GET /cover?candidate=` | The small picture of one of these. No other address is ever fetched |
+| `POST /api/translate` | Lines of a song |
+| `POST /api/open` | `{"album": ID}`: starts `player`. Takes no path and no command |
+
+`/api/state` gets for each album: `types` and `country` (story 2), `broad` (4), `rating` and `favorite` (5), `plays` (6).
+
+Where things are:
+
+- **Library**: the search takes fields, with a "?" that shows examples, and "Save as playlist", "Shuffle" and "Numbers". Grouping by broad genre and country, sorting by plays and stars. The picture of the artist at each group, if the setting is on.
+- **Album**: "Credits" and "Files that came along" in the side panel; "Edit", "Change cover", "Open in player", "Show all tags", "Show back cover and booklet" in "More"; stars and the heart at the title and each song.
+- **Choose a match**: a line with the reasons; "MusicBrainz lacks it?" with "Copy the song list".
+- **Inbox**: rows for zips and loose songs; "Damaged: 2 songs" with "Import anyway".
+- **Discover**: "Albums you lack" as a tab.
+- **Playlists**: one row for each smart playlist with its rule, "A mix", "From a concert", "Update plays".
+- **Maintenance**: "Find covers", "Tags changed elsewhere", "Leftover files", "Share".
+- **Settings**: "Music server", "Preferred editions", "Other services".

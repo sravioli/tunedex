@@ -10,7 +10,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
-from . import records, replaced
+from . import follow, records, replaced
 from .config import NO_HIRES_PATH, Failed, organizer_data_dir, output_dir
 from .importer import wait_for_lock
 
@@ -84,6 +84,7 @@ def run(library: Path, library_db: Path, output: Path | None, restored: Path | N
         if library_db.exists():
             create(library, library_db, safety)
         restore(library, library_db, restored)
+        follow.moved(library, library_db)
         print(f"Restored {restored}." + (f"\nWhat it replaced: {safety}" if safety.exists() else ""))
         records.data(file=str(restored))
         print("Run `tunedex check` if the library changed since that backup.")

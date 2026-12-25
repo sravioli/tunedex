@@ -35,6 +35,7 @@ Only what this feature adds or relies on. The full rules of the records are in
 | `problems` | integer | Required. How many problem records came before |
 | `error` | string or null | Required. Why it failed. Never a key |
 | `data` | object | Required. What changed or was found, by command |
+| `notes` | list | Only if there are any: `{"kind", "text"}` for what went wrong beside the work, such as a playlist that cannot be written. Changes neither `outcome` nor `code` |
 
 There is exactly one, and it is the last record. Without it the task was killed and counts as failed. Wrong use
 (exit code 2) ends before the work starts and gives no record. A question that nobody can answer is wrong use.

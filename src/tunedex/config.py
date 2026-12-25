@@ -346,7 +346,7 @@ QUALITIES = ("opus-96", "opus-128", "opus-160", "opus-192", "opus-256", "mp3-320
 CHOICES = {"keep": VERSIONS, "prefer": PREFERENCES, "phone_quality": QUALITIES, "clear_downloads": ("yes", "no")}
 
 
-def write_whole(path: Path, text: str, mode: int | None = None) -> None:
+def write_whole(path: Path, text: str | bytes, mode: int | None = None) -> None:
     """Write a file so that nobody ever finds half of it, for example after a full disk."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
@@ -354,7 +354,7 @@ def write_whole(path: Path, text: str, mode: int | None = None) -> None:
         temporary.touch(mode=0o600)
         temporary.chmod(mode)  # Before the text is in it: it may hold secrets.
     try:
-        temporary.write_text(text, encoding="utf-8")
+        temporary.write_bytes(text if isinstance(text, bytes) else text.encode())
         temporary.replace(path)
     except OSError:
         temporary.unlink(missing_ok=True)
