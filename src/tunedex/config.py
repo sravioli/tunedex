@@ -280,6 +280,16 @@ def missing_list(library_db: Path) -> Path:
     return output_dir(library_db) / "missing.csv"
 
 
+def playlist_checked(library_db: Path) -> Path:
+    """The playlist that the page checked last: its file name and content."""
+    return library_db.with_suffix(".playlist.json")
+
+
+def playlist_songs(library_db: Path) -> Path:
+    """The songs of checked playlists that the person asked the page to download, a CSV like `missing_list`."""
+    return library_db.with_suffix(".playlist.csv")
+
+
 def write_config(destination: Path, library_db: Path, **options) -> Path:
     """Write the library's config next to its DB; it stays for later `beet` use.
 

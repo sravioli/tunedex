@@ -77,6 +77,7 @@ class Track:
     path: Path
     quality: tuple[int, int]  # Bit depth, sample rate.
     recording: str = ""  # MusicBrainz ID.
+    item: int = 0  # Its number in the library.
 
 
 def title_key(title: str) -> str:
@@ -125,7 +126,7 @@ def library_tracks(library: Path, library_db: Path) -> list[Track]:
             tracks.append(Track(
                 title=item.title, artist=norm_match(f"{item.artist} {item.albumartist}"), album=item.album,
                 duration=item.length, isrcs={isrc.strip().upper() for isrc in (item.get("isrc") or "").split(";") if isrc.strip()},
-                path=path, quality=(item.bitdepth or 0, item.samplerate or 0), recording=item.mb_trackid or "",
+                path=path, quality=(item.bitdepth or 0, item.samplerate or 0), recording=item.mb_trackid or "", item=item.id,
             ))
     return tracks
 
@@ -442,7 +443,8 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
     text = m3u8_text(output, name, matched)
     records.data(dry_run=dry_run)
     old_text = output.read_text(encoding="utf-8", errors="replace") if output.exists() else None
-    if old_text == text:
+    change = "same" if old_text == text else "created" if old_text is None else "updated"
+    if change == "same":
         status = "already up to date"
     else:
         if old_text is not None:
@@ -452,10 +454,11 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
                 write_whole(output, text)
         except OSError as exc:
             raise Failed(f"cannot write {output}: {exc}") from exc
-        status = f"{'would be ' if dry_run else ''}{'updated' if old_text is not None else 'created'}"
+        status = f"{'would be ' if dry_run else ''}{change}"
 
     missing = [song for song, track, _ in results if not track]
-    records.data(file=str(output), missing=list(map(song_data, missing)))
+    records.data(file=str(output), change=change, missing=list(map(song_data, missing)),
+                 found=[song_data(song) | {"item": track.item, "how": how} for song, track, how in results if track])
     print(f"\nPlaylist {status}: {output}\n{len(matched)} of {len(wanted)} track(s) found in the library.",
           flush=True)
     show_missing(missing)

@@ -13,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -43,6 +44,8 @@ from .config import (
     missing_list,
     organizer_library_db,
     output_dir,
+    playlist_checked,
+    playlist_songs,
     read_settings,
     user_setting,
     user_sources,
@@ -53,7 +56,7 @@ from .dedupe import quality_of, quality_text
 from .hires import qobuz_search_url, recorded_no_hires
 from .lyrics.formats import timed_lines
 from .lyrics.tags import read_text
-from .playlist import search_words, song_id
+from .playlist import missing_text, playlist_name, read_exportify, search_words, song_id
 from .replaced import Tracks, files, original_path, read_record, replaced_dir
 from .scan import AUDIO_EXTENSIONS, audio_files, check_paths, is_video
 from .spectrum import SECONDS, Verdicts, start_of
@@ -150,6 +153,16 @@ def result_of(process: subprocess.Popen, text: str = "") -> dict:
 def call(*command: str, text: str = "") -> dict:
     """Run a short command at once, also while a long task runs. `text`: its standard input, for keys."""
     return result_of(start(*command), text)
+
+
+def csv_name(filename: str) -> str:
+    """The name of a file of Exportify, without its folder."""
+    name = Path(filename).name.lstrip(".")
+    if not name.lower().endswith(".csv"):
+        raise ValueError("choose the CSV file that Exportify made")
+    if name.lower() == "missing.csv":  # tunedex keeps its own list under that name.
+        raise ValueError("missing.csv is the name of tunedex's own list: rename the file first")
+    return name
 
 
 def start(*command: str) -> subprocess.Popen:
@@ -793,12 +806,16 @@ class Site:
             return self.run_commands(tool, [tool, self.named, *([f"--restore={self.outputs / name}"] if name else [])])
         if tool == "download":
             only = [str(song) for song in body.get("songs") or []]
+            if body.get("playlist") is True:
+                self.want(only)
             if not set(only) <= set(discography.songs_known(self.library, self.library_db, self.items())):
                 raise ValueError("neither a missing song nor a suspect track")
             if only and set(only) <= set(self.asked()):
                 return None  # They are on their way already.
             from_suspects = bool(only) and set(only) <= self.suspect_ids() or body.get("suspects") is True
-            songs = ["--suspects"] if from_suspects else [f"--from={missing_list(self.library_db)}"]  # Those that the page shows.
+            asked = playlist_songs(self.library_db)
+            from_playlist = bool(only) and asked.exists() and set(only) <= {song_id(song) for song in read_exportify(asked)}
+            songs = ["--suspects"] if from_suspects else [f"--from={asked if from_playlist else missing_list(self.library_db)}"]  # Those that the page shows.
             return self.run_commands(tool, [tool, self.named, *songs, *(f"--only={song}" for song in only)], request=body)
         if tool == "repair":
             albums = [discography.check_id(str(group)) for group in body["albums"]]
@@ -821,22 +838,53 @@ class Site:
                 raise ValueError(f"no such folder: {other}")
             return self.run_commands("diff", ["diff", str(other), self.named])
         if tool == "playlist":
-            name = Path(str(body["filename"])).name
-            if not name.lower().endswith(".csv"):
-                raise ValueError("choose the CSV file that Exportify made")
-            if name.lstrip(".").lower() == "missing.csv":  # tunedex keeps its own list under that name.
-                raise ValueError("missing.csv is the name of tunedex's own list: rename the file first")
+            chosen = self.checked_playlist() if body.get("checked") is True else body
+            name = csv_name(str(chosen.get("filename") or ""))
             if (title := str(body.get("name") or "").strip()) and "/" in title:
                 raise ValueError("a playlist name cannot contain /")
             if self.job.occupied():
                 raise Busy
             self.outputs.mkdir(exist_ok=True)
-            csv_path = self.outputs / name.lstrip(".")
-            csv_path.write_text(str(body["content"]), encoding="utf-8")
+            csv_path = self.outputs / name
+            csv_path.write_text(str(chosen["content"]), encoding="utf-8")
             if title:
                 options.append(f"--name={title}")
             return self.run_commands("playlist", ["playlist", str(csv_path), self.named, *options])
         self.run_commands(tool, [tool, self.named, *options])
+
+    def checked_playlist(self) -> dict:
+        path = playlist_checked(self.library_db)
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def check_playlist(self, body: dict) -> dict:
+        """Which songs of a playlist the library has. Without a new one: of the last one, which stays for that and for its downloads."""
+        chosen = {"filename": csv_name(str(body["filename"])), "content": str(body["content"])} if body else self.checked_playlist()
+        if not chosen:
+            return {"name": ""}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / chosen["filename"]
+            path.write_text(chosen["content"], encoding="utf-8")
+            try:
+                found = call("playlist", str(path), self.named, "--dry-run")
+            except ValueError as exc:
+                raise ValueError(str(exc).replace(f"{folder}/", "")) from exc
+        if body:
+            write_whole(playlist_checked(self.library_db), json.dumps(chosen))
+        for song in found["missing"]:
+            song["search"] = qobuz_search_url(song["artist"], song["title"])
+        return found | {"name": playlist_name(path)}
+
+    def want(self, only: list[str]) -> None:
+        """Keep these songs of the checked playlist: a download may run, or be tried again, when another one is checked."""
+        path, chosen = playlist_songs(self.library_db), self.checked_playlist()
+        if not chosen:
+            return
+        with tempfile.TemporaryDirectory() as folder, self.read_locks["want"]:
+            copy = Path(folder) / "checked.csv"
+            copy.write_text(chosen["content"], encoding="utf-8")
+            songs = [song for song in read_exportify(copy) if song_id(song) in only]
+            kept = soulseek.songs_of(path, self.items()) if path.exists() else []  # Without those that arrived.
+            write_whole(path, missing_text(path, list({song_id(song): song for song in kept + songs}.values())))
 
     def matches(self, body: dict) -> list[dict]:
         """The releases that fit the folders, for the match picker."""
@@ -1178,6 +1226,8 @@ def handler(site: Site, port: int) -> type[BaseHTTPRequestHandler]:
                 elif self.path == "/api/hide-music":
                     command = {"release": "new", "artist": "discover"}[body["kind"]]
                     call(command, site.named, f"--{'hide' if body['hide'] is True else 'show'}={body['id']}")
+                elif self.path == "/api/playlist":
+                    return self.json(site.check_playlist(body))
                 elif self.path == "/api/songs":
                     return self.json({"songs": site.folder_songs(list(map(str, body["folders"])))})
                 elif self.path == "/api/listen":

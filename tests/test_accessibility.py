@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from html import unescape
 from html.parser import HTMLParser
 
 import pytest
@@ -196,15 +197,19 @@ class Names(HTMLParser):
 
 OPEN = "unfolded.add('r1'); unfolded.add('r2'); unfolded.add('dup /lib/Showbiz');"
 MATCH = "match = {folder: '%s', folders: ['x'], loading: false, error: '', list: data.releases, open: new Set([data.releases[1].release])};"
+CHECKED = """checked = {name: 'Trip', loading: false, error: '', change: 'created', missing: [{id: 'Low / Far / Lost', title: 'Lost', artist: 'Low', album: 'Far', search: 'https://www.qobuz.com/search?q=Low+Lost'},
+    {id: 'Low / Far / Lost', title: 'Lost', artist: 'Low', album: 'Far', search: 'https://www.qobuz.com/search?q=Low+Lost'}, {id: 'Air / Moon / Sexy', title: 'Sexy', artist: 'Air', album: 'Moon', search: 'https://www.qobuz.com/search?q=Air'}],
+  found: [{id: 'Muse / Showbiz / Uno', title: 'Uno', artist: 'Muse', album: 'Showbiz', item: 11, how: 'isrc'}, {id: 'Muse / Showbiz / To', title: 'To <i>', artist: 'Muse', album: 'Showbiz', item: 12, how: 'close title'}]};
+  state.albums[0].songs[1].notes = [];"""
 PAGES = {
     "library": "''", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
-    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "tools": "'tools'", "files": "'files'", "duplicates": "'duplicates'"}
-FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "tools": "settings", "files": "settings", "duplicates": "settings"}
+    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "tools": "'tools'", "files": "'files'", "duplicates": "'duplicates'", "playlist": "'playlist'"}
+FUNCTION = {"for you": "discover", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "tools": "settings", "files": "settings", "duplicates": "settings", "playlist": "settings"}
 
 
 @pytest.mark.parametrize("name", PAGES)
 def test_each_button_says_what_it_is_for(name):
-    code = OPEN + (MATCH % {"match": "/in/Four", "rematch": "/lib/Muse/Showbiz"}[name] if name in ("match", "rematch") else "")
+    code = OPEN + (CHECKED if name == "playlist" else "") + (MATCH % {"match": "/in/Four", "rematch": "/lib/Muse/Showbiz"}[name] if name in ("match", "rematch") else "")
     html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});")
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
@@ -494,6 +499,34 @@ def test_the_player_shows_the_album():
     assert first[:3] == ["Showbiz", "#album/1", "#album/1"] and 'src="/cover?id=1"' in first[3]
     assert low[:3] == ["", None, None] and "<img" not in low[3]  # A preview is of no album here.
     assert compared[:2] == ["Showbiz", "#album/1"]  # The album of the file that took its place.
+
+
+def test_a_checked_playlist():
+    html, bare, made, same, none, wrong = page(CHECKED + """state.settings.values.slskd_key = true;
+        const html = pages.settings('playlist'); state.settings.values.slskd_key = false; const bare = pages.settings('playlist');
+        checked.change = 'updated'; const made = pages.settings('playlist'); checked.change = 'same'; const same = pages.settings('playlist');
+        checked = {name: ''}; const none = pages.settings('playlist'); checked = {name: 'x', error: 'no <b>'}; return [html, bare, made, same, none, pages.settings('playlist')];""")
+    names = Names(html).found
+    assert "2 of 5 songs are in your library" in html and "<i>" not in html
+    assert names.count("Download: Lost by Low") == 1 and "Download all 2" in names  # It is in the playlist twice.
+    asked = [json.loads(unescape(one)) for one in re.findall(r'data-ask="([^"]*)"', html)]
+    assert {json.dumps(one["songs"]) for one in asked} == {json.dumps(songs) for songs in (["Low / Far / Lost", "Air / Moon / Sexy"], ["Low / Far / Lost"], ["Air / Moon / Sexy"], ["Muse / Showbiz / To"])}
+    assert all(one["tool"] == "download" and one["playlist"] is True for one in asked)
+    heard = [json.loads(unescape(one))["url"] for one in re.findall(r'data-hear="([^"]*)"', html)]
+    assert heard == ["/audio?id=12", "/audio?id=11"] and html.index("Similar title") < html.index("In your library<")  # What needs a look comes first.
+    assert "data-ask" not in bare and "Downloads are off" in bare and "Buy" in bare
+    assert "Make playlist" in html and "Update playlist" in made and "Make playlist" not in same and "up to date" in same
+    assert "Choose file" in none and "Make playlist" not in none and "no <b>" not in wrong and "no " in wrong and "Make playlist" not in wrong
+
+
+def test_the_last_check_counts():
+    seen = page(f"""{ASKED}
+        const wait = []; call = (path, body) => new Promise((done, no) => wait.push([body, done, no])); const good = {{change: 'same', missing: [], found: []}};
+        const one = checkPlaylist({{filename: 'a.csv', content: 'A'}}), two = checkPlaylist({{filename: 'b.csv', content: 'B'}});
+        wait[1][1]({{name: 'b', ...good}}); await two; wait[0][1]({{name: 'a', ...good}}); await one; const name = checked.name;
+        const again = checkPlaylist(); const kept = [checked.name, checked.loading]; wait[2][2](Error('gone')); await again;
+        return [name, kept, wait.map(w => w[0]), checked.error, checked.loading];""")
+    assert seen == ["b", ["b", True], [{"filename": "a.csv", "content": "A"}, {"filename": "b.csv", "content": "B"}, {}], "gone", False]
 
 
 def test_a_folder_can_be_heard_before_its_import():

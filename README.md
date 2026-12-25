@@ -408,9 +408,13 @@ when nothing is missing.
 
 Run the same command again after the Spotify playlist changes: tunedex shows the
 tracks it adds and removes and asks before it updates the playlist (`--yes`
-updates without asking). When nothing changed, the file is left as it is. A
+updates without asking, `--dry-run` only checks: it lists the songs that you lack and those with a similar title, and writes nothing). When nothing changed, the file is left as it is. A
 second download of the same playlist (`Jam (1).csv`) updates the same playlist. Use
 `--output FILE` or `--name NAME` to change where the playlist goes or its name.
+
+On the page, "Check a playlist from Spotify" in Settings > Tools does the same: choose the CSV, and it shows the songs that you lack, those with a
+similar title, and those that you have, with "Play" to check them by ear. From there you can download the others, or make the playlist. The last
+playlist stays there, and is checked again each time you open it.
 
 ## Import when a torrent finishes (qBittorrent)
 

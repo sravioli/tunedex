@@ -921,6 +921,62 @@ def test_the_state_says_what_can_be_heard(person):
     assert [(file["title"], file["now_id"]) for file in state["replaced"][0]["files"]] == [("Psycho", 1), ("Mercy", None)]
 
 
+PLAYLIST = """Track Name,Artist Name(s),Album Name,Duration (ms),ISRC,Track URI
+One,Art,Alb,1000,,spotify:track:1
+Onee,Art,Alb,1000,,
+Lost,"Tyler, The Creator;Guest",Far,1000,ABC,spotify:track:2
+Vanished,Art,Far,1000,,
+"""
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_playlist_is_checked(person, monkeypatch):
+    site, ran = opened(person), []
+    song = person / "lib/Art/Alb/1.flac"
+    noise(song, title="One", track=1)
+    Library(str(site.library_db), directory=str(person / "lib")).add_album([Item.from_path(os.fsencode(song))])
+    music = {path: path.read_bytes() for path in (person / "lib").rglob("*") if path.is_file()}
+    with served(site) as ask:
+        def check(**body):
+            status, text, _ = ask("/api/playlist", body)
+            return status, json.loads(text)
+        assert check() == (200, {"name": ""})  # None yet.
+        status, found = check(filename="../../Road_Trip (1).csv", content=PLAYLIST)
+        assert status == 200 and found["name"] == "Road Trip" and found["change"] == "created"
+        assert [(one["title"], one["item"], one["how"]) for one in found["found"]] == [("One", 1, "title"), ("Onee", 1, "close title")]
+        assert [one["id"] for one in found["missing"]] == ["Tyler, The Creator / Far / Lost", "Art / Far / Vanished"] and "Lost" in found["missing"][0]["search"]
+        for wrong in ({"filename": "x.csv", "content": "a,b"}, {"filename": "x.txt", "content": PLAYLIST}, {"filename": "x.csv"}):
+            status, said = check(**wrong)
+            assert status == 400 and "/tmp" not in said["error"] and str(person) not in said["error"], said
+        assert check()[1] == found  # The last good one stays, also for another page.
+    assert {path: path.read_bytes() for path in (person / "lib").rglob("*") if path.is_file()} == music and site.files() == []  # Nothing is made.
+
+    monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands[0]))
+    lost, gone, near = "Tyler, The Creator / Far / Lost", "Art / Far / Vanished", "Art / Alb / Onee"
+    listed = str(config.playlist_songs(site.library_db))
+    with pytest.raises(ValueError, match="neither"):  # Not chosen on the page of the playlist.
+        site.start_tool({"tool": "download", "songs": [lost]})
+    site.start_tool({"tool": "download", "playlist": True, "songs": [lost]})
+    site.start_tool({"tool": "download", "playlist": True, "songs": [gone, near]})
+    site.start_tool({"tool": "download", "songs": [lost]})  # Again, from the Inbox.
+    assert ran == [["download", site.named, f"--from={listed}", *(f"--only={name}" for name in names)] for names in ([lost], [gone, near], [lost])]
+    ran.clear()
+    with pytest.raises(ValueError, match="neither"):
+        site.start_tool({"tool": "download", "playlist": True, "songs": ["Art / Alb / One", "x"]})
+    assert set(discography.songs_known(site.library, site.library_db)) == {lost, gone, near}
+    assert next(one for name, one in discography.songs_known(site.library, site.library_db).items() if name == lost).artists == ["Tyler, The Creator", "Guest"]
+    with served(site) as ask:  # Another playlist: what was asked for from the first one can still be downloaded.
+        ask("/api/playlist", {"filename": "b.csv", "content": PLAYLIST.replace("Lost", "Other")})
+    site.start_tool({"tool": "download", "playlist": True, "songs": [lost]})
+    assert ran.pop()[-1] == f"--only={lost}"
+
+    site.start_tool({"tool": "playlist", "checked": True, "yes": True})
+    assert ran.pop() == ["playlist", str(site.outputs / "b.csv"), site.named, "--yes"] and "Other" in (site.outputs / "b.csv").read_text()
+    config.playlist_checked(site.library_db).unlink()
+    with pytest.raises(ValueError, match="choose"):
+        site.start_tool({"tool": "playlist", "checked": True})
+
+
 def test_the_tool_for_playlists_from_listenbrainz(person, monkeypatch):
     site, ran = opened(person), []
     monkeypatch.setattr(site, "run_commands", lambda title, *commands, **more: ran.append(commands))

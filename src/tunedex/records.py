@@ -70,7 +70,7 @@ DATA = {
     "discover --hide": _CHANGED,
     "discover --show": _CHANGED,
     "discover --hidden": {"hidden": []},
-    "playlist": {"file": None, "missing": [], "dry_run": False},
+    "playlist": {"file": None, "change": None, "missing": [], "found": [], "dry_run": False},
     "playlist --smart": {"files": [], "dry_run": False},
     "playlist --listenbrainz": {"playlists": [], "dry_run": False},
     "phone": {"made": [], "removed": [], "size": 0, "sent": 0, "deleted": 0, "dry_run": False},

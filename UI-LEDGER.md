@@ -31,6 +31,7 @@ in a browser). All are built. Add new ones here.
 | Setup screen, while no library is set | In the page, without a mockup | The first start needed a terminal. It uses the parts of Settings |
 | Discover before a search: "New from your artists", "Artists you may like", "Hidden by you" | In the page, without a mockup | Asked for later. It was empty until a search. It uses the parts of the Inbox |
 | Player for songs and previews: a bar at the bottom, on a phone above the sections | In the page, without a mockup | Asked for later, after the example of Spotify. It is for checking files by ear, so it has no queue, no shuffle and no history |
+| Tools: "Check a playlist from Spotify", a page of its own like "Duplicate albums", in place of "Playlist from Spotify" | In the page, without a mockup | Asked for later. The question is mostly which songs are there; the playlist file is only made on request |
 | Lyrics that follow the song, in place of the section | In the page, without a mockup | Asked for later. Wrong or late lyrics are found only with the song |
 | The number of a song is its play button; without a pointer the button always shows | In the page, without a mockup | Asked for later, as in Spotify |
 | Space bar: plays and pauses, whatever has the focus | In the page | Asked for later. Enter still presses a button; in a text field and on a tick box the space bar does what it always does |

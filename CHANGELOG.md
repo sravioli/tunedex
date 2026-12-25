@@ -12,6 +12,8 @@
 - `tunedex playlist --listenbrainz`: the playlists that ListenBrainz makes for you, from the songs of your library, with a list of those that you lack.
 The new setting `listenbrainz_user` is your name there. The page has it in Tools.
 - `tunedex playlist --smart`: playlists of the last 30 days, of the 24-bit songs and of each genre, which each import brings up to date.
+- Page: "Check a playlist from Spotify" in Tools, in place of "Playlist from Spotify": which songs of a playlist you have, have under a similar title, or lack,
+  with "Play" and "Download". It makes the playlist only when you press "Make playlist". `tunedex playlist --json` has the new keys `found` and `change`.
 - Page: "Play" for each album, song, suspect song and replaced file, and for the folders in the Inbox, before you import them. The player is a bar with the
   cover, the song before and after, the position and the volume, and it stays while you use the page. The space bar plays and pauses. "Lyrics" shows the words as they are sung. "Compare" switches between a
   replaced file and the present one at the same position, before you delete the old one for good. The files are played as they are:

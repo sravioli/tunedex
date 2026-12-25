@@ -69,7 +69,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `new` | `releases` (ID, title, kind, date, artist, announced, mark) |
 | `discover` | `artists` (ID, name, reasons) |
 | `new --hidden`, `discover --hidden` | `hidden` (ID, kind, name) |
-| `playlist` | `file`, `missing` |
+| `playlist` | `file`, `change` (created, updated or same), `missing`, `found` (as `missing`, with the number of the song in the library, and how it was found: isrc, title or close title) |
 | `playlist --smart` | `files` |
 | `playlist --listenbrainz` | `playlists` (name, file, missing) |
 | `phone` | `made`, `removed`, `size`, `sent`, `deleted` |
