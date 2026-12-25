@@ -71,7 +71,7 @@ def test_the_list_then_one_of_it_and_back(world, monkeypatch, capfd):
     big = picture(world.tmp / "big.png", 3500, "blue", "PNG")
     broken = world.tmp / "broken.jpg"
     broken.write_bytes(b"\xff\xd8 no picture")
-    plugin = SimpleNamespace(sources=[Source("Down", requests.ConnectionError("no route")), Source("Shop", broken, big), Source("Else", picture(world.tmp / "small.jpg", 600, "green"))])
+    plugin = SimpleNamespace(sources=[Source("Down", requests.ConnectionError("no route")), Source("Shop", broken, big), Source("Again", big), Source("Else", picture(world.tmp / "small.jpg", 600, "green"))])
     monkeypatch.setattr(covers, "fetcher", lambda *_: plugin)
     before = {path: path.read_bytes() for path in world.root.rglob("*") if path.is_file()}
     with records.recording("album cover", True):

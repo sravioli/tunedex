@@ -8,9 +8,7 @@ Newest at the end of each list.
 | # | Question | What I did | To change it |
 |---|---|---|---|
 | 3 | Does `tunedex phone --push` work with your phone, and does Namida show lyrics, covers and playlists of the Opus files? | **Not tried**: no phone was connected. It is tested with a stand-in for `adb` only. The copy in the folder is tested with real files | Connect the phone with "USB debugging" on, and run `tunedex phone --push --dry-run`, then without `--dry-run` |
-| 4 | Do the services of 007 answer as tunedex expects? | **Not tried**, only tested with stand-ins: a real Navidrome, Jellyfin, Emby, Plex, Kodi or MPD; AcoustID; your collection at MusicBrainz; setlist.fm; the translator; Bandcamp and Discogs with a real album; your plays from ListenBrainz | Set the one that you use in Settings, and try it. `share` publishes under your name, so it asks first |
-| 5 | Do zips, loose songs and `--by-tags` find their album at MusicBrainz? | **Not tried** with the real service: tested without a match (`--as-is`) and with stand-ins | Put a zip in a source folder, and look at it in the Inbox |
-| 6 | Does the page look right with everything of 007? | **Not looked at in a browser**, also not in the width of a phone. Its tests read the text and the names, not the look | Open `tunedex ui`, and go through Library, an album, Playlists, Discover and Settings |
+| 4 | Do the other services of 007 answer as tunedex expects? | **Tried on 25 December 2026** and right: Navidrome, Jellyfin 12.4 and MPD (each found a new song only after `tunedex server`, and a wrong password is said), plays from ListenBrainz, Bandcamp (matches and an import), the Cover Art Archive, pictures of artists, similar artists. Discogs, setlist.fm and the translator only refused a wrong key, as expected. **Not tried**: those three with a real key; Emby, Plex and Kodi; `share acoustid` and `share musicbrainz`, which publish | Set the one that you use in Settings, and try it. `share` publishes under your name, so it asks first |
 | 7 | Does Namida play a playlist that follows a search, and a mix? | **Not tried**: no phone was connected | `tunedex phone --push`, then open the playlist |
 
 ## Made, for you to know
@@ -34,3 +32,4 @@ Newest at the end of each list.
 | 15 | A play counts only with the same MusicBrainz ID, or the same artist and title | A title that is only close may be another song. A play that your player sends late, after newer ones were read, is not seen |
 | 16 | Your own Emby, Jellyfin or Plex gets a request of tunedex itself, not of the beets plugin | Jellyfin 12 refuses the login of that plugin, and the one for Plex knows only a library named "Music" |
 | 17 | `share musicbrainz` works until August 2027 | MusicBrainz ends the login that beets has then |
+| 18 | In a search, `year` is the year in which the album first came out, as on the page and in the names of the folders. A song without it uses the year of its edition | beets takes the year of the edition: a new edition of an album of 1972 was not in `year:1970..1979`. The year of the edition alone cannot be searched for now |

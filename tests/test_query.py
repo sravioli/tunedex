@@ -51,3 +51,18 @@ def test_wrong_searches_say_why(library, text, said, meant):
 def test_our_own_fields_lead_to_albums(library):
     [song] = query.songs(library, "plays:1..")
     assert song.get_album().album == "Drones"
+
+
+def test_the_year_is_the_one_that_tunedex_shows(library):
+    for title, edition, first in (("Psycho", 2015, 1972), ("Sunburn", 1999, 0), ("Re:Stacks", 2007, 1999)):
+        song = next(item for item in library.items() if item.title == title)
+        song.year, song.original_year = edition, first
+        song["plays"] = 1
+        song.store()
+    for more in ("", " plays:1"):  # beets compares in the database, and by itself as soon as one of our fields is in the search.
+        def found(text, more=more):
+            return [item.title for item in query.songs(library, text + more)]
+        assert found("year:1970..1979") == ["Psycho"] and found("year:2015") == []
+        assert sorted(found("year:1999")) == ["Re:Stacks", "Sunburn"] and found("-year:1999") == ["Psycho"]
+        assert found("year+")[0] == "Psycho" and found("year-")[-1] == "Psycho"
+    assert [item.title for item in query.songs(library, "year- plays+ title+")] == ["Re:Stacks", "Sunburn", "Psycho"]

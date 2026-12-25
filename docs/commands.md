@@ -381,6 +381,8 @@ tunedex search 'producers:"Butch Vig"'
 tunedex search "genres:rock" --albums --output rock.csv
 ```
 
+`year` is the year in which the album first came out, as in the names of the folders, not that of your edition.
+
 `tunedex album info` shows the names of the fields. The
 [beets documentation](https://beets.readthedocs.io/en/stable/reference/query.html) describes the whole search language.
 If a field does not exist, tunedex says so, and names the one that you perhaps meant. Before a search that begins with

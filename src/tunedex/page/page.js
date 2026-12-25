@@ -292,7 +292,7 @@ const pages = {
     const a = state.albums.find(a => String(a.id) === id);
     if (!a) return pages.library();
     const fakes = suspects().filter(s => s.album_id === a.id), row = missing().find(row => row.of === a), x = a.edition, several = a.songs.at(-1)?.disc > 1, known = answered('album', id), more = known?.album || {};
-    const facts = [['Format', [x.media, x.country && country(x.country), x.note].filter(Boolean).join(', ')], ['Label', x.label], ['Catalogue number', x.number], ['Genres', a.genres.length ? upper(a.genres.join(', ')) : ''], ['Added', a.added ? day(a.added) : ''], ['Played', a.plays === null ? '' : a.plays ? plural(a.plays, 'song') : 'Never'],
+    const facts = [['Format', [x.media, x.country && country(x.country), x.note].filter(Boolean).join(', ')], ['Label', x.label], ['Catalogue number', x.number], ['Genres', a.genres.length ? upper(a.genres.join(', ')) : ''], ['Added', a.added ? day(a.added) : ''], ['Played', a.plays === null ? '' : a.plays ? plural(a.plays, 'time') : 'Never'],
       ['First released', more.original?.length > 4 ? dated(more.original) : ''], ['Barcode', more.barcode], ['Discs', more.discs?.map(({disc, title}) => `${disc}: ${title}`).join(', ')], ['Country of the artist', a.country && country(a.country)], ['Imported from', more.sources?.join(', ')], ['Cover from', more.art_source], ['Files that came along', more.extras?.join(', ')],
       ['Folder', a.folder.startsWith(`${state.library}/`) ? a.folder.slice(state.library.length + 1) : a.folder]].filter(([, v]) => v);
     const place = (disc, number) => `${several ? `${disc}-` : ''}${number || ''}`;
@@ -453,7 +453,7 @@ function forYou() {
     listenTo(a) + button('Show albums', 'outline', `data-artist="${e(a.id)}"`) + button('Save for later', 'outline', `data-hidemusic="${hiding('saved', a.id, a.name)}"`) + button('Not for me', 'ghost', `data-hidemusic="${hiding('artist', a.id, a.name)}"`))).join('');
   const ask = (path, label, busy, variant) => button(asking === path ? busy : label, variant, `data-askmusic="${path}"`);
   return part('New from your artists', music.looked ? `Checked: ${moment(music.looked)}` : 'Not checked yet', ask('new', 'Look now', 'Looking…', 'outline'),
-    news || '<p class="muted">They brought out nothing in the last 90 days that you lack. tunedex looks once a day.</p>')
+    news || `<p class="muted">${music.looked ? 'They brought out nothing in the last 90 days that you lack. tunedex looks once a day.' : 'What they brought out in the last 90 days and you lack comes here.'}</p>`)
     + part('Artists you may like', music.asked ? 'What people hear together with your artists, from ListenBrainz' : '', music.asked ? ask('suggest', 'Ask again', 'Asking…', 'outline') : '',
       !music.asked ? `<p class="muted">tunedex can ask ListenBrainz, a free service, what people hear together with your artists. It sends the MusicBrainz IDs of up to 50 of your artists, and nothing else about you or your music.</p><div class="actions">${ask('suggest', 'Find artists', 'Asking…', 'primary')}</div>`
         : fitting || '<p class="muted">ListenBrainz knows no other artist that fits.</p>')
@@ -490,7 +490,8 @@ const reasonsOf = x => [x.reasons.length ? `Points lost: ${x.reasons.map(r => `$
 const SOURCES = ['Bandcamp', 'Discogs'], LESS = 'tunedex cannot find its missing songs, get its tags again or show its booklet, as MusicBrainz does not know it.';
 // The releases that MusicBrainz offers for a folder of the Inbox, or for an album of the library.
 function releases({back: [from, href], title, about, take, extra, aside, first = '', current}) {
-  const m = match, where = d => d.filter(Boolean).map(v => /^X?[A-Z]{2}$/.test(v) ? country(v) : v === 'Digital Media' ? 'Digital' : v);
+  const m = match, where = d => d.filter(Boolean).map((v, i) => i === 0 && v !== 'CD' && /^X?[A-Z]{2}$/.test(v) ? country(v) : v === 'Digital Media' ? 'Digital' : v);
+  // The country is the first detail, if it is known. CD is also the code of a country, and a label may have two letters.
   const other = x => x.source && x.source !== 'MusicBrainz', picture = x => other(x) ? '' : `https://coverartarchive.org/release/${encodeURIComponent(x.release)}/front-250`;
   const edition = x => [x.album, x.year || '', ...where(x.details), plural(x.total, 'song')].filter(Boolean).join(', '); // Several have the same title.
   const open = (x, best) => {
@@ -985,7 +986,7 @@ let choosingCover = null;  // {id, list, error}
 async function openCovers(id) {
   const a = state.albums.find(a => a.id === id), mine = choosingCover = {id, list: null, error: ''};
   form['cover-from'] = '';
-  drawCovers(); $('covers').showModal();
+  drawCovers(); $('covers').showModal(); $('covers').focus(); $('covers').scrollTop = 0; // Not "Your own", below all covers.
   try { mine.list = await call('/api/covers', {folder: a.folder}); } catch (error) { mine.error = error.message; }
   if (choosingCover === mine) drawCovers();
 }

@@ -118,7 +118,7 @@ def download(title, state):
 
 
 def release(number):
-    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "details": ["CD", ("GB", "US", "JP")[number - 1]], "total": 12, "score": 97,
+    return {"release": ID.format(number), "album": "Showbiz", "artist": "Muse", "year": 1999, "details": [("GB", "US", "JP")[number - 1], "CD", "XL"], "total": 12, "score": 97,
             "url": f"https://musicbrainz.org/release/{number}", "tracks": [], "missing": ["3. Lost"], "extra": [], "reasons": [], "song_reasons": [], "hint": []}
 
 
@@ -244,6 +244,7 @@ def test_a_match_says_why():
         data.releases[2].reasons = [{name: 'year', share: 0.5}]; const all = pages.match('/in/Four'); match.songs = ''; return [all, pages.match('/in/Four')];"""
     html, without = page(code)
     assert "Points lost: kind of medium 3.2, &#60;i&#62;new 1" in html and "Points lost: year 0.5" in html and "<i>" not in html
+    assert "United Kingdom" in html and "Congo" not in html and ", CD" in html  # CD is a country too.
     assert "Higher in the list because the folder names its year, &#60;i&#62;newer" in html
     assert "Same title, differs in: number of the song" in html and "<td class=\"\">Your file: To</td>" in html
     assert 'data-copy="1. &#34;Uno&#34; &#60;i&#62; - Muse (3:45)\n2. Two - Muse (1:00)"' in html and 'href="https://musicbrainz.org/release/add"' in html
@@ -532,7 +533,7 @@ def test_discover_begins_with_what_is_new():
 
 def test_before_the_first_question_to_listenbrainz():
     html = page("music = {...data.music, looked: null, releases: [], asked: false, artists: []}; return pages.discover('');")
-    assert "IDs of up to 50 of your artists, and nothing else" in html and "ListenBrainz" in html and "Find artists" in html and "Not checked yet" in html
+    assert "IDs of up to 50 of your artists, and nothing else" in html and "ListenBrainz" in html and "Find artists" in html and "Not checked yet" in html and "brought out nothing" not in html
     assert "last 90 days" in html
     assert page(f"{ASKED} location.hash = '#discover'; draw(); await null; return sent.map(one => one[0]);") == ["/api/discover"]
 
@@ -1024,5 +1025,5 @@ def test_the_rules_are_listed():
 def test_plays_are_shown_only_if_they_are_known():
     unknown, known, order = page("""const before = pages.album('1'); state.albums.forEach((a, i) => { a.plays = i; a.songs.forEach(s => s.plays = i); });
       form.group = 'plays'; const html = pages.library(''); return [before, pages.album('2') + pages.album('1'), [...html.matchAll(/href="#album\\/(\\d+)"/g)].map(m => m[1])];""")
-    assert "Played" not in unknown and "Never" in known and "0×" in known and "1×" in known
+    assert "Played" not in unknown and "Never" in known and "0×" in known and "1×" in known and "<dd>1 time</dd>" in known
     assert list(dict.fromkeys(order)) == ["3", "2", "1"]

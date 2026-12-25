@@ -82,11 +82,14 @@ def fetcher(root: Path, library_db: Path):
 
 def _from_sources(plugin, album: Album):
     """Each cover that a source has: its name, the file and the link. A source that fails is passed over."""
-    folder = Path(os.fsdecode(album.item_dir()))
+    folder, seen = Path(os.fsdecode(album.item_dir())), set()
     for source in plugin.sources:
         count = 0
         try:
             for candidate in source.get(album, plugin, [folder]):
+                if candidate.url and candidate.url in seen:  # The Cover Art Archive has those of the edition for the album too.
+                    continue
+                seen.add(candidate.url)
                 source.fetch_image(candidate, plugin)
                 if candidate.path:
                     yield source.NAME, Path(os.fsdecode(candidate.path)), candidate.url or ""

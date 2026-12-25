@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 
 from beets.dbcore import types
+from beets.dbcore.query import NumericQuery
+from beets.dbcore.sort import FixedFieldSort
 from beets.library import Album, Item, Library
 
 CREDITS = ("producers", "engineers", "mixers", "djmixers", "conductors", "performers")
@@ -51,10 +53,35 @@ def extras(album: Album) -> list[str]:
     return json.loads(album.get("extras") or "[]")
 
 
+class _FirstYear:
+    """In a search, `year` is the year that tunedex shows and names folders by: that in which the album first came out.
+    The `year` of beets is that of the edition: 2013 for a new edition of an album of 1972."""
+
+    @property
+    def field(self) -> str:
+        table = f"{self.table}." if self.table else ""
+        return f"COALESCE(NULLIF({table}original_year, 0), {table}year)"
+
+
+class _YearQuery(_FirstYear, NumericQuery):
+    def match(self, obj) -> bool:
+        return super().match({self.field_name: obj.get("original_year") or obj.get("year") or 0})
+
+
+class _YearSort(_FirstYear, FixedFieldSort):
+    def sort(self, objs):
+        return sorted(objs, key=lambda obj: obj.get("original_year") or obj.get("year") or 0, reverse=not self.ascending)
+
+
+class _Year(types.Integer):
+    query = _YearQuery
+
+
 def open_library(library: Path, library_db: Path) -> Library:
     """The library with the types of our fields. beets has them from its plugins, which are not loaded here."""
     if not TYPES.items() <= Item._types.items():
-        Item._types = {**Item._types, **TYPES}
+        Item._types = {**Item._types, **TYPES, "year": _Year()}
+        Item._sorts = {**Item._sorts, "year": _YearSort}
         Album._types = {**Album._types, **ALBUM_TYPES}
     return Library(str(library_db), directory=str(library))
 
