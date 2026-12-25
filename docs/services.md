@@ -10,6 +10,7 @@ except for that of your own music server.
 | MusicBrainz, Wikidata, Wikimedia | The IDs of your artists, one after another. Your browser gets the pictures | Only if `artist_pictures` is `yes`, once in 30 days for each artist |
 | Cover Art Archive | The ID of one release. Your browser gets the pictures | Only with "Show back cover and booklet" |
 | AcoustID | Your key, and the fingerprint, the length and the MusicBrainz ID of your songs | Only with `tunedex share acoustid` or its button |
+| setlist.fm | Your key, and the ID of one concert | Only with `tunedex playlist --concert` or its button |
 
 [Discover](discover.md#what-these-features-send) lists what the features there send.
 

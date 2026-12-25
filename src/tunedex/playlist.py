@@ -456,7 +456,12 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
         wanted = read_exportify(csv_path)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError(f"cannot read {csv_path}: {exc}") from exc
-    name = name or playlist_name(csv_path)
+    return make(wanted, name or playlist_name(csv_path), library, library_db, csv_path.parent, output, assume_yes, dry_run)
+
+
+def make(wanted: list[Wanted], name: str, library: Path, library_db: Path, folder: Path, output: Path | None = None,
+         assume_yes: bool = False, dry_run: bool = False) -> int:
+    """Make a playlist of the songs of `wanted` that the library has. The lists of the others go to `folder`."""
     output = output or library / f"{name}.m3u8"
     if is_smart(output):
         raise ValueError(f"{output.name} is a smart playlist, which tunedex keeps up to date. Choose another --name")
@@ -489,12 +494,13 @@ def run(csv_path: Path | None, library: Path, library_db: Path, output: Path | N
     if dry_run:
         return 0
     # Next to the CSV, not in the library: it must not be copied to the phone with the music.
-    links_path = csv_path.with_name(f"{name} - missing.txt")
+    links_path = folder / f"{name} - missing.txt"
     try:
+        folder.mkdir(exist_ok=True)
         if write_missing_links(links_path, missing):
             print(f"\nSpotify links of the missing tracks: {links_path}\n"
                   "Copy them all and paste them into an empty playlist in the Spotify desktop app.")
-        write_missing_lists(csv_path.parent, name, missing)
+        write_missing_lists(folder, name, missing)
     except OSError as exc:
         print(f"Cannot write the list of missing tracks: {exc}", file=sys.stderr)
     return 0

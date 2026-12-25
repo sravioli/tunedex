@@ -76,3 +76,16 @@ Run the command again when there are new playlists. It replaces its own files, a
 yours that has the same name.
 
 These playlists are public at ListenBrainz. Everyone who knows your name there can see them, and what you listen to.
+
+## Playlists of concerts
+
+[setlist.fm](https://www.setlist.fm) knows what was played at many concerts. Get a free key at
+<https://www.setlist.fm/settings/api>, then:
+
+```sh
+tunedex config setlist_key=-
+tunedex playlist --concert LINK # the address of the concert's page there
+```
+
+"From a concert" in Playlists does the same. The playlist has the songs that are in your library, in the order of the
+concert. A cover can be the version of the first artist. The songs that you lack are in a list, as for ListenBrainz.

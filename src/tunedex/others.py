@@ -29,7 +29,7 @@ from .config import Failed, check_server, configured_library, organizer_library_
 from .discography import UUID
 from .fields import open_library
 from .fingerprint import fingerprint
-from .playlist import Track, Wanted, m3u8_text
+from .playlist import Track, Wanted, file_name, m3u8_text
 
 PATIENCE = 10  # Seconds that a service has to answer.
 AT_ONCE = 64  # Fingerprints in one request, as beets sends them.
@@ -254,3 +254,32 @@ def share_acoustid(library: Path, library_db: Path, yes: bool) -> int:
         records.progress("song", None, start + len(some), len(songs))
     print(f"{count} song(s) sent." + (f" {unread} have no fingerprint: is fpcalc installed?" if unread else ""))
     return int(count + unread < len(songs) or not count)
+
+
+# ---- A concert
+
+SETLISTS = "https://api.setlist.fm/rest/1.0/setlist/"
+SETLIST_LINK = re.compile(r"(?:https?://)?(?:www\.)?setlist\.fm/setlist/[^\s?#]*-([0-9a-f]{5,12})\.html(?:[?#]\S*)?", re.IGNORECASE)
+
+
+def concert(link: str) -> tuple[str, list[Wanted]]:
+    """The name for the playlist of a concert at setlist.fm, and the songs that were played. It gets the ID in the link, and the key."""
+    if not (found := SETLIST_LINK.fullmatch(link.strip())):
+        raise ValueError("not a link of a concert at setlist.fm, such as https://www.setlist.fm/setlist/ARTIST/2007/PLACE-63de4613.html")
+    if not (key := user_setting("setlist_key")):
+        raise ValueError("setlist.fm wants your key, from https://www.setlist.fm/settings/api. Save it with: tunedex config setlist_key=-")
+    try:
+        answer = json.loads(_asked("GET", SETLISTS + found[1].lower(), {"x-api-key": key, "Accept": "application/json"}))
+        artist, sets = answer["artist"]["name"], answer.get("sets") or answer  # Its document shows the list at both places.
+        songs = [song for one in sets.get("set") or [] for song in one.get("song") or [] if song.get("name") and not song.get("tape")]  # Played from a tape: not by them.
+        place = answer.get("venue") or {}
+        day = "-".join(reversed(str(answer.get("eventDate") or "").split("-")))
+        name = file_name(" - ".join(filter(None, (artist, day, place.get("name")))))
+        # Of a cover, the library may have the one of the first artist.
+        return name, [Wanted(song["name"], [artist, *filter(None, [(song.get("cover") or {}).get("name")])], "", None, "") for song in songs]
+    except Failed as exc:
+        raise Failed(f"setlist.fm: {exc}") from exc
+    except requests.RequestException as exc:
+        raise Failed("setlist.fm did not answer. Is this computer online?") from exc
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Failed("setlist.fm did not answer as it should") from exc

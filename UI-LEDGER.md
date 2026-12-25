@@ -49,3 +49,4 @@ in a browser). All are built. Add new ones here.
 | Album: "Open in player" and "Show back cover and booklet" in "More"; Library: a round picture of the artist at each group; Settings: "Other services" | In the page, without a mockup | Asked for later (007, story 9). The booklet uses the grid of "Change cover" |
 | Discover: tabs "For you" and "Albums you lack" | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of the tools and the lists |
 | Maintenance: "Share", with a question before anything is sent | In the page, without a mockup | Asked for later (007, story 9). It uses the parts of the tools |
+| Playlists: "From a concert", with its songs on a page like that of ListenBrainz | In the page, without a mockup | Asked for later (007, story 9) |

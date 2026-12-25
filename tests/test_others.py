@@ -280,3 +280,52 @@ def test_acoustid_refuses_or_is_off(run, with_recordings, service, monkeypatch):
     assert code == 1 and records[-1]["data"] == {"sent": 64}
     service.answer = (200, b'{"status": "ok"}')
     assert run("share", "acoustid", "--yes")[1][-1]["data"] == {"sent": 6}  # Only the others.
+
+
+# ---- A concert
+
+LINK = "https://www.setlist.fm/setlist/muse/2007/wembley-stadium-london-england-63de4613.html"
+PLAYED = {"id": "63de4613", "eventDate": "16-06-2007", "artist": {"name": "Muse", "mbid": "x"}, "venue": {"name": "Wembley / Stadium"}, "sets": {"set": [
+    {"song": [{"name": "Dance of the Knights", "tape": True}, {"name": "Uno"}, {"name": "Lost", "info": "x"}]}, {"encore": 1, "song": [{"name": "Feeling Good", "cover": {"name": "Nina Simone"}}, {"name": ""}]}]}}
+
+
+@pytest.fixture
+def setlists(place, service, monkeypatch):
+    monkeypatch.setattr(others, "SETLISTS", service.url + "/setlist/")
+    config.save_user_settings({"setlist_key": KEY})
+    service.answer = (200, json.dumps(PLAYED).encode())
+    noise(place.root / "Nina/2.flac", title="Feeling Good", artist="Nina Simone", albumartist="Nina Simone", album="Alb")
+    noise(place.root / "Muse/1.flac", title="Uno", artist="Muse", albumartist="Muse", album="Alb")
+    library = Library(str(place.db), directory=str(place.root))
+    for name in ("Nina/2.flac", "Muse/1.flac"):
+        library.add(Item.from_path(os.fsencode(place.root / name)))
+    return place
+
+
+def test_a_playlist_of_a_concert(run, setlists, service):
+    for shape in (PLAYED, {**PLAYED, "sets": None, "set": PLAYED["sets"]["set"]}):
+        service.answer = (200, json.dumps(shape).encode())
+        code, records, _ = run("playlist", "--concert", LINK, "--yes")
+        data = records[-1]["data"]
+        assert code == 0 and [one["title"] for one in data["found"]] == ["Uno", "Feeling Good"] and [one["title"] for one in data["missing"]] == ["Lost"]
+    assert Path(data["file"]).name == "Muse - 2007-06-16 - Wembley - Stadium.m3u8" and data["change"] == "same"
+    assert Path(data["file"]).read_text().splitlines()[-1] == "Nina/2.flac"
+    assert [(one.path, one.headers["x-api-key"], one.headers["Accept"]) for one in service.got] == [("/setlist/63de4613", KEY, "application/json")] * 2
+    assert (config.output_dir(setlists.db) / "Muse - 2007-06-16 - Wembley - Stadium - missing.csv").exists()
+
+
+def test_a_concert_that_cannot_be_had(run, setlists, service, monkeypatch):
+    before = sorted(setlists.root.rglob("*"))
+    for wrong in ("https://example.org/setlist/x-63de4613.html", "https://www.setlist.fm/setlist/muse/2007/x-../1.html", "63de4613", "https://setlist.fm.evil.org/setlist/x-63de4613.html"):
+        assert run("playlist", "--concert", wrong)[0] == 2, wrong
+    assert run("playlist", "x.csv", "--concert", LINK)[0] == run("playlist", "--smart", "--concert", LINK)[0] == 2 and not service.got
+    for answer, said in (((403, b""), "does not take the key"), ((404, KEY.encode()), "404"), ((200, b"<html>"), "as it should"), ((302, b""), "302"), ((200, b"[]"), "as it should"),
+                         ((200, json.dumps(PLAYED | {"sets": {"set": []}}).encode()), "does not know yet")):
+        service.answer = answer
+        code, [result], text = run("playlist", "--concert", LINK)
+        assert code == 1 and said in result["error"] and KEY not in str(result) + text, answer
+    monkeypatch.setattr(others, "SETLISTS", "http://127.0.0.1:9/")
+    assert "did not answer" in run("playlist", "--concert", LINK)[1][-1]["error"]
+    config.save_user_settings({"setlist_key": ""})
+    code, _, err = run("playlist", "--concert", LINK)
+    assert code == 2 and "setlist_key" in err and sorted(setlists.root.rglob("*")) == before

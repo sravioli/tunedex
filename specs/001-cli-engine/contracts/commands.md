@@ -60,7 +60,7 @@ An old form in the first column that differs from the second one prints the new 
 | `hi-res` | `--open`, `--all` |
 | `new` | `--hide ID`, `--show ID` or `--hidden`, `--notify` |
 | `discover` | `--hide ID`, `--show ID`, `--hidden`, `--save ID`, `--unsave ID` or `--saved` |
-| `playlist` | `--output`, `--name`, `--yes`; `--smart`; `--listenbrainz` ([003](../../003-discover/contracts/commands.md)) |
+| `playlist` | `--output`, `--name`, `--yes`; `--smart`; `--concert LINK`; `--listenbrainz` ([003](../../003-discover/contracts/commands.md)) |
 | `phone` | `--push`, `--yes` ([005](../../005-phone/contracts/commands.md)) |
 
 Rules between options stay, for example: `--release` only for one album or with `--only`. `--release` with `--dry-run`

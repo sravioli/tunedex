@@ -319,6 +319,13 @@ def test_sharing_is_asked_first():
     assert [f'data-tool="{tool}"' in html for tool in tools] == [True] * len(tools) and sorted(tool[6:] for tool in tools) == sorted(ui.SHARED)
 
 
+def test_the_playlist_of_a_concert():
+    last = {"when": 1.7e9, "file": "/lib/Muse - <i>.m3u8", "missing": RESULTS["listenbrainz"]["playlists"][0]["missing"], "found": RESULTS["listenbrainz"]["playlists"][0]["found"]}
+    home, html, none = page("job.running = false; const all = [pages.playlists(''), pages.playlists('concert')]; state.results = {}; return [...all, pages.playlists('concert')];", results={"concert": last})
+    assert 'id="concert-link"' in home and 'href="#playlists/concert"' in home and "Muse - &#60;i&#62;" in html and "<i>" not in html
+    assert "Not in your library" in html and "Similar title" in html and "Not in your library" not in none
+
+
 def test_what_went_wrong_beside_a_task_is_said():
     job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
     html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)
@@ -817,8 +824,8 @@ def test_the_inbox_shows_the_folders():
 
 def test_settings_holds_only_settings():
     settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
-    tools = [re.findall(r'data-tool="(\w+)"', html) for html in (settings, maintenance, playlists)]
-    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff"], ["playlist", "listenbrainz", "smart"]]
+    tools = [re.findall(r'data-tool="([\w-]+)"', html) for html in (settings, maintenance, playlists)]
+    assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff", "share-acoustid"], ["playlist", "listenbrainz", "concert", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
     assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
@@ -831,7 +838,7 @@ def test_a_backup_can_be_restored_into_an_empty_library():
 def test_each_link_of_the_page_leads_somewhere():
     """A part that has moved leaves no link to its old place."""
     script = (ui.PAGE / "page.js").read_text()
-    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz"}
+    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz", "#playlists/concert"}
     assert not re.search(r"\bin Tools\b|Open Tools", script)
 
 

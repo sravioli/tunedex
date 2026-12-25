@@ -138,7 +138,7 @@
 - [X] T076 [US9] Back covers and booklet pages after a press, and artists' pictures in the library only with `Setting.artist_pictures` of `data-model.md`, one request a second, in `src/tunedex/config.py`, `src/tunedex/discography.py` and `src/tunedex/page/page.js`; tests in `tests/test_page.py`, also that nothing is asked for without them (needs T073)
 - [X] T077 [US9] "Albums you lack": `discography --all` in `src/tunedex/discography.py` and `src/tunedex/cli.py`, a tab in Discover of `src/tunedex/page/page.js`; tests in `tests/test_downloads.py`, with artists that MusicBrainz does not answer for
 - [X] T078 [US9] `share acoustid` in `src/tunedex/others.py` and `src/tunedex/cli.py`: songs with a recording ID only, no tag written, asks first (needs T072, T073)
-- [ ] T079 [US9] `playlist --concert` in `src/tunedex/others.py`, `src/tunedex/playlist.py` and `src/tunedex/cli.py` (needs T072, T073)
+- [X] T079 [US9] `playlist --concert` in `src/tunedex/others.py`, `src/tunedex/playlist.py` and `src/tunedex/cli.py` (needs T072, T073)
 - [ ] T080 [US9] Translation in the player: `POST /api/translate` in `src/tunedex/ui.py`, `src/tunedex/others.py`; never in a file (needs T072, T073)
 - [ ] T081 [US9] Bandcamp and Discogs: the two packages in `pyproject.toml` with the reason in the commit, `--also` in `src/tunedex/matches.py`, never in `make_config` for `--auto`; the import of a chosen one, `--release` with its link, in `src/tunedex/cli.py` and `src/tunedex/importer.py`; what such an album cannot do, on the page; tests in `tests/test_matches.py` (needs T024, T073)
 - [ ] T082 [US9] `share musicbrainz` with the token in `src/tunedex/others.py`: first look whether beets has another login by now, as this one ends in August 2027 (needs T072, T073)

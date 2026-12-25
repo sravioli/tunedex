@@ -344,6 +344,7 @@ with Exportify.
 | ---------------- | --------------------------------------------------------------------------------------------- |
 | `--smart`        | Make [playlists that stay up to date](playlists.md#smart-playlists) without you.              |
 | `--listenbrainz` | Make the playlists that [ListenBrainz](playlists.md#playlists-from-listenbrainz) has for you. |
+| `--concert LINK` | Make a playlist of the songs of [a concert](playlists.md#playlists-of-concerts).               |
 
 ### phone
 

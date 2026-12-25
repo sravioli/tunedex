@@ -115,6 +115,7 @@ TOOLS = {
     "clear": (("dry-run",), {}),
     "clean": (("dry-run",), {}),
     "listenbrainz": (("yes",), {}),
+    "concert": (("yes",), {}),
     "download": ((), {}),
     "discography": ((), {}),
     "lacking": (("eps", "singles"), {}),
@@ -654,7 +655,7 @@ class Site:
         def found(record: dict) -> None:
             if record["outcome"] in ("ok", "problems"):
                 data = record["data"]
-                for song in (song for one in data.get("playlists", ()) for song in one["missing"]):
+                for song in (song for one in ([data] if tool == "concert" else data.get("playlists", ())) for song in one["missing"]):
                     song["search"] = qobuz_search_url(song["artist"], song["title"])
                 self.results = self.results | {tool: data | more | {"when": time.time()}}
         return found
@@ -927,6 +928,8 @@ class Site:
             if not user_setting("listenbrainz_user"):
                 raise ValueError("enter your ListenBrainz name in Settings first")
             return self.run_commands(tool, ["playlist", self.named, "--listenbrainz", *options], found=self.keep_result(tool))
+        if tool == "concert":
+            return self.run_commands(tool, ["playlist", self.named, f"--concert={body.get('link') or ''}", *options], found=self.keep_result(tool))
         if tool == "search":  # The space: a search that begins with - is no option. "--" would hide the --json that follows.
             return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
         if tool == "lacking":
@@ -1015,7 +1018,7 @@ class Site:
     def want(self, only: list[str]) -> None:
         """Keep these songs of the playlists that the page shows: a download may run, or be tried again, when other ones are there."""
         path, chosen = playlist_songs(self.library_db), self.checked_playlist()
-        known = [as_wanted(song) for one in self.results.get("listenbrainz", {}).get("playlists", ()) for song in one["missing"] + one["found"]]
+        known = [as_wanted(song) for one in (*self.results.get("listenbrainz", {}).get("playlists", ()), *filter(None, [self.results.get("concert")])) for song in one["missing"] + one["found"]]
         with tempfile.TemporaryDirectory() as folder, self.read_locks["want"]:
             if chosen:
                 copy = Path(folder) / "checked.csv"

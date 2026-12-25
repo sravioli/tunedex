@@ -710,13 +710,16 @@ def playlist_command(
     smart: Annotated[bool, typer.Option("--smart", help=(
         "Make one of the songs of the last 30 days, one of the 24-bit songs and one for each genre, and update them after each import. Deleting them all ends that"))] = False,
     listenbrainz: Annotated[bool, typer.Option("--listenbrainz", help="Make the playlists that ListenBrainz has for you now, from the songs of the library (needs `listenbrainz_user` in the settings)")] = False,
+    concert: Annotated[str, typer.Option("--concert", metavar="LINK", show_default=False, help="Make one of the songs of a concert at setlist.fm (needs `setlist_key` in the settings)")] = "",
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Update an existing playlist without asking")] = False,
     dry_run: OnlySay = False,
 ) -> int:
     """Read a Spotify playlist exported as CSV with Exportify (https://exportify.net) and write an M3U8 playlist of the matching
     library tracks, with paths relative to the playlist file (Namida reads them). Lists the tracks not in the library. Without CSV,
     open Exportify in the browser and wait for the CSV in the downloads folder."""
-    one_of(smart=smart, listenbrainz=listenbrainz)
+    one_of(smart=smart, listenbrainz=listenbrainz, concert=concert)
+    if csv and concert:
+        raise WrongUse("--concert takes no CSV.")
     if (smart or listenbrainz) and (csv or output or name):
         raise WrongUse(f"--{'smart' if smart else 'listenbrainz'} makes its own playlists: leave out the CSV, --output and --name.")
     root, library_db = imported_library(library)
@@ -724,6 +727,13 @@ def playlist_command(
         if not (user := user_setting("listenbrainz_user")):
             raise WrongUse("tunedex does not know your name at ListenBrainz. Set it with: tunedex config listenbrainz_user=NAME")
         return playlist.recommended(discover.recommended(user), root, library_db, output_dir(library_db), yes, dry_run)
+    if concert:
+        with wrong_use():
+            title, songs = others.concert(concert)
+        if not songs:
+            raise Failed("setlist.fm does not know yet what was played there")
+        with wrong_use():
+            return playlist.make(songs, name or title, root, library_db, output_dir(library_db), output and output.expanduser().resolve(), yes, dry_run)
     if smart:
         with importer.lock_library(root, library_db, organizer_data_dir()):
             return playlist.smart(root, library_db, dry_run)
