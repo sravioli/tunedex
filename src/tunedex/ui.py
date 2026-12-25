@@ -122,7 +122,9 @@ TOOLS = {
     "repair": ((), {}),
     "search": ((), {}),
     "server": ((), {}),
+    "share": ((), {}),
 }
+SHARED = ("acoustid",)  # Where `tunedex share` can send something.
 ALBUM_LIST = "albums.csv"  # What "Save the list" writes.
 
 
@@ -929,6 +931,10 @@ class Site:
             return self.run_commands(tool, [tool, self.named, f" {body.get('query') or ''}", "--albums", f"--output={self.outputs / ALBUM_LIST}"])
         if tool == "lacking":
             return self.run_commands(tool, ["discography", self.named, "--all", *options], found=self.keep_result(tool))
+        if tool == "share":
+            if body.get("where") not in SHARED:
+                raise ValueError("tunedex cannot send anything there")
+            return self.run_commands(tool, [tool, body["where"], self.named, "--yes"])  # The page has asked.
         if tool == "server":
             return self.run_commands(tool, [tool])
         if tool == "backup":

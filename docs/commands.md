@@ -41,6 +41,7 @@ tunedex COMMAND [OPTIONS] [ARGUMENTS]
 | [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                              |
 | [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                        |
 | [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                            |
+| [`tunedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs             |
 | [`tunedex server`](#server)                                   | Tell your music server to look for new files             |
 
 ## Common options
@@ -389,6 +390,11 @@ QUERY, it counts only the songs that fit, as for [`search`](#search).
 
 Tells your [music server](services.md#music-server) to look for new files, and says whether it answers. tunedex does this by
 itself after each change of the library.
+
+### share
+
+`tunedex share acoustid` sends the [fingerprints of your songs](services.md#acoustid) to AcoustID. It says how many first, and
+asks.
 
 ## In scripts
 

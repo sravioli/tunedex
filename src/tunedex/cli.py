@@ -133,7 +133,7 @@ def alone() -> list[str]:
 GROUPS = {
     "Everyday": ("setup", "status", "import", "check", "download", "auto", "ui"),
     "One album": ("album",),
-    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats", "server"),
+    "Library": ("inbox", "discography", "new", "discover", "hi-res", "dedupe", "replaced", "lyrics", "tags", "covers", "mark", "diff", "playlist", "phone", "backup", "config", "search", "stats", "server", "share"),
 }
 
 
@@ -882,6 +882,17 @@ def auto_command(
         except ValueError as exc:  # slskd may be off: the import goes on.
             print(f"Cannot repair downloads: {exc}", file=sys.stderr)
     return auto.run(sources, root, importer.Options(auto=True), organizer_data_dir())
+
+
+@command("share", "Give AcoustID what you know")
+def share_command(
+    where: Annotated[Literal["acoustid"], typer.Argument(metavar="WHERE", help="acoustid: the fingerprints of your songs")],
+    library: LibraryOption = None, yes: Yes = False,
+) -> int:
+    """Says how many first, and asks. AcoustID gets only songs whose MusicBrainz recording is known, each one once. Your files stay as they are."""
+    root, library_db = imported_library(library)
+    with wrong_use():
+        return others.share_acoustid(root, library_db, yes)
 
 
 Listed = Annotated[bool, typer.Option("--hidden", help="List only the hidden ones")]

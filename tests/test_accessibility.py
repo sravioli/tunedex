@@ -309,6 +309,16 @@ def test_the_albums_you_lack():
     assert "You lack nothing" in empty and "Asking MusicBrainz." in page(code % ("true", "x"))[0]
 
 
+def test_sharing_is_asked_first():
+    code = SERVER + """let agree = false; const questions = []; sure = async (...words) => { questions.push(words); return agree; }; openLog = () => {}; job.running = false;
+        const press = async tool => { const texts = SHARES[tool](); if (await sure(...texts, 'Send')) await run({tool: 'share', where: tool.slice(6)}); };
+        for (const tool of Object.keys(SHARES)) { agree = false; await press(tool); const before = asked_for.length; agree = true; await press(tool); if (before) throw Error('sent'); asked_for.splice(0); }
+        return [questions, pages.library('maintenance'), Object.keys(SHARES)];"""
+    questions, html, tools = page(code)
+    assert len(questions) == 2 * len(tools) and all(re.search(r"\d", " ".join(words)) for words in questions)
+    assert [f'data-tool="{tool}"' in html for tool in tools] == [True] * len(tools) and sorted(tool[6:] for tool in tools) == sorted(ui.SHARED)
+
+
 def test_what_went_wrong_beside_a_task_is_said():
     job = STATE["job"] | {"running": False, "waiting": [], "request": None, "title": "check", "notes": ["server", "<i>new"]}
     html = page("drawJob(job); return document.getElementById('activity').innerHTML;", job=job)

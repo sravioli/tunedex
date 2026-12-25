@@ -93,6 +93,7 @@ DATA = {
     "search": {"songs": [], "file": None},
     "search --albums": {"albums": [], "file": None},
     "server": {"answered": False},
+    "share": {"sent": 0},
     "stats": {"songs": 0, "seconds": 0, "bytes": 0, "by": {}},
     "album info": {"album": None, "songs": []},
 }

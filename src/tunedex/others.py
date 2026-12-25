@@ -3,28 +3,36 @@ AcoustID, setlist.fm, a translation and the collection at MusicBrainz."""
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import shlex
 import socket
 import subprocess
+import sys
 import threading
 import urllib.parse
 import xml.etree.ElementTree
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+import acoustid
 import beets
 import requests
+from beetsplug.chroma import API_KEY
 
-from . import records
+from . import ask, records
 from .config import Failed, check_server, configured_library, organizer_library_db, user_setting, write_whole
+from .discography import UUID
 from .fields import open_library
+from .fingerprint import fingerprint
 from .playlist import Track, Wanted, m3u8_text
 
 PATIENCE = 10  # Seconds that a service has to answer.
+AT_ONCE = 64  # Fingerprints in one request, as beets sends them.
 NAMES = {"subsonic": "Subsonic", "emby": "Emby or Jellyfin", "plex": "Plex", "kodi": "Kodi", "mpd": "MPD"}
 # These commands leave the files as they are, or are about the server themselves.
 NO_NEWS = ("ui", "setup", "config", "mark", "server")
@@ -201,3 +209,48 @@ def open_album(library: Path, library_db: Path, number: int) -> None:
         return
     if code:
         raise ValueError(f"the player {command[0]} ended at once, with code {code}. Set another one with: tunedex config player=COMMAND")
+
+
+# ---- AcoustID
+
+def shared_path(library_db: Path) -> Path:
+    """The recordings that AcoustID got already: a list of MusicBrainz IDs."""
+    return library_db.with_suffix(".shared.json")
+
+
+def share_acoustid(library: Path, library_db: Path, yes: bool) -> int:
+    """Give AcoustID the fingerprints of the songs whose recording is known. No file and no database is changed."""
+    if not (key := user_setting("acoustid_key")):
+        raise ValueError("AcoustID wants your key, from https://acoustid.org/api-key. Save it with: tunedex config acoustid_key=-")
+    path = shared_path(library_db)
+    sent = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    items = {item.mb_trackid: item for item in open_library(library, library_db).items()
+             if UUID.fullmatch(item.mb_trackid or "") and item.mb_trackid not in sent and item.filepath.is_file()}
+    if not items:
+        print("AcoustID has all songs whose recording is known.")
+        return 0
+    print(f"{len(items)} song(s) that AcoustID did not get from you yet. It gets the fingerprint, the length and the MusicBrainz ID of each, with your key.")
+    if not yes:
+        ask.confirm("Send them?", "use --yes to send them", "Nothing sent.")
+    acoustid.set_base_url("https://api.acoustid.org/v2")  # Its library uses http, and the key goes along.
+    songs, count, unread = list(items.items()), 0, 0
+    for start in range(0, len(songs), AT_ONCE):
+        some = songs[start:start + AT_ONCE]
+        with ThreadPoolExecutor(4) as pool:
+            prints = list(pool.map(lambda song: fingerprint(song[1].filepath), some))
+        data = [{"duration": int(found[0]), "fingerprint": found[1], "mbid": recording} for (recording, _), found in zip(some, prints, strict=True) if found]
+        unread += len(some) - len(data)
+        if data:
+            try:
+                acoustid.submit(API_KEY, key, data, timeout=30)
+            except acoustid.AcoustidError as exc:
+                records.problem("service", text=f"AcoustID: {without_keys(str(exc))}")
+                print(f"AcoustID did not take them: {without_keys(str(exc))}", file=sys.stderr)
+                break
+            sent += [one["mbid"] for one in data]
+            write_whole(path, json.dumps(sent))  # Now, so that a stop loses nothing.
+            count += len(data)
+            records.data(sent=count)
+        records.progress("song", None, start + len(some), len(songs))
+    print(f"{count} song(s) sent." + (f" {unread} have no fingerprint: is fpcalc installed?" if unread else ""))
+    return int(count + unread < len(songs) or not count)

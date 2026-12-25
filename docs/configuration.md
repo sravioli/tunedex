@@ -41,6 +41,7 @@ slskd" tries its address and key before you save.
 | `server_key`        | Your password, API key or token there.                                                                                                                                     |
 | `player`            | The command that ["Open in player"](services.md#your-own-player) starts. The default is `xdg-open`. The page cannot change it.                                             |
 | `artist_pictures`   | `yes`: show [pictures of the artists](services.md#pictures) in Library.                                                                                                    |
+| `acoustid_key`      | Your own API key of [AcoustID](services.md#acoustid), for `tunedex share acoustid`.                                                                                        |
 
 Options that you type override the settings.
 

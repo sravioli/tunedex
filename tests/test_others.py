@@ -1,5 +1,6 @@
 """Other programs and services (007, story 9): what they get, and what happens if they refuse or do not answer. All of them are stand-ins."""
 
+import gzip
 import io
 import json
 import os
@@ -8,6 +9,7 @@ import socketserver
 import subprocess
 import sys
 import threading
+import urllib.parse
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -215,3 +217,66 @@ def test_no_key_leaves_the_settings(run, place, monkeypatch):
     assert commands and "SECRET" not in str(commands) and config.user_setting("setlist_key") == "SECRET-new-setlist_key"
     assert not [path for path in config.organizer_data_dir().rglob("*") if path.is_file() and b"SECRET" in path.read_bytes()]
     assert Path(config.CONFIG_PATH).stat().st_mode & 0o77 == 0
+
+
+# ---- AcoustID
+
+RECORDING = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
+
+
+@pytest.fixture
+def with_recordings(place, service, monkeypatch):
+    """70 songs with a recording, one without, and one whose file is gone. AcoustID is the stand-in."""
+    library = Library(str(place.db), directory=str(place.root))
+    song = library.items().get().filepath
+    for at in range(71):
+        library.add(Item(title=str(at), length=200.0, mb_trackid=f"{at:08}{RECORDING[8:]}", path=os.fsencode(song if at < 70 else place.root / "gone.flac")))
+    monkeypatch.setattr(others.acoustid, "set_base_url", lambda url: url.startswith("https://") and monkeypatch.setattr(others.acoustid, "API_BASE_URL", service.url + "/"))
+    monkeypatch.setattr(others, "fingerprint", lambda path: (200.4, "AQAA"))
+    service.answer = (200, b'{"status": "ok"}')
+    config.save_user_settings({"acoustid_key": KEY})
+    return place
+
+
+def submitted(service) -> list[dict]:
+    """The fields of each request."""
+    return [dict(urllib.parse.parse_qsl((gzip.decompress(one.body) if one.headers.get("Content-Encoding") == "gzip" else one.body).decode())) for one in service.got]
+
+
+def test_acoustid_gets_the_songs_with_a_recording_once(run, with_recordings, service):
+    before = {path: path.read_bytes() for path in (*with_recordings.root.rglob("*.flac"), with_recordings.db)}
+    code, records, _ = run("share", "acoustid", "--yes")
+    assert code == 0 and records[-1]["data"] == {"sent": 70}
+    first, second = submitted(service)
+    assert first["user"] == KEY and (first["duration.0"], first["fingerprint.0"], first["mbid.0"]) == ("200", "AQAA", f"{0:08}{RECORDING[8:]}")
+    assert {name.partition(".")[0] for name in first} == {"client", "user", "format", "duration", "fingerprint", "mbid"}  # Nothing else about the songs.
+    assert sum(name.startswith("mbid") for name in (*first, *second)) == 70 and all(KEY not in one.path for one in service.got)
+    assert before == {path: path.read_bytes() for path in before}
+    code, records, _ = run("share", "acoustid", "--yes")
+    assert code == 0 and records[-1]["data"] == {"sent": 0} and len(service.got) == 2
+
+
+def test_acoustid_asks_first_and_needs_a_key(run, with_recordings, service, monkeypatch):
+    assert run("share", "acoustid")[0] == 2  # Nobody can answer.
+    monkeypatch.setattr(others.ask, "possible", lambda: True)
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda text: asked.append(text) or "n")
+    code, out, _ = run("share", "acoustid", js=False)
+    assert code == 1 and asked and "70 song(s)" in out and "Nothing sent." in out
+    config.save_user_settings({"acoustid_key": ""})
+    code, _, err = run("share", "acoustid", "--yes")
+    assert code == 2 and "acoustid_key" in err and not service.got
+
+
+def test_acoustid_refuses_or_is_off(run, with_recordings, service, monkeypatch):
+    for answer in ((400, json.dumps({"status": "error", "error": {"code": 4, "message": f"invalid key {KEY}"}}).encode()), (500, b"")):
+        service.answer = answer
+        code, records, text = run("share", "acoustid", "--yes")
+        assert code == 1 and records[-2]["problem"] == "service" and "AcoustID" in records[-2]["text"] and records[-1]["data"] == {"sent": 0}
+        assert KEY not in json.dumps(records) + text and not others.shared_path(with_recordings.db).exists()
+    answers = iter([(200, b'{"status": "ok"}'), (500, b"")])
+    service.answer = lambda _: next(answers)
+    code, records, _ = run("share", "acoustid", "--yes")
+    assert code == 1 and records[-1]["data"] == {"sent": 64}
+    service.answer = (200, b'{"status": "ok"}')
+    assert run("share", "acoustid", "--yes")[1][-1]["data"] == {"sent": 6}  # Only the others.

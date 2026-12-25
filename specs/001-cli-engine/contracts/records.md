@@ -25,7 +25,7 @@ Fields and their rules: [data-model.md](../data-model.md).
 |---|---|
 | `import`, per album | `lookup`, `matched`, `gain`, `cover`, `files`; ends with `done`, `found` (a preview), `skip`, `unchanged` or `failed` |
 | `import`, whole task (`path` null) | `lyrics`, `check` |
-| `check`, `lyrics`, `download`, `phone` | `song`, with `done` and `total` |
+| `check`, `lyrics`, `download`, `phone`, `share` | `song`, with `done` and `total` |
 | `dedupe` | `album`, with `done` and `total` |
 | `discography --all` | `artist`, with `done` and `total` |
 
@@ -90,6 +90,7 @@ As long as an old command still runs, it uses the name and the `data` of its new
 | `search --albums` | `albums` (number, artist, album, year, tracks, quality, genres, folder), `file` |
 | `stats` | `songs`, `seconds`, `bytes`, `by`: how many albums of each decade, format, genre and country of the artist; an empty name stands for unknown |
 | `album info` | `album` (number, artist, album, folder; credits: by field, each name, with what they played and the titles of their songs, none if all; links; and only if known: original date, barcode, titles of the discs, country of the artist, folders it came from, source of the cover), `songs` (number, disc, track, title, path, tags: name, value in the file or null if it cannot be read, value in the database, whether they differ; versions: other recordings of the same work in the library) |
+| `share` | `sent`: how many songs |
 | `server` | `answered`: true or false; with false there is also a problem |
 | `auto`, `album better` | As `import`, as `download` |
 

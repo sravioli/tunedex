@@ -688,6 +688,7 @@ const programs = () => part('Programs', 'tunedex uses them for some of its work.
 const KEYS = {
   slskd_key: ['slskd key', 'Downloads from Soulseek stop working until you add a key.'],
   genius_token: ['Genius token', 'Genius is then no longer a source of lyrics.'],
+  acoustid_key: ['AcoustID key', 'You can then no longer share fingerprints.'],
   server_key: ['key of the music server', 'The server may then refuse to look for new files.'],
 };
 const isKey = name => typeof state.settings.values[name] === 'boolean'; // Of a secret, the page only knows whether it is set.
@@ -698,7 +699,9 @@ const servers = () => { const {server, server_key: key} = state.settings.values;
     + field('set-server_user', 'Name', 'Your name there. Only for Subsonic and Kodi.', 'placeholder="Not set" autocomplete="off"')
     + secret('set-server_key', 'Password or key', key, 'It is saved. Type a new one to replace it.', 'The password for Subsonic, Kodi and MPD, the API key of Jellyfin and Emby, or the token of Plex.')
     + (server ? `<div class="actions">${button('Ask it now', 'outline', 'data-askserver', busy())}</div>` : '') + forgetKeys('server_key')); };
-const otherServices = () => part('Other services', 'Each one is asked only for what is said here.', choice('set-artist_pictures', 'Pictures of artists', [['', 'None'], ['yes', 'In the library']], 'tunedex asks MusicBrainz and Wikidata once for each of your artists. Your browser gets the pictures from Wikimedia.'));
+const otherServices = () => part('Other services', 'Each one is asked only for what is said here.', choice('set-artist_pictures', 'Pictures of artists', [['', 'None'], ['yes', 'In the library']], 'tunedex asks MusicBrainz and Wikidata once for each of your artists. Your browser gets the pictures from Wikimedia.')
+  + secret('set-acoustid_key', 'AcoustID key', state.settings.values.acoustid_key, 'It is saved. Type a new one to replace it.', 'Your own key, from acoustid.org/api-key. Only for “Share” in Library, under Maintenance.')
+  + forgetKeys('acoustid_key'));
 // While there is no library: in place of every page. The form is the one of Settings.
 function setup() {
   return head('Set up tunedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
@@ -753,7 +756,12 @@ const maintenance = () => section('Checks', 'What is wrong, missing or double', 
   tool('phone', 'Copy for the phone', state.settings.values.phone ? `Brings the copy in ${e(state.settings.values.phone)} up to date, with your playlists. Only new and changed songs are made.` : 'Keeps a smaller copy of the library. Choose its folder in Settings first.', [['push', 'Then send it to the phone by USB'], ['dry-run', 'Only say what would change']], 'Make'),
   ...(hasKey() ? [tool('clear', 'Clear imported downloads', 'Moves the Soulseek downloads whose songs are all in the library to the trash, and takes them off the list of slskd. Other files in your source folders, such as torrents, stay.', [['dry-run', 'Only say what would go']], 'Clear')] : []),
   tool('diff', 'Compare with another folder', 'Shows what differs between this library and another one. Changes nothing.' + lastOf('diff'), [], 'Compare', field('diff-other', 'Other folder', '', 'placeholder="/home/…" required'))])
+  + section('Share', 'Only when you press the button', [
+  tool('share-acoustid', 'Fingerprints for AcoustID', `Sends the fingerprint, the length and the MusicBrainz ID of your songs, so that others can recognize theirs. Each song only once. Your files stay as they are.${state.settings.values.acoustid_key ? '' : ' Add your AcoustID key in Settings first.'}`, [], 'Send')])
   + files(ofLibrary, 'Backups, and lists of albums and of missing songs');
+const SHARES = { // What the page says before it sends something.
+  'share-acoustid': () => ['Send the fingerprints to AcoustID?', `Up to ${plural(state.albums.filter(a => a.release).reduce((n, a) => n + a.tracks, 0), 'song')}, without those that it has from you already. They belong to your account there.`],
+};
 const playlistTools = () => section('New playlists', '', [
   tool('playlist', 'Check a playlist from Spotify', 'Shows which of its songs are in your library, to hear them, download the others or make the playlist. Export it at <a target="_blank" rel="noreferrer" href="https://exportify.net">exportify.net</a>, then choose the CSV file here. <a class="inline" href="#playlists/checked">See the last one</a>', [], 'Choose file'),
   tool('listenbrainz', 'Playlists from ListenBrainz', (state.settings.values.listenbrainz_user ? 'Makes the playlists that ListenBrainz has for you now, from the songs in your library. The lists of the songs that you lack are in “Files made here”.' : 'Makes the playlists that ListenBrainz has for you now. Enter your ListenBrainz name in Settings first.') + lastOf('listenbrainz'), [['yes', 'Also replace a playlist of mine that has the same name']], 'Make'),
@@ -821,7 +829,7 @@ function keepFocus(change) {
 // What went wrong beside a task that did its work. The log has more.
 const NOTES = {playlist: 'A playlist could not be brought up to date', rule: 'The rule of a playlist is no longer right', server: 'The music server did not take the news'};
 const DOING = {Import: 'Importing', check: 'Checking the library', missing: 'Finding missing songs', dedupe: 'Finding duplicate albums', lyrics: 'Getting lyrics', tags: 'Getting tags from MusicBrainz', playlist: 'Making a playlist',
-  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', search: 'Saving the list of albums', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', server: 'Asking the music server', lacking: 'Looking for the albums you lack', remove: 'Removing an album', edit: 'Changing tags', cover: 'Changing the cover', covers: 'Looking for covers', changed: 'Reading the tags of the files', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
+  smart: 'Making playlists', clear: 'Clearing imported downloads', clean: 'Moving leftover files to the trash', search: 'Saving the list of albums', listenbrainz: 'Making playlists from ListenBrainz', phone: 'Making the copy for the phone', diff: 'Comparing', backup: 'Backup', server: 'Asking the music server', lacking: 'Looking for the albums you lack', share: 'Sending what you share', remove: 'Removing an album', edit: 'Changing tags', cover: 'Changing the cover', covers: 'Looking for covers', changed: 'Reading the tags of the files', restore: 'Restoring old files', delete: 'Deleting old files', rematch: 'Changing the match', 'Audio analysis': 'Checking the sound'};
 let closed = false, doing = {};  // The box of a finished task was closed; what the task is about, if this page started it.
 let shownLog = null, oldLog = null;  // The log on the screen; that of an automatic import, while it is open.
 let told = '';
@@ -1576,6 +1584,7 @@ document.addEventListener('submit', async event => {
     if (tool === 'phone' && form['phone-push'] && !form['phone-dry-run'] && !await sure('Send the copy to the phone?', 'Music/tunedex on the phone gets the new and changed files. Files there that left your library are deleted, but only those that tunedex put there.', 'Send')) return;
     if (tool === 'clear' && !form['clear-dry-run'] && !await sure('Clear the imported downloads?', 'Their folders go to the trash of this computer, and Soulseek users can no longer get the files from there. The songs in your library stay.', 'Clear')) return;
     if (tool === 'clean' && !form['clean-dry-run'] && !await sure('Clean up the leftover files?', 'All files in the library folder that belong to no album go to the trash of this computer. “Check the library” lists them. Your songs, covers and playlists stay.', 'Clean up')) return;
+    if (SHARES[tool]) { if (await sure(...SHARES[tool](), 'Send') && await run({tool: 'share', where: tool.slice(6)})) openLog(); return; }
     if (!await run({tool, ...options(tool)}, tool === 'check' ? plural(state.albums.length, 'album') : '')) return;
     if (tool === 'dedupe') ticks.clear();
     if (RESULTS[tool]) location.hash = RESULTS[tool]; else openLog();

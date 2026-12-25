@@ -80,6 +80,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `dedupe` | `--only FOLDER`: remove only these of the albums found. One with a reason against it still needs `--force` |
 | `search` | `--albums`, `--output FILE.csv` ([007](../../007-beets/contracts/commands.md)) |
 | `stats`, `album info`, `server` | None of their own |
+| `share` | `--yes` |
 | `inbox` | `--hide FOLDER`, `--show FOLDER`, `--trash FOLDER`, `--clear`, `--yes`; `--source DIR` as for `ui`, repeatable (default: `source` in the settings) |
 | `config` | `config` shows all, `config NAME` one, `config NAME=VALUE...` sets one or several, all or none. `NAME=` removes a setting. Several sources: `source=` more than once. A secret: `NAME=-` reads it from the prompt or the standard input, one line each; `NAME=VALUE` is refused for it |
 
@@ -100,6 +101,7 @@ New ones: `check --new-audio` not with `--fast`; and of `download` only one of `
 | `playlist`, if the playlist exists | Before it replaces | `--yes`, or `--dry-run` |
 | `playlist` without CSV | For the export | A CSV, `--smart` or `--listenbrainz` |
 | `playlist --listenbrainz`, if a playlist of the person has the same name | Before it replaces | `--yes`, or `--dry-run` |
+| `share` | Before it sends, after it says how many | `--yes` |
 | `phone --push` | Before it changes the phone | `--yes`, or `--dry-run` |
 | `setup` | For every setting | None: use `config` |
 

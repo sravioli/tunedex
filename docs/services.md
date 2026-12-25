@@ -9,6 +9,7 @@ except for that of your own music server.
 | Music server | Your name and key there, and the request to look for new files                  | After each change of the library, if `server` is set        |
 | MusicBrainz, Wikidata, Wikimedia | The IDs of your artists, one after another. Your browser gets the pictures | Only if `artist_pictures` is `yes`, once in 30 days for each artist |
 | Cover Art Archive | The ID of one release. Your browser gets the pictures | Only with "Show back cover and booklet" |
+| AcoustID | Your key, and the fingerprint, the length and the MusicBrainz ID of your songs | Only with `tunedex share acoustid` or its button |
 
 [Discover](discover.md#what-these-features-send) lists what the features there send.
 
@@ -53,3 +54,16 @@ save these pictures.
 
 With `artist_pictures=yes`, Library shows a picture beside the name of each artist. tunedex asks for one artist after
 another, so the first time takes about a second or two for each.
+
+## AcoustID
+
+AcoustID recognizes songs by their sound. `tunedex share acoustid`, or "Share" in Maintenance, gives it the fingerprints
+of your songs, so that others can recognize theirs. tunedex sends only songs whose MusicBrainz recording is known, and
+each one only once. It says how many first, and asks. Your files stay as they are.
+
+Get your key at <https://acoustid.org/api-key>, then:
+
+```sh
+tunedex config acoustid_key=-
+tunedex share acoustid
+```
