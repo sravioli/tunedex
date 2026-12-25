@@ -69,9 +69,9 @@ nav.tabs small{font-size:12px;line-height:16px;font-weight:400}
 button.album{cursor:pointer}button.album:disabled{cursor:default}
 .album>span:last-child{display:grid;gap:2px;overflow-wrap:anywhere}.album b{font-weight:500}
 /* The play button of a cover: under the pointer, and while it plays. */
-.tile{position:relative;container-type:inline-size;display:grid}.play{position:absolute;top:calc(100cqw - 44px);right:8px;border-radius:50%;opacity:0;transition:opacity .12s;box-shadow:0 2px 8px rgb(0 0 0/.3)}.play .icon{fill:currentColor}.btn[data-size=icon]>.icon{margin:0}.play:active{translate:none}
+.tile{position:relative;container-type:inline-size;display:grid}.play{position:absolute;top:calc(100cqw - 44px);right:8px;border-radius:50%;opacity:0;transition:opacity .12s,translate .16s var(--ease),scale .12s,background-color .12s;box-shadow:0 2px 8px rgb(0 0 0/.3)}.play .icon{fill:currentColor}.btn[data-size=icon]>.icon{margin:0}.play:active{translate:none}
 .tile:hover .play,.play[data-on]{opacity:1}.group.long .play{top:calc(100cqw - 40px);right:12px}@media(hover:none){.play:not([data-on]){display:none}}
-.art{position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;border-radius:8px;background:var(--muted);color:var(--muted-foreground)}
+.art{position:relative;isolation:isolate;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;border-radius:8px;background:var(--muted);color:var(--muted-foreground)}
 .art svg{width:40px;height:40px;stroke-width:1.75}
 .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .release-card .album{position:relative}.tick{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);opacity:0;scale:.7;transition:opacity .12s,scale .12s var(--ease)}.tick .icon{margin:0}[aria-pressed=true]>.tick{opacity:1;scale:1}
@@ -239,6 +239,22 @@ body:not([data-playing]) #player-toggle>.icon:last-child,body[data-playing] #pla
 .bars{display:inline-flex;gap:2px;align-items:flex-end;width:12px;height:12px;vertical-align:-1px;color:var(--foreground)}
 .bars i{flex:1;height:100%;border-radius:1px;background:currentColor;transform-origin:bottom;transform:scaleY(.35);animation:beat .9s ease-in-out infinite alternate paused}.bars i:nth-child(2){animation-duration:.7s;animation-delay:-.4s}.bars i:nth-child(3){animation-duration:1.1s;animation-delay:-.7s}
 body[data-playing] .bars i{animation-play-state:running}@keyframes beat{to{transform:none}}
+/* Under the pointer. Colors for everyone, movement only where it is welcome. */
+.album .art::before{content:"";position:absolute;z-index:1;inset:0;background:rgb(0 0 0/.28);opacity:0;transition:opacity .16s}
+#nav a,.menu>div :is(button,a),.songs tr{transition:background-color .12s}.back{transition:color .12s}.number>*{transition:opacity .12s}.item{transition:border-color .12s}
+@media(hover:hover){
+  .tile:hover .art::before,button.album:enabled:not([aria-pressed=true]):hover .art::before{opacity:1}
+  .songs tr:has(.number):hover{background:color-mix(in oklab,var(--muted) 55%,transparent)}
+  .item:has(b a):hover{border-color:color-mix(in oklab,var(--foreground) 32%,var(--border))}
+}
+/* The whole row opens the album. Its buttons come later in the page, so they stay above the link. */
+.item:has(b a),.item:has(b a)>.actions{position:relative}.item b a::after{content:"";position:absolute;inset:0}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+  .play:not([data-on]){translate:0 6px}.tile:hover .play{translate:none}.play:hover{scale:1.08}
+  .back .icon{transition:translate .16s var(--ease)}.back:hover .icon{translate:-2px}
+  .btn:hover .icon:has(use[href="#i-download"]){animation:dip .3s var(--ease)}@keyframes dip{50%{translate:0 2.5px}}
+  .btn .icon:has(use:is([href="#i-refresh"],[href="#i-retry"])){transition:rotate .2s var(--ease)}.btn:hover .icon:has(use:is([href="#i-refresh"],[href="#i-retry"])){rotate:90deg}
+}
 @media(hover:none){a.album:active .art,.menu>div :is(button,a):active{opacity:.75}}
 @media(max-width:767px){
   .menu[open]>div{animation:rise .2s var(--ease)}@keyframes rise{from{transform:translateY(100%)}}
