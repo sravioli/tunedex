@@ -17,7 +17,7 @@
 - [x] T012 Tests and documents
 
 ## Step 3: small fixes
-- [ ] T013 Shop links beside downloads; library folder not there; nobody has looked yet
-- [ ] T014 slskd check and missing programs in Settings; version; path in the Inbox
-- [ ] T015 "Left to rebuild" without a database
-- [ ] T016 Tests and documents
+- [x] T013 Shop links beside downloads; library folder not there; nobody has looked yet
+- [x] T014 slskd check and missing programs in Settings; version; path in the Inbox
+- [x] T015 "Left to rebuild" without a database
+- [x] T016 Tests and documents

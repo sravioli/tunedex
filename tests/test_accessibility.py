@@ -124,7 +124,7 @@ def release(number):
 
 # Two or more of everything that the page lists.
 STATE = {
-    "library": "/lib", "sources": [{"path": "/in", "found": True}], "old": "/old", "albums": [album(1, "Showbiz"), album(2, "Drones"), album(3, "Absolution")],
+    "library": "/lib", "found": True, "programs": [], "version": "1.2.3", "looked": True, "sources": [{"path": "/in", "found": True}], "old": "/old", "oldKnown": True, "albums": [album(1, "Showbiz"), album(2, "Drones"), album(3, "Absolution")],
     "suspects": [suspect(1, "Showbiz"), suspect(2, "Drones"), suspect(3, "Fine", ok=True), suspect(4, "Good", ok=True)], "unchecked": 3,
     "files": [{"name": name, "when": 1e9 + at * 1e5} for at, name in enumerate(("tunedex-backup-1.zip", "tunedex-backup-2.zip", "a.m3u8", "missing.csv"))],
     "waiting": [folder("One"), folder("Two"), folder("Three", artist="Tool"), folder("Four", skipped=True), folder("Five", skipped=True)],
@@ -278,7 +278,7 @@ def test_stop_can_be_pressed_again():
 # ---- The setup
 
 NEW = {
-    "library": "", "sources": [], "albums": [], "waiting": [], "setup": {"programs": [{"name": "flac", "without": "`tunedex check` finds less"}, {"name": "fpcalc", "without": "no sound"}], "timer": True},
+    "library": "", "sources": [], "albums": [], "waiting": [], "programs": [{"name": "flac", "without": "`tunedex check` finds less"}, {"name": "fpcalc", "without": "no sound"}], "setup": {"timer": True},
     "job": STATE["job"] | {"title": "", "running": False, "request": None, "waiting": [], "stuck": [], "number": 0},
     "settings": {"path": "/config.toml", "auto": False, "values": {"library": "", "source": "/in", "old": "/old", "keep": "", "prefer": "", "slskd_url": "", "slskd_key": True, "genius_token": False}}}
 # What the server gets and answers. `answers`: by path, an error if it is a text.
@@ -338,7 +338,7 @@ def test_the_programs_and_the_timer_of_the_setup():
     html = page(SERVER + "draw(); return view();", NEW)
     assert "flac is not installed" in html and "<code>tunedex check</code> finds less" in html and "Check again" in Names(html).found
     assert not re.search(r'id="set-auto"[^>]*disabled', html)
-    code = SERVER + "form['set-library'] = '/typed'; edited.add('set-library'); draw(); answers['/api/state'].setup = {programs: [], timer: false}; await load(); return [view(), field('set-library')];"
+    code = SERVER + "form['set-library'] = '/typed'; edited.add('set-library'); draw(); answers['/api/state'].programs = []; answers['/api/state'].setup = {timer: false}; await load(); return [view(), field('set-library')];"
     html, typed = page(code, NEW)
     assert "is not installed" not in html and typed == "/typed" and re.search(r'id="set-auto"[^>]*disabled', html) and "systemd" in html
 
@@ -677,6 +677,36 @@ def test_the_phone_folder_is_named_in_maintenance():
     assert "Choose its folder in Settings first" in without and "/mnt/&#60;b&#62;x" in with_it and "<b>x" not in with_it
     choices = re.search(r'id="set-phone_quality">(.*?)</select>', form)[1]
     assert set(re.findall(r'value="([\w-]*)"', choices)) == {"", *config.QUALITIES} - {"opus-160"}
+
+
+def test_what_is_not_there_is_said():
+    fine, bad, empty, left = page("""const all = () => pages.library('') + pages.library('attention'); const fine = all();
+        state.found = state.looked = state.oldKnown = false; const bad = all(), left = pages.library('left');
+        state.albums = []; return [fine, bad, pages.library(''), left];""")
+    for text in ("The library folder is not there", "Nobody has looked for missing songs yet"):
+        assert text not in fine and text in bad
+    assert Names(bad).found.count("Find missing songs: Nobody has looked for missing songs yet") == 1
+    assert "is not there" not in empty  # A new library: the first import makes its folder.
+    assert "Nothing is known about the old library" in left and "/old" in left and "Everything is rebuilt" not in left
+
+
+def test_shops_stay_beside_downloads():
+    html = page("return pages.library('attention');")
+    for title in ("Suspect songs", "Under 24-bit"):
+        part = html.split(f"<h2>{title}</h2>")[1].split("</section>")[0]
+        assert part.count("Search on Qobuz") == part.count("data-ask=") - ("Get copies of all" in part) > 0
+
+
+def test_settings_say_what_is_missing():
+    before, after = page("""const before = pages.settings(''); state.programs = [{name: 'flac', without: '`tunedex check` finds less'}]; return [before, pages.settings('')];""")
+    assert "All of them are installed" in before and "tunedex 1.2.3" in before and "data-check-slskd" in before
+    assert "flac is not installed" in after and "<code>tunedex check</code>" in after
+
+
+def test_the_inbox_shows_the_folders():
+    html = page("return pages.inbox('');")
+    for folders in STATE["waiting"]:
+        assert all(f"{folder}" in re.sub(r"<[^>]*>", " ", html) for folder in folders.get("folders") or [folders["path"]])
 
 
 def test_settings_holds_only_settings():

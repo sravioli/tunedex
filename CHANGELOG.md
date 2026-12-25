@@ -30,6 +30,9 @@ The new setting `listenbrainz_user` is your name there. The page has it in Playl
 - Page: "Other folders" in the Inbox imports a folder by its path, and imports a folder again or deletes it after its import. The Inbox lists the downloads that you took off the list, with "Show again".
   Maintenance restores a backup from any path, and "Get lyrics" can only say what would change. A checked playlist can get another name. "Import options" has
   a notification at the end and the number of songs whose lyrics are looked up at the same time.
+- Page: the links to the shops stay beside the downloads from Soulseek. The page says when the library folder is not there and when nobody has looked for missing songs yet.
+  Settings checks slskd, and shows the helper programs that are not installed and the version. The Inbox shows where each folder is.
+- Fix: "Left to rebuild" said that everything is rebuilt if tunedex has no records of the old library.
 - Page: Settings holds only the settings. Its tools for the library are in Library, under "Maintenance", with the backups. "Playlists" is a section of its own.
 - An album with songs in two qualities shows both, that of most songs first, such as "16/44.1, 24/96". Before, the higher one was first, and the Library said only "Mixed quality".
 - Page: a setup screen for the first start, with the folders, slskd, Genius, the helper programs that are missing and the

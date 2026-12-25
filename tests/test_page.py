@@ -584,6 +584,19 @@ def test_a_checked_playlist_gets_another_name(person, monkeypatch):
     assert site.check_playlist({"name": ""})["name"] == "Mine"
 
 
+def test_the_state_says_what_is_not_there(person):
+    site = opened(person)
+    site.old = person / "old"
+    state = site.state()
+    assert (state["found"], state["looked"], state["oldKnown"], state["left"]) == (True, False, False, [])
+    config.missing_list(site.library_db).parent.mkdir(parents=True, exist_ok=True)
+    config.missing_list(site.library_db).touch()
+    Library(str(config.organizer_library_db(site.old)), directory=str(site.old))
+    (person / "lib").rmdir()
+    state = site.state()
+    assert (state["found"], state["looked"], state["oldKnown"]) == (False, True, True)
+
+
 QUEUE_OF_0_4_0 = [
     {"tool": "import", "folders": ["{A}"], "no-lyrics": True, "title": "A", "art": "/cover?folder=x"},
     {"tool": "discography", "artist": "1c9f1380-2516-4fc9-a3e6-f9f61941d090", "albums": ["1c9f1380-2516-4fc9-a3e6-f9f61941d090"], "title": "x", "art": ""},
@@ -719,7 +732,7 @@ def test_without_a_library_only_the_setup_answers(new, tmp_path):
         status, text, _ = ask("/api/state")
         assert time.monotonic() - start < 1  # SC-005
         state = json.loads(text)
-        assert status == 200 and state["library"] == "" and set(state["setup"]) == {"programs", "timer"}
+        assert status == 200 and state["library"] == "" and set(state["setup"]) == {"timer"} and "programs" in state
         assert state["sources"] == state["albums"] == state["waiting"] == [] and not state["job"]["running"]
         assert state["settings"]["values"]["source"] == f"{tmp_path}/in" and state["settings"]["values"]["slskd_key"] is True and "a-secret" not in text
         for path in paths - ours:
@@ -806,12 +819,12 @@ def test_the_check_of_slskd(new, tmp_path, slskd, library):  # noqa: F811
 def test_the_setup_is_saved_without_slskd_and_programs(new, tmp_path, monkeypatch):
     which = shutil.which
     monkeypatch.setattr(setup.shutil, "which", lambda name: None if name in ("fpcalc", "systemctl") else which(name) or name)
-    state = new.state()["setup"]
-    assert [program["name"] for program in state["programs"]] == ["fpcalc (Chromaprint)"] and "sound" in state["programs"][0]["without"] and not state["timer"]
+    state = new.state()
+    assert [program["name"] for program in state["programs"]] == ["fpcalc (Chromaprint)"] and "sound" in state["programs"][0]["without"] and not state["setup"]["timer"]
     monkeypatch.setattr(setup.shutil, "which", lambda name: which(name) or name)
-    assert new.state()["setup"] == {"programs": [], "timer": True}
+    assert (new.state()["programs"], new.state()["setup"]) == ([], {"timer": True})
     monkeypatch.setattr(setup.shutil, "which", lambda name: None)
-    assert len(new.state()["setup"]["programs"]) == len(setup.HELPERS)
+    assert len(new.state()["programs"]) == len(setup.HELPERS)
     new.save_settings({"library": f"{tmp_path}/lib", "source": "", "slskd_url": "http://127.0.0.1:9", "slskd_key": KEY, "auto": False})
     assert new.library == tmp_path / "lib" and config.user_setting("slskd_key") == KEY
     records.secrets.clear()

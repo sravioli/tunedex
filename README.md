@@ -377,7 +377,7 @@ space bar plays and pauses, and "Lyrics" shows the words as they are sung, so yo
   "Stop" lets a task finish the file that it writes. If that takes too long, press "Stop at once".
 - **Discover**: what is new from your artists, and artists you may like, with previews. "Save for later" keeps an artist in a list of its own. After a search: the albums, EPs, singles and live albums of an artist, to download the ones you lack.
 - **Playlists**: checks a playlist from Spotify, makes the ones from ListenBrainz and the smart playlists, and holds the files that this makes.
-- **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page).
+- **Settings**: changes `config.toml` (its comments stay; a change in the terminal reaches the open page), checks slskd, and names the helper programs that are not installed.
 
 Two more settings:
 

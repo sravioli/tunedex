@@ -27,3 +27,8 @@ A result is kept if the outcome is `ok` or `problems`; that of an import also if
 - `POST /api/hide-download` with `hide` false: `download --show`.
 - `POST /api/playlist` with `name`: the checked playlist keeps this name; empty: that of its file.
 - `POST /api/run` or `/api/queue`: `import` with `path` in place of `folders`, and with `notify`; `backup` with `path`; `lyrics` with `dry-run`.
+
+## New in step 3
+
+- `state.found`: the library folder is there. `state.looked`: there is a list of missing songs. `state.oldKnown`: tunedex has records of the old library.
+- `state.version`, and `state.programs`: the helper programs that are not installed (`name`, `without`), also during the setup, where it was `state.setup.programs`.
