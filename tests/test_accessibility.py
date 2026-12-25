@@ -357,6 +357,7 @@ def test_each_icon_is_there():
     used = set(re.findall(r"""icon\('([\w-]+)'\)|item\('#([\w-]+)'|empty\('([\w-]+)'""", script)) | {(name,) for name in re.findall(r"""\$?/, '([\w-]+)'\]""", script)}
     names = {name for found in used for name in found if name} | set(page("return [...Object.values(TOOLS), ...Object.values(SIGNS), ...Object.keys(SECTIONS)];"))
     assert len(names) > 40 and names <= there, names - there
+    assert set(re.findall(r"""\btool\('([\w-]+)'""", script)) <= set(page("return Object.keys(TOOLS);"))
 
 
 def test_an_artist_with_the_name_of_an_action():
@@ -842,7 +843,7 @@ def test_the_lyrics_belong_to_the_song_that_plays():
 def test_a_translation_is_under_its_line():
     code = PLAYER + """
         const paths = [], panel = at('lyrics'); let answer = {lines: ['Erste <i>', '', 'Letzte']};
-        panel.querySelector = () => ({focus() {}, disabled: false});
+        panel.querySelector = () => ({focus() {}, getAttribute: () => null, dataset: {}, disabled: false});
         call = async (path, body) => { paths.push([path, body]); if (path !== '/api/translate') return {lines: [{at: 1, parts: [[null, 'First']]}, {at: 2, parts: []}, {at: 3, parts: [[null, 'Last']]}]}; if (!answer) throw Error('off'); return answer; };
         play('album 1', songsIn(first)); await showLyrics(); const without = panel.innerHTML; await translateLyrics(); const none = paths.length;
         Object.assign(state.settings.values, {translator_key: true, translate_to: 'de'}); await showLyrics(); const plain = panel.innerHTML, before = paths.length;
@@ -969,7 +970,7 @@ def test_the_marks_of_a_song():
     songs = [song("Uno", 1) | {"rating": 3, "favorite": True}, song("Two", 2)]
     html = page("return pages.album('1');", albums=[album(1, "Showbiz", songs=songs)], job=STATE["job"] | {"running": False})
     names = Names(html).found
-    assert "★★★♥3 stars, favorite: Uno" in names and "☆No stars: Two" in names and "☆No stars: Showbiz" in names
+    assert "33 stars, favorite: Uno" in names and "No stars: Two" in names and "No stars: Showbiz" in names  # The first 3 is for the eyes only.
     assert '{"song":11,"rating":5}' in unescape(html) and '{"song":11,"favorite":false}' in unescape(html) and '{"album":1,"rating":4}' in unescape(html)
     assert '{"song":11,"rating":3}' not in unescape(html)  # It has them.
 
@@ -1032,7 +1033,7 @@ def test_an_album_shows_who_made_it():
     searches = [unescape(one) for one in re.findall(r'data-search="([^"]*)"', html)]
     assert searches[0] == r'producers:"John \"Mutt\" <b>Lange"' and searches[2] == 'djmixers:"Paul"'
     bare = page("return pages.album('1');")  # Before the answer.
-    assert "<h2>Credits" not in bare and "disabled>Show all tags" in bare
+    assert "<h2>Credits" not in bare and re.search(r"disabled><svg[^>]*><use[^>]*></svg>Show all tags", bare)
 
 
 def test_all_tags_of_a_song():
@@ -1053,6 +1054,17 @@ def test_a_search_with_a_field_asks_tunedex():
     assert "Nothing fits" in html and Names(html).found[-1] == "Clear the search" and "Save as playlist" not in Names(html).found
     _, html, asked = page(search % ({"songs": [], "albums": []}, "'drones'"))
     assert asked == [] and 'href="#album/2"' in html and 'href="#album/1"' not in html
+
+
+def test_a_long_search_begins_with_200_songs_and_the_last_answer_stays_until_the_new_one_comes():
+    songs = [song(f"Song {at}", at) for at in range(1, 302)]
+    ids = [one["id"] for one in songs]
+    short, whole, meanwhile, nothing = page(f"""form.find = 'year:1999'; answers.search = {{path: PATHS.search(fieldSearch()), data: {{songs: {ids}, albums: [1]}}}};
+        const short = pages.library(''); unfolded.add('songs that fit'); const whole = pages.library('');
+        form.find = 'year:2000'; answers.search = {{path: PATHS.search(fieldSearch()), data: null, last: answers.search.data}}; const meanwhile = pages.library('');
+        answers.search.last = {{songs: [], albums: []}}; return [short, whole, meanwhile, pages.library('')];""", albums=[album(1, "Long", songs=songs)])
+    assert short.count("<tr><td>") == 200 and "Show all 301" in short and whole.count("<tr><td>") == 301 and "Show all" not in whole
+    assert "Searching…" in meanwhile and 'href="#album/1"' in meanwhile and "Searching…" in nothing and "Nothing fits" not in nothing
 
 
 def test_kinds_of_albums_have_a_mark_and_a_filter():
