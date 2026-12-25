@@ -12,7 +12,7 @@ import requests
 from beets.plugins import BeetsPlugin
 
 from beetsplug import fetchart
-from tunedex.text import norm_match
+from groovedex.text import norm_match
 
 
 def exact_matches(results: list, artist: str, album: str) -> list[str]:

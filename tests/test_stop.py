@@ -13,15 +13,15 @@ from types import SimpleNamespace
 import pytest
 from beets.library import Library
 from mediafile import MediaFile
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import config, records, replaced
-from tunedex.pool import thread_pool
+from groovedex import config, records, replaced
+from groovedex.pool import thread_pool
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 SLOW = """
 import sys, time
-from tunedex import check, cli, fingerprint, lyrics, missing, soulseek
+from groovedex import check, cli, fingerprint, lyrics, missing, soulseek
 def slow(answer):
     def function(*_, **__):
         print("at work", file=sys.stderr, flush=True)
@@ -54,7 +54,7 @@ def library(tmp_path):
 
 
 def start(script: str, *arguments) -> subprocess.Popen:
-    # A group of its own, as the page starts it. Ctrl+C reaches all of it, the others only tunedex.
+    # A group of its own, as the page starts it. Ctrl+C reaches all of it, the others only groovedex.
     return subprocess.Popen([sys.executable, "-c", script, *map(str, arguments), "--json"], stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
 
@@ -106,7 +106,7 @@ def test_an_import_stops_and_goes_on(tmp_path, name):
         media.save()
     before = {path: path.read_bytes() for path in source.rglob("*.flac")}
     arguments = ("import", source, "--library", root, "--as-is", "--no-lyrics", "--no-check")
-    main = "import sys; from tunedex.cli import main; sys.exit(main())"
+    main = "import sys; from groovedex.cli import main; sys.exit(main())"
     run = start(main, *arguments)
     while (line := run.stdout.readline()) and '"done"' not in line.partition('"path"')[0]:
         pass
@@ -134,7 +134,7 @@ def test_a_stop_between_the_copy_and_its_record(tmp_path):
     """The file is in the library, perhaps only half of it, and beets does not know: the next import must not put a second one next to it."""
     root, source = tmp_path / "lib", tmp_path / "in"
     noise(song := source / "Art/A/1.flac", title="One", track=1, album="Alb")
-    main = "import sys; from tunedex.cli import main; sys.exit(main())"
+    main = "import sys; from groovedex.cli import main; sys.exit(main())"
     arguments = ("import", source, "--library", root, "--as-is", "--no-lyrics", "--no-check")
     assert start(main, *arguments).wait(60) == 0
     [copy] = root.rglob("*.flac")

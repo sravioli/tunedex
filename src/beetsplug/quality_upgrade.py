@@ -5,14 +5,14 @@ by one, but by bitrate only: a 320 kbps MP3 can then replace a FLAC that
 compresses well, and two equal FLACs can replace each other. This plugin ranks
 lossless above lossy, then bit depth, then sample rate; bitrate counts only
 between lossy copies. A lossless copy that is probably fake (upsampled, or made
-from a lossy file: tunedex/spectrum.py) ranks below every other lossless one.
+from a lossy file: groovedex/spectrum.py) ranks below every other lossless one.
 Among genuine ones, a vinyl rip ranks below every digital copy: its sample rate
 says nothing about the sound. A vinyl rip is known by its folder name or MEDIA tag,
 and the library remembers it in the `vinyl` field.
 A track is replaced only when the new copy is strictly better.
 
 With `quality_upgrade.target`, an album ID, the import joins that library album,
-and no other of the same name (tunedex uses it for songs that fill a hole).
+and no other of the same name (groovedex uses it for songs that fill a hole).
 
 Replaced files are moved to `quality_upgrade.replaced_dir` (same
 relative path as in the library) instead of being deleted.
@@ -20,7 +20,7 @@ relative path as in the library) instead of being deleted.
 The plugin turns on `duplicate_action: upgrade` (`remove` with keep_all) itself, only after
 its patch is in place: if it fails to load, beets keeps the configured action (skip).
 
-With `quality_upgrade.keep_all` (tunedex import --force), beets removes the old
+With `quality_upgrade.keep_all` (groovedex import --force), beets removes the old
 albums, and the plugin moves every removed file to `replaced_dir` instead of
 letting beets delete it. Only a second folder of an album of the same run is
 compared track by track: it must not replace what came a moment ago.
@@ -41,11 +41,11 @@ from beets import config
 from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
-from tunedex.fields import MARKS, edits, original
-from tunedex.playlist import title_key
-from tunedex.replaced import keep
-from tunedex.spectrum import Verdicts
-from tunedex.strays import Track, other_songs
+from groovedex.fields import MARKS, edits, original
+from groovedex.playlist import title_key
+from groovedex.replaced import keep
+from groovedex.spectrum import Verdicts
+from groovedex.strays import Track, other_songs
 
 LOSSLESS = {"FLAC", "ALAC", "APE", "WavPack", "AIFF", "WAVE", "DSD Stream File"}
 VINYL = re.compile(r"\bvinyl\b|\bneedle.?drop\b", re.IGNORECASE)
@@ -71,7 +71,7 @@ def is_other_album(task, album) -> bool:
 
 
 def renamed(task, lib) -> list:
-    """The albums that had the artist and name of this one until a person changed them (tunedex/edit.py)."""
+    """The albums that had the artist and name of this one until a person changed them (groovedex/edit.py)."""
     info = task.chosen_info()
     wanted = [str(info.get(field) or "").casefold() for field in ("albumartist" if "albumartist" in info else "artist", "album")]
     ids = {item.album_id for item in lib.items() if {"album", "albumartist"} & edits(item).keys()
@@ -155,7 +155,7 @@ class QualityUpgradePlugin(BeetsPlugin):
             add(task, lib)
             self.added.add(task.album.id)
             # beets keeps the date of a file that it knows. A song that was not copied then comes into the library now:
-            # with the old date, tunedex would take it for an old one, and get no lyrics for it.
+            # with the old date, groovedex would take it for an old one, and get no lyrics for it.
             for item in cut_off(task):
                 item.added = task.album.added = time.time()
                 item.store()

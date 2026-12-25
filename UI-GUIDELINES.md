@@ -1,6 +1,6 @@
 # Guidelines for the page
 
-Rules for everyone who changes `src/tunedex/page/`, people and agents. They describe what the page does now. If a change
+Rules for everyone who changes `src/groovedex/page/`, people and agents. They describe what the page does now. If a change
 needs another rule, change the rule here in the same commit.
 
 The aim: a calm page that answers at once. An icon or a movement must tell the person something. If it only decorates,
@@ -77,7 +77,7 @@ another, numbers that count up, colors taken from covers, or "sparkles".
 
 - Build a page as a string in `pages`, then let `draw()` put it in place. It changes only what differs, so the focus, open
   menus and running animations stay. Do not write to `#view` yourself.
-- Show the result of a press at once. If tunedex must answer first, use `hold()`: the button shows that it works.
+- Show the result of a press at once. If groovedex must answer first, use `hold()`: the button shows that it works.
 - Show what is known, and fill in the rest when it comes. No empty page while something loads.
 - Think of 3000 albums. A search or a change to one album should take less than 0.1 s, and a whole page less than 0.3 s.
 
@@ -98,6 +98,6 @@ be read" and "Try again", not an error code alone. A heading has a capital only 
 1. Run the tests of the page: `uv run pytest tests/test_accessibility.py tests/test_redraw.py tests/test_page.py`. They
    check the names of buttons, contrast, missing icons, the focus and redraws. They do not see how the page looks.
 2. Look at the page yourself: dark and light, at 1440, 850 and 390 px, with reduced motion, in Chromium and Firefox. Do
-   not use your real library: tunedex may start tasks by itself.
+   not use your real library: groovedex may start tasks by itself.
 3. If the page now differs from its mockup, add a line to [UI-LEDGER.md](UI-LEDGER.md).
 4. If you changed what a person can do, update [docs/page.md](docs/page.md).

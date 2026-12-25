@@ -11,8 +11,8 @@ import pytest
 from beets.library import Item, Library
 from requests.exceptions import ConnectionError as NoConnection
 
-from tunedex import albums, cli, config, discography, importer, notify, playlist, soulseek, ui
-from tunedex.playlist import Wanted
+from groovedex import albums, cli, config, discography, importer, notify, playlist, soulseek, ui
+from groovedex.playlist import Wanted
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def library(tmp_path):
 
 
 def run(monkeypatch, *arguments) -> int:
-    monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, arguments)])
+    monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, arguments)])
     try:
         return cli.main()
     except SystemExit as exc:
@@ -146,7 +146,7 @@ def test_a_notification_counts_only_its_own_albums(library, monkeypatch):
 @pytest.mark.parametrize(("name", "text"), [
     ("a.csv", "Track URI,Track Name,Artist Name(s),Album Name\nspotify:track:1,Uno,Muse,Showbiz\n"), ("a.csv", "my notes\n"),
     ("a.m3u8", "#EXTM3U\n#EXTINF:1,Muse - Uno\n../Muse/01 Uno.flac\n"), ("a.csv", "")])
-def test_a_list_that_tunedex_did_not_write_stays(tmp_path, name, text):
+def test_a_list_that_groovedex_did_not_write_stays(tmp_path, name, text):
     path = tmp_path / name
     path.write_text(text)
     assert not playlist.write_missing(path, []) and path.read_text() == text

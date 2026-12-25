@@ -60,8 +60,8 @@ Problems found on 2026-12-24, with the fix for each.
 - **A rewrite in Rust**: beets is the engine, and it is Python. Little speed to gain.
 - **A web framework for the page**: the present server does its job.
 - **CI, pre-commit and a coverage limit**: one person and no remote repository. The tests run before each commit.
-- **A repository of its own for the download checker**: tunedex and `slsk` share a folder, not code. `slsk` decides
-  what is safe to open, inside a container without network. tunedex decides what is good enough for the library, for
+- **A repository of its own for the download checker**: groovedex and `slsk` share a folder, not code. `slsk` decides
+  what is safe to open, inside a container without network. groovedex decides what is good enough for the library, for
   files from any source. Only `cutoff_hz` is in both, about 25 lines. Look at this again if a third program needs
   the checker, or if the copies must change together often.
 - **systemd sandboxing**: the import must write to the music drives anyway.

@@ -50,7 +50,7 @@ Some tasks give a result that the page only shows as lines of a log, which the n
 2. **Given** a library folder that is not there, **Then** the page says so.
 3. **Given** that nobody has looked for missing songs, **Then** "Needs attention" says so, and does not say that nothing is missing.
 4. **Given** a library, **Then** Settings can check slskd, and names the helper programs that are missing.
-5. **Given** an old library without a tunedex database, **Then** "Left to rebuild" says that, and not "Everything is rebuilt".
+5. **Given** an old library without a groovedex database, **Then** "Left to rebuild" says that, and not "Everything is rebuilt".
 6. The Inbox can copy the path of a folder, and Settings shows the version.
 
 ## Requirements
@@ -58,7 +58,7 @@ Some tasks give a result that the page only shows as lines of a log, which the n
 - **FR-001**: Each action MUST run the command that a person would type (constitution, principle III).
 - **FR-002**: Lists MUST come from the records of the command, never from its text.
 - **FR-003**: A result MUST name its time, and be replaced only by a complete newer one.
-- **FR-004**: Results stay until tunedex stops, as the duplicate albums do. They are not saved.
+- **FR-004**: Results stay until groovedex stops, as the duplicate albums do. They are not saved.
 - **FR-005**: Every button MUST have a name of its own for a screen reader.
 
 ## Out of scope

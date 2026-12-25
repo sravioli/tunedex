@@ -10,12 +10,12 @@ dependency on an open task). [US1] to [US3]: the user stories of the spec.
 
 ## Phase 1: Setup
 
-- [X] T001 Commit `specs/003-discover/` and `specs/DECISIONS.md` to `main`, and move the git worktree for this feature, `.claude/worktrees/discover`, to that commit, as the installed `tunedex` runs from the main checkout, and check there that `uv run pytest` and `uv run ruff check .` pass
+- [X] T001 Commit `specs/003-discover/` and `specs/DECISIONS.md` to `main`, and move the git worktree for this feature, `.claude/worktrees/discover`, to that commit, as the installed `groovedex` runs from the main checkout, and check there that `uv run pytest` and `uv run ruff check .` pass
 
 ## Phase 2: Foundation (stops stories 1 and 2)
 
 - [X] T002 Test in `tests/test_discover.py`: `discover.artists` gives name and number of albums by `mb_albumartistids`, by `mb_albumartistid` where that is empty, each artist of an album by two, none for "Various Artists" or without an ID, and nothing for a library without a database; the file of `Known.releases` and `Known.hidden` in `data-model.md` is written whole, two writers at a time lose nothing, one that is not there is empty, and `backup` saves and restores it; a hidden one keeps its kind and name after its release has left, is shown again, and one that nobody knows is refused; `marks` gives the same as before for one artist, and `owned` reads the library and each folder once for several
-- [X] T003 Add `src/tunedex/discover.py` with `artists`, reading and changing the file under its lock, and hiding (`Known.hidden` of `data-model.md`); split `marks` in `src/tunedex/discography.py` into `owned` and `marks`, with its two callers, and move the reader that remembers folders from `src/tunedex/inbox.py` to `src/tunedex/strays.py`; split `_remembered` in `src/tunedex/discography.py` into `saved` and `save`, without a change to it; add the file to `RECORDS` in `src/tunedex/backup.py` (needs T002)
+- [X] T003 Add `src/groovedex/discover.py` with `artists`, reading and changing the file under its lock, and hiding (`Known.hidden` of `data-model.md`); split `marks` in `src/groovedex/discography.py` into `owned` and `marks`, with its two callers, and move the reader that remembers folders from `src/groovedex/inbox.py` to `src/groovedex/strays.py`; split `_remembered` in `src/groovedex/discography.py` into `saved` and `save`, without a change to it; add the file to `RECORDS` in `src/groovedex/backup.py` (needs T002)
 
 **Checkpoint**: the file and the artists are there. Nothing uses them yet.
 
@@ -36,10 +36,10 @@ download the other.
 
 ### Code
 
-- [X] T009 [US1] Add `look`, `due`, `releases` and `new` to `src/tunedex/discover.py`, a request that is not saved and `outdate` to `src/tunedex/discography.py`, and the text to `src/tunedex/notify.py`, as in research 1 and 2 and with `Known.last`, `Known.tried`, `Known.releases`, `Release.date`, `Release.mark` and `Release.announced` of `data-model.md` (needs T003, T004, T005)
-- [X] T010 [US1] Add the command `new` to `src/tunedex/cli.py` (in `GROUPS` under "Library") and `src/tunedex/records.py`, the line to `src/tunedex/status.py`, and the look to `src/tunedex/auto.py` (needs T006, T009)
-- [X] T011 [US1] Add `GET /api/discover`, `/api/new` and `/api/hide-music` to `src/tunedex/ui.py`, and the daily look to `watch_downloads`, before what it passes over and with an error handling of its own (needs T007, T010)
-- [X] T012 [US1] Show the releases on Discover by the rule of the plan under "Page", in `src/tunedex/page/page.js`, with the parts that the page has; load them when Discover is opened and after a task (needs T008, T011)
+- [X] T009 [US1] Add `look`, `due`, `releases` and `new` to `src/groovedex/discover.py`, a request that is not saved and `outdate` to `src/groovedex/discography.py`, and the text to `src/groovedex/notify.py`, as in research 1 and 2 and with `Known.last`, `Known.tried`, `Known.releases`, `Release.date`, `Release.mark` and `Release.announced` of `data-model.md` (needs T003, T004, T005)
+- [X] T010 [US1] Add the command `new` to `src/groovedex/cli.py` (in `GROUPS` under "Library") and `src/groovedex/records.py`, the line to `src/groovedex/status.py`, and the look to `src/groovedex/auto.py` (needs T006, T009)
+- [X] T011 [US1] Add `GET /api/discover`, `/api/new` and `/api/hide-music` to `src/groovedex/ui.py`, and the daily look to `watch_downloads`, before what it passes over and with an error handling of its own (needs T007, T010)
+- [X] T012 [US1] Show the releases on Discover by the rule of the plan under "Page", in `src/groovedex/page/page.js`, with the parts that the page has; load them when Discover is opened and after a task (needs T008, T011)
 
 **Checkpoint**: Story 1 of `quickstart.md`. This alone can be released.
 
@@ -55,16 +55,16 @@ one, and open another.
 - [X] T013 [US2] Test asking in `tests/test_discover.py`: one artist at a time, both requests saved as `Answers.similar` of `data-model.md` and not repeated within 30 days; only the 50 artists with the most albums; only IDs are sent; after a request without an answer no more of them, after an error the next artist, and saved answers count, both with fresh and with expired ones, and each failure is a problem `service`; an answer that is not what we know counts as a failure (FR-009, FR-011, FR-015, FR-016)
 - [X] T014 [US2] Test the ranking in `tests/test_discover.py` with the examples of research 3: no artist of the library, none that is hidden, no more than 20; a library of many rock bands, a rapper and a singer gets something from each; more albums, earlier turns; a famous one does not win by its listeners; an unknown number of listeners, a guest and a side project with the same name are left out, but not Slowdive for an owner of Low; the reason is the one whose turn it was, then up to two others; the same answers give the same order; a new album of a suggested artist takes it off the list at once (FR-009, FR-010, FR-011, SC-004) (same file as T013: after it)
 - [X] T015 [US2] Test previews in `tests/test_discover.py`: only by the Deezer link of MusicBrainz, only songs of that ID, up to five, `Preview.url` of `data-model.md`, and an empty list without a link, with an ended link or without a preview; the addresses are not saved (FR-014)
-- [X] T016 [US2] Test `tunedex discover` in `tests/test_discover.py` as in [contracts/commands.md](./contracts/commands.md): each option, its data and codes, also for an empty library; hiding works for any artist in a saved answer, and not for others (FR-012, FR-023, FR-024)
+- [X] T016 [US2] Test `groovedex discover` in `tests/test_discover.py` as in [contracts/commands.md](./contracts/commands.md): each option, its data and codes, also for an empty library; hiding works for any artist in a saved answer, and not for others (FR-012, FR-023, FR-024)
 - [X] T017 [P] [US2] Test in `tests/test_page.py`: `/api/suggest`, `/api/listen` and `/api/hide-music` for an artist; `asked` before and after; opening Discover sends nothing; the policy allows the previews and nothing else that is new (FR-012, FR-014, FR-015)
 - [X] T018 [P] [US2] Test in `tests/test_accessibility.py`, in Node: before the first time the page says what is sent and to whom; the suggestions with their reasons; "Listen" on a suggestion and on an open artist, the next song, stop, no preview; "Not for me" and the hidden ones; a redraw leaves the player alone; the song that plays is said to a screen reader (FR-011, FR-012, FR-013, FR-014, FR-015, FR-025, SC-002)
 
 ### Code
 
-- [X] T019 [US2] Add `ask`, `suggestions`, `listen` and `discover` to `src/tunedex/discover.py`, as in research 3 to 6 and with `Answers.similar`, `Suggestion.because` and `Preview.url` of `data-model.md` (needs T009, T013, T014, T015)
-- [X] T020 [US2] Add the command `discover` to `src/tunedex/cli.py` (in `GROUPS` under "Library") and `src/tunedex/records.py` (needs T016, T019)
-- [X] T021 [US2] Add the suggestions to `/api/discover`, `/api/suggest`, `/api/listen` and the policy to `src/tunedex/ui.py` (needs T017, T020)
-- [X] T022 [US2] Add the suggestions, "Listen" and the player to `src/tunedex/page/page.js`, `page.css` and `index.html`; "Show albums" passes the artist on, as in the plan under "Page" (needs T012, T018, T021)
+- [X] T019 [US2] Add `ask`, `suggestions`, `listen` and `discover` to `src/groovedex/discover.py`, as in research 3 to 6 and with `Answers.similar`, `Suggestion.because` and `Preview.url` of `data-model.md` (needs T009, T013, T014, T015)
+- [X] T020 [US2] Add the command `discover` to `src/groovedex/cli.py` (in `GROUPS` under "Library") and `src/groovedex/records.py` (needs T016, T019)
+- [X] T021 [US2] Add the suggestions to `/api/discover`, `/api/suggest`, `/api/listen` and the policy to `src/groovedex/ui.py` (needs T017, T020)
+- [X] T022 [US2] Add the suggestions, "Listen" and the player to `src/groovedex/page/page.js`, `page.css` and `index.html`; "Show albums" passes the artist on, as in the plan under "Page" (needs T012, T018, T021)
 
 **Checkpoint**: Story 2 of `quickstart.md`.
 
@@ -83,10 +83,10 @@ there, make the playlist and look at the file and the list of missing songs.
 
 ### Code
 
-- [X] T026 [US3] Add `Setting.listenbrainz_user` of `data-model.md` to `src/tunedex/config.py` (needs T024)
-- [X] T027 [US3] Add the recording to `Wanted`, `Track` and `match` in `src/tunedex/playlist.py`, move the part of `run` after the reading into `make`, and add the playlists of ListenBrainz, as in research 7 and with `Playlist.file` and `Playlist.missing` of `data-model.md` (needs T023, T026)
-- [X] T028 [US3] Add `--listenbrainz` to `src/tunedex/cli.py` and `src/tunedex/records.py` (needs T024, T027)
-- [X] T029 [US3] Add the tool to `src/tunedex/ui.py`, and the tool and the setting to `src/tunedex/page/page.js` (needs T022, T025, T028)
+- [X] T026 [US3] Add `Setting.listenbrainz_user` of `data-model.md` to `src/groovedex/config.py` (needs T024)
+- [X] T027 [US3] Add the recording to `Wanted`, `Track` and `match` in `src/groovedex/playlist.py`, move the part of `run` after the reading into `make`, and add the playlists of ListenBrainz, as in research 7 and with `Playlist.file` and `Playlist.missing` of `data-model.md` (needs T023, T026)
+- [X] T028 [US3] Add `--listenbrainz` to `src/groovedex/cli.py` and `src/groovedex/records.py` (needs T024, T027)
+- [X] T029 [US3] Add the tool to `src/groovedex/ui.py`, and the tool and the setting to `src/groovedex/page/page.js` (needs T022, T025, T028)
 
 **Checkpoint**: Story 3 of `quickstart.md`.
 

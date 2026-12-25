@@ -24,7 +24,7 @@ from mediafile import (
     StorageStyle,
 )
 
-from tunedex.fields import ALBUM_TYPES, SERVICES, TYPES
+from groovedex.fields import ALBUM_TYPES, SERVICES, TYPES
 
 # Field: the relations of MusicBrainz, the tag, and how MP3 files hold it. The names are those of Picard.
 CREDITS = {
@@ -35,7 +35,7 @@ CREDITS = {
     "conductors": (("conductor",), "CONDUCTOR", MP3ListStorageStyle("TPE3")),
     "performers": (("performer", "instrument", "vocal", "performing orchestra"), "PERFORMER", MP3ListDescStorageStyle("PERFORMER")),
 }
-# How a file holds each field that beets does not know. tunedex/facts.py reads them without the plugin.
+# How a file holds each field that beets does not know. groovedex/facts.py reads them without the plugin.
 MEDIA = {field: ListMediaField(mp3, MP4ListStorageStyle(f"----:com.apple.iTunes:{tag}"), ListStorageStyle(tag), ASFStorageStyle(f"WM/{tag.title()}"))
          for field, (_, tag, mp3) in CREDITS.items()} | {
     f"{service}_album_id": MediaField(MP3DescStorageStyle(tag), MP4StorageStyle(f"----:com.apple.iTunes:{tag}"), StorageStyle(tag), ASFStorageStyle(tag))

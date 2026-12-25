@@ -17,6 +17,6 @@ release = { changelog_title = "Releases" }
 path = "CHANGELOG.md"
 template = "remote"
 remote = "github.com"
-repository = "tunedex"
+repository = "groovedex"
 owner = "sravioli"
 authors = [{ signature = "sravioli", username = "sravioli" }]

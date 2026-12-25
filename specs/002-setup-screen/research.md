@@ -8,11 +8,11 @@ Read in the code of 0.5.0 on 2026-12-24.
   requests of the setup through.
 - **Rationale**: after saving, the page goes on without a restart. One check covers all present and later requests.
 - **Alternatives**: a small server of its own, then a restart (the address may change, and the browser loses the page); a
-  made-up empty library (tunedex would write records and a database for a folder that nobody chose).
+  made-up empty library (groovedex would write records and a database for a folder that nobody chose).
 
 ## 2. How the screen saves
 
-- **Decision**: the present `/api/settings`, which runs `tunedex config` and `tunedex auto`.
+- **Decision**: the present `/api/settings`, which runs `groovedex config` and `groovedex auto`.
 - **Rationale**: the same checks and the same reasons as in the terminal, all or nothing, comments kept, and keys through
   the standard input. It refuses the automatic import without a source folder before it saves.
 - **Alternatives**: a `setup --json` (001 decided that a program uses `config`).
@@ -29,7 +29,7 @@ Read in the code of 0.5.0 on 2026-12-24.
 - **Decision**: a request of its own, `/api/slskd`, only when the person presses "Check". The address goes through
   `config.checked` first. An empty key means the saved one.
 - **Rationale**: slskd can take 10 seconds, and the state must not wait for it. Saving does not depend on it.
-- **Note**: tunedex sends the key to the address that the person typed, as `tunedex setup` does. Other sites cannot start
+- **Note**: groovedex sends the key to the address that the person typed, as `groovedex setup` does. Other sites cannot start
   the check: `Handler.allowed` refuses them.
 
 ## 5. The queue and the repair after the first save
@@ -46,13 +46,13 @@ Read in the code of 0.5.0 on 2026-12-24.
 - **Decision**: such a page says `"library": ""`, and `run` compares that with its own missing library. The message for
   a port in use tells the two apart.
 
-## 7. Plain `tunedex`
+## 7. Plain `groovedex`
 
-- **Decision**: in a terminal it still offers `tunedex setup`. After "no", Ctrl+D or without a terminal it opens the page.
+- **Decision**: in a terminal it still offers `groovedex setup`. After "no", Ctrl+D or without a terminal it opens the page.
   Ctrl+C still ends it.
 - **Rationale**: 001 says that the page cannot open without a library "until it has a setup screen of its own".
-- Two present tests expect code 2 there. They change with this feature: `test_plain_tunedex_offers_it` and
-  `test_plain_tunedex_without_a_library`.
+- Two present tests expect code 2 there. They change with this feature: `test_plain_groovedex_offers_it` and
+  `test_plain_groovedex_without_a_library`.
 
 ## 8. Choosing a folder
 

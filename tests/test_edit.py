@@ -10,9 +10,9 @@ from types import SimpleNamespace
 import pytest
 from beets.library import Item
 from mediafile import MediaFile
-from test_tunedex import noise, real_import
+from test_groovedex import noise, real_import
 
-from tunedex import config, edit, fields, playlist, replaced
+from groovedex import config, edit, fields, playlist, replaced
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -28,8 +28,8 @@ def world(tmp_path):
     playlist.smart(root, db)
     (root / "Mine.m3u8").write_text("Art/2001 - Alb/01-01 - One.flac\n")
 
-    def tunedex(*words, code=0) -> dict:
-        run = subprocess.run([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, words), "--library", str(root), "--json"],
+    def groovedex(*words, code=0) -> dict:
+        run = subprocess.run([sys.executable, "-c", "import sys; from groovedex.cli import main; sys.exit(main())", *map(str, words), "--library", str(root), "--json"],
                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
         assert run.returncode == code, run.stdout + run.stderr
         return json.loads(run.stdout.splitlines()[-1]) if code != 2 else {"error": run.stderr}
@@ -39,7 +39,7 @@ def world(tmp_path):
         start = f"""
 import os, sys
 from pathlib import Path
-from tunedex import albums, config, edit, fields, importer
+from groovedex import albums, config, edit, fields, importer
 root, db, data = Path({str(root)!r}), Path({str(db)!r}), config.organizer_data_dir()
 def beets(command, **_):
     if "mbsync" in command:
@@ -54,20 +54,20 @@ albums.run_beets = importer.run_beets = beets
         run = subprocess.run([sys.executable, "-c", start + code], capture_output=True, text=True)
         assert run.returncode == 0, run.stdout + run.stderr
         return run.stdout
-    return SimpleNamespace(root=root, db=db, folder=folder, tunedex=tunedex, child=child, tmp=tmp_path,
+    return SimpleNamespace(root=root, db=db, folder=folder, groovedex=groovedex, child=child, tmp=tmp_path,
                            songs=lambda: sorted(fields.open_library(root, db).items(), key=lambda item: item.track))
 
 
 def test_a_song_and_what_follows_it(world):
-    result = world.tunedex("album", "edit", world.folder, "title=Uno: 1", "genres=Jazz; Soul", "--song", 1, "--dry-run")
+    result = world.groovedex("album", "edit", world.folder, "title=Uno: 1", "genres=Jazz; Soul", "--song", 1, "--dry-run")
     assert result["data"]["changed"] == [{"song": "One", "fields": [{"name": "title", "from": "One", "to": "Uno: 1"}, {"name": "genres", "from": ["Rock"], "to": ["Jazz", "Soul"]}]}]
     assert world.songs()[0].title == "One" and result["data"]["dry_run"]
-    world.tunedex("album", "edit", world.folder, "title=Uno: 1", "genres=Jazz; Soul", "--song", 1)
+    world.groovedex("album", "edit", world.folder, "title=Uno: 1", "genres=Jazz; Soul", "--song", 1)
     song, other = world.songs()
     assert song.filepath == world.folder / "01-01 - Uno_ 1.flac" and song.filepath.exists() and other.title == "Two" and not other.get("edited")
     assert MediaFile(song.filepath).title == "Uno: 1" and MediaFile(song.filepath).genres == ["Jazz", "Soul"]
     assert (world.root / "Mine.m3u8").read_text() == "Art/2001 - Alb/01-01 - Uno_ 1.flac\n" and (world.root / "Genre - Soul.m3u8").exists()
-    world.tunedex("album", "edit", world.folder, "--reset", "title", "--reset", "genres", "--song", "1-1")
+    world.groovedex("album", "edit", world.folder, "--reset", "title", "--reset", "genres", "--song", "1-1")
     song = world.songs()[0]
     assert (song.title, song.genres, song.get("edited")) == ("One", ["Rock"], None) and song.filepath.name == "01-01 - One.flac"
     assert MediaFile(song.filepath).title == "One"
@@ -78,12 +78,12 @@ def test_an_album_moves(world):
     album = fields.open_library(world.root, world.db).albums().get()
     album.artpath = os.fsencode(world.folder / "cover.jpg")
     album.store()
-    result = world.tunedex("album", "edit", world.folder, "albumartist=Arto", "year=1999")
+    result = world.groovedex("album", "edit", world.folder, "albumartist=Arto", "year=1999")
     new = world.root / "Arto/1999 - Alb"
     assert result["data"]["folder"] == str(new) and {path.name for path in new.iterdir()} == {"01-01 - One.flac", "01-02 - Two.flac", "cover.jpg"}
     assert not world.folder.exists() and (world.root / "Mine.m3u8").read_text() == "Arto/1999 - Alb/01-01 - One.flac\n"
     assert MediaFile(new / "01-01 - One.flac").albumartist == "Arto" and MediaFile(new / "01-01 - One.flac").original_year == 1999
-    world.tunedex("album", "edit", new, "--reset", "albumartist", "--reset", "year")
+    world.groovedex("album", "edit", new, "--reset", "albumartist", "--reset", "year")
     assert world.folder.is_dir() and all(not song.get("edited") and song.original_year == 2001 for song in world.songs())
 
 
@@ -93,7 +93,7 @@ def test_a_place_that_is_taken(world):
     (world.root / "Arto/2001 - Alb").mkdir(parents=True)
     (world.root / "Arto/2001 - Alb/x.flac").touch()
     for words in (("title=Uno", "--song", 1), ("albumartist=Arto",)):
-        assert "nothing was changed" in world.tunedex("album", "edit", world.folder, *words, code=1)["error"]
+        assert "nothing was changed" in world.groovedex("album", "edit", world.folder, *words, code=1)["error"]
     assert [dict(song) for song in world.songs()] == before and (world.folder / "01-01 - One.flac").exists()
 
 
@@ -101,11 +101,11 @@ def test_a_place_that_is_taken(world):
     (("title=X",), "--song"), (("album=X", "--song", 1), "leave --song out"), (("colour=red",), "cannot be changed"), (("year=soon",), "not a number"),
     (("title=", "--song", 1), "not a value"), (("title=A\nB", "--song", 1), "not a value"), (("title=X", "--song", 9), "no song 9"), ((), "nothing to change"), (("title",), "NAME=VALUE")])
 def test_wrong_values(world, words, said):
-    assert said in world.tunedex("album", "edit", world.folder, *words, code=2)["error"]
+    assert said in world.groovedex("album", "edit", world.folder, *words, code=2)["error"]
 
 
 def test_new_tags_leave_what_was_changed(world):
-    world.tunedex("album", "edit", world.folder, "title=Mine", "--song", 1)
+    world.groovedex("album", "edit", world.folder, "title=Mine", "--song", 1)
     world.child("assert albums.update_tags(root, db, data, dry_run=True) == 0")
     assert [song.title for song in world.songs()] == ["Mine", "Two"]
     # A stop between the new tags and the changes by hand: the next run sets them.
@@ -115,13 +115,13 @@ assert [item.title for item in fields.open_library(root, db).items("track:1")] =
 assert albums.update_tags(root, db, data) == 0""")
     one, two = world.songs()
     assert (one.title, two.title, one.genres) == ("Mine", "Two (MusicBrainz)", ["Pop"]) and MediaFile(one.filepath).title == "Mine"
-    world.tunedex("album", "edit", world.folder, "--reset", "title", "--song", 1)
+    world.groovedex("album", "edit", world.folder, "--reset", "title", "--song", 1)
     assert world.songs()[0].title == "One (MusicBrainz)"
 
 
 def test_a_rematch_leaves_what_was_changed(world):
-    world.tunedex("album", "edit", world.folder, "title=Mine", "--song", 1)
-    world.tunedex("mark", world.folder, "--rating", 4, "--favorite")
+    world.groovedex("album", "edit", world.folder, "title=Mine", "--song", 1)
+    world.groovedex("mark", world.folder, "--rating", 4, "--favorite")
     world.child("""
 release = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
 def rematch(command, **_):
@@ -170,13 +170,13 @@ def test_a_better_copy_gets_marks_and_changes(tmp_path, force):
 
 
 def test_removal_and_restore(world):
-    world.tunedex("album", "edit", world.folder, "title=Mine", "--song", 1)
-    world.tunedex("mark", world.folder / "01-01 - Mine.flac", "--rating", 3)
-    world.tunedex("album", "remove", world.folder, "--yes")
-    world.tunedex("replaced", "--restore", "Art")
+    world.groovedex("album", "edit", world.folder, "title=Mine", "--song", 1)
+    world.groovedex("mark", world.folder / "01-01 - Mine.flac", "--rating", 3)
+    world.groovedex("album", "remove", world.folder, "--yes")
+    world.groovedex("replaced", "--restore", "Art")
     one, two = world.songs()
     assert (one.title, one.rating, fields.edits(one)["title"]["was"], two.get("rating")) == ("Mine", 3, "One", None)
-    world.tunedex("album", "edit", world.folder, "--reset", "title", "--song", 1)
+    world.groovedex("album", "edit", world.folder, "--reset", "title", "--song", 1)
     assert world.songs()[0].title == "One"
 
 
@@ -186,39 +186,39 @@ def test_an_old_copy_from_before_the_change(world):
     old = song.filepath.with_name("old.flac")
     shutil.copy(song.filepath, old)
     replaced.keep(old, world.root, replaced.replaced_dir(world.db))
-    world.tunedex("album", "edit", world.folder, "title=Mine", "--song", 1)
-    world.tunedex("replaced", "--restore", world.folder.relative_to(world.root) / "old.flac")
+    world.groovedex("album", "edit", world.folder, "title=Mine", "--song", 1)
+    world.groovedex("replaced", "--restore", world.folder.relative_to(world.root) / "old.flac")
     one, two = world.songs()
     assert (one.title, one.filepath.name, two.title) == ("Mine", "01-01 - Mine.flac", "Two") and MediaFile(one.filepath).title == "Mine"
 
 
 def test_stars_and_hearts(world):
-    assert len(world.tunedex("mark", world.folder, "--rating", 5, "--favorite")["data"]["songs"]) == 2
-    world.tunedex("mark", world.folder / "01-01 - One.flac", "--rating", 0, "--no-favorite")
+    assert len(world.groovedex("mark", world.folder, "--rating", 5, "--favorite")["data"]["songs"]) == 2
+    world.groovedex("mark", world.folder / "01-01 - One.flac", "--rating", 0, "--no-favorite")
     one, two = world.songs()
     assert (one.get("rating"), one.get("favorite"), two.rating, two.favorite) == (None, None, 5, True)
-    world.tunedex("mark", world.tmp, "--rating", 5)  # The library is in there.
-    assert "not a song" in world.tunedex("mark", world.folder / "gone.flac", "--rating", 5, code=2)["error"]
-    world.tunedex("mark", world.folder, "--rating", 6, code=2)
+    world.groovedex("mark", world.tmp, "--rating", 5)  # The library is in there.
+    assert "not a song" in world.groovedex("mark", world.folder / "gone.flac", "--rating", 5, code=2)["error"]
+    world.groovedex("mark", world.folder, "--rating", 6, code=2)
 
 
 def test_tags_of_another_program(world):
-    world.tunedex("album", "edit", world.folder, "title=Mine", "--song", 1)
+    world.groovedex("album", "edit", world.folder, "title=Mine", "--song", 1)
     one, two = world.songs()
     for song, title in ((one, "Theirs"), (two, "Dos")):
         media = MediaFile(song.filepath)
         media.title = title
         media.save()
         os.utime(song.filepath, (song.mtime + 10, song.mtime + 10))
-    listed = world.tunedex("tags", "--from-files")["data"]["changed"]
+    listed = world.groovedex("tags", "--from-files")["data"]["changed"]
     assert [one["fields"] for one in listed] == [[{"name": "title", "from": "Mine", "to": "Theirs"}], [{"name": "title", "from": "Two", "to": "Dos"}]]
     assert [song.title for song in world.songs()] == ["Mine", "Two"]
     away = two.filepath.rename(world.tmp / "away.flac")
-    world.tunedex("tags", "--from-files", "--yes")
+    world.groovedex("tags", "--from-files", "--yes")
     assert [song.title for song in world.songs()] == ["Theirs", "Two"] and fields.edits(world.songs()[0])["title"] == {"to": "Theirs", "was": "One"}
     away.rename(two.filepath)
-    world.tunedex("tags", "--from-files", "--yes")
-    assert world.tunedex("tags", "--from-files")["data"]["changed"] == [] and world.songs()[1].title == "Dos"
+    world.groovedex("tags", "--from-files", "--yes")
+    assert world.groovedex("tags", "--from-files")["data"]["changed"] == [] and world.songs()[1].title == "Dos"
 
 
 def test_an_edit_waits_for_the_import(world):
@@ -226,7 +226,7 @@ def test_an_edit_waits_for_the_import(world):
     import fcntl
     with open(lock, "a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        run = subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", "mark", str(world.folder), "--favorite", "--library", str(world.root)],
+        run = subprocess.Popen([sys.executable, "-c", "import sys; from groovedex.cli import main; sys.exit(main())", "mark", str(world.folder), "--favorite", "--library", str(world.root)],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with pytest.raises(subprocess.TimeoutExpired):
             run.wait(3)

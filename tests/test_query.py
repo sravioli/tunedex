@@ -4,9 +4,9 @@ import ast
 import re
 
 import pytest
-from test_tunedex import library_item
+from test_groovedex import library_item
 
-from tunedex import fields, query
+from groovedex import fields, query
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def test_searches(library, text, titles):
 
 
 def test_the_examples_of_the_page(library):
-    from tunedex import ui
+    from groovedex import ui
     script = (ui.PAGE / "page.js").read_text()
     examples = [text for text, _ in ast.literal_eval(re.search(r"^const EXAMPLES = (\[\[.*\]\]);$", script, re.MULTILINE)[1])]
     assert len(examples) > 5 and [query.songs(library, text) for text in examples]
@@ -53,7 +53,7 @@ def test_our_own_fields_lead_to_albums(library):
     assert song.get_album().album == "Drones"
 
 
-def test_the_year_is_the_one_that_tunedex_shows(library):
+def test_the_year_is_the_one_that_groovedex_shows(library):
     for title, edition, first in (("Psycho", 2015, 1972), ("Sunburn", 1999, 0), ("Re:Stacks", 2007, 1999)):
         song = next(item for item in library.items() if item.title == title)
         song.year, song.original_year = edition, first

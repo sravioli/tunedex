@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What changed in tunedex and why. Link related issues: Fixes #123 -->
+<!-- What changed in groovedex and why. Link related issues: Fixes #123 -->
 
 ## Type
 
@@ -15,7 +15,7 @@
 Fill in what applies, delete the rest.
 - Bug fix: how to reproduce it, and the root cause.
 - Feature: new commands, options and settings, including defaults and failure cases.
-- Music files: any change to what tunedex moves, replaces or deletes.
+- Music files: any change to what groovedex moves, replaces or deletes.
 -->
 
 ## Compatibility

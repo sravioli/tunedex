@@ -70,7 +70,7 @@ violates this code. The expected behavior above helps to prevent conflicts and
 to reduce harm.
 
 If a violation occurs, report it quickly. Use the
-[private report form](https://github.com/sravioli/tunedex/security/advisories/new)
+[private report form](https://github.com/sravioli/groovedex/security/advisories/new)
 of this repository. Only the maintainer,
 [@sravioli](https://github.com/sravioli), can read these reports. Do not report
 violations in public issues or pull requests. To report content on GitHub

@@ -1,6 +1,6 @@
 # The page
 
-`tunedex ui` opens the page in your browser. Each button runs a [command](commands.md) that you can also type. Only your
+`groovedex ui` opens the page in your browser. Each button runs a [command](commands.md) that you can also type. Only your
 computer can open the page, and the page never shows the saved keys.
 
 The page is light or dark, as your computer is set. The button with the sun or the moon switches to the other theme, and
@@ -18,7 +18,7 @@ While you have no library, the page shows only a setup screen. It saves everythi
 Your albums are here, with search, filters and groups. Point at a cover to play the album from there. Live albums, EPs, compilations and other kinds have a mark, and
 their own filter if you have any.
 
-The search also takes a field with a value, such as `year:1990..1999`, as [`tunedex search`](commands.md#search) does. It
+The search also takes a field with a value, such as `year:1990..1999`, as [`groovedex search`](commands.md#search) does. It
 then lists the songs too.
 
 "?" beside the search shows examples. "Save as playlist" makes a
@@ -49,7 +49,7 @@ differences, and names the other versions of the song in your library. In the sa
 This filter lists the suspect songs with their spectrum, the missing songs, the albums under 24-bit, and what you hid
 there. The search field works here too. A long list begins with 200 rows, and "Show all" adds the rest.
 
-"It's fine" on a suspect song tells tunedex to treat the song as genuine. [Fake quality](library.md#fake-quality)
+"It's fine" on a suspect song tells groovedex to treat the song as genuine. [Fake quality](library.md#fake-quality)
 explains why a song is suspect.
 
 ### Maintenance
@@ -82,14 +82,14 @@ also has the heart. "Most stars first" sorts the albums.
 The Inbox lists the folders, [zips](import.md#zips) and [loose songs](import.md#loose-songs) to import. "Play" lets you hear
 a folder or a song first.
 
-- "Import" works like `tunedex import --auto`: it takes sure matches only.
+- "Import" works like `groovedex import --auto`: it takes sure matches only.
 - "Choose a match" is for the other albums. It shows the MusicBrainz releases with their songs. It is the page's form of
-  `tunedex import --skipped`, and also lists the albums that imports from other folders skipped. Each release says what
+  `groovedex import --skipped`, and also lists the albums that imports from other folders skipped. Each release says what
   cost it points, and why it is higher in the list than one with [nearly the same score](commands.md#album-matches). If
   MusicBrainz lacks the album, "Copy the song list" and "Add it to MusicBrainz" help you to add it.
 - "Import anyway" takes a folder with [damaged songs](import.md#damaged-songs) as it is.
 - "Import by the album tags" is for a folder with [songs of several albums](import.md#songs-of-several-albums-in-one-folder).
-- "Import options" has the options of [`tunedex import`](import.md). They count for the next import only.
+- "Import options" has the options of [`groovedex import`](import.md). They count for the next import only.
 - "Remove from the list" hides a folder for good, also from the [automatic import](import.md#automatic-import).
 - "Delete the files" moves a folder to the trash.
 - "Other folders" imports any folder, zip or song by its path, and imports a folder of your sources again.
@@ -121,7 +121,7 @@ After a search, it shows the albums, EPs, singles and live albums of an artist. 
 
 Check a [playlist from Spotify](playlists.md#playlists-from-spotify) here, or make the
 [playlists from ListenBrainz](playlists.md#playlists-from-listenbrainz) and the
-[smart playlists](playlists.md#smart-playlists). The files that tunedex made are here too.
+[smart playlists](playlists.md#smart-playlists). The files that groovedex made are here too.
 
 ## Settings
 
@@ -145,5 +145,5 @@ With the player you can check songs by ear. The space bar plays and pauses.
 
 The page has no build step. Its look comes from [Basecoat](https://github.com/hunvreus/basecoat), with
 [Lucide](https://lucide.dev) icons and the [Geist](https://github.com/vercel/geist-font) font. The icons are in
-`src/tunedex/page/index.html`. The other files are in `src/tunedex/page/vendor`, with the licenses of all three.
+`src/groovedex/page/index.html`. The other files are in `src/groovedex/page/vendor`, with the licenses of all three.
 [UI-LEDGER.md](../UI-LEDGER.md) lists where the page differs from its mockups.

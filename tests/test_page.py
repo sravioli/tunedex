@@ -28,11 +28,11 @@ from beets.library import Item, Library
 from mutagen.flac import FLAC, Picture
 from PIL import Image
 from test_config import as_words, wrong_values
+from test_groovedex import flac, noise
 from test_setup import KEY, slskd  # noqa: F401 (a fixture)
-from test_tunedex import flac, noise
 
-from tunedex import auto, check, cli, config, discography, discover, importer, playlist, records, replaced, setup, ui
-from tunedex.fields import open_library
+from groovedex import auto, check, cli, config, discography, discover, importer, playlist, records, replaced, setup, ui
+from groovedex.fields import open_library
 
 
 @pytest.fixture
@@ -40,8 +40,8 @@ def site(tmp_path):
     return ui.Site(tmp_path / "library", [], None)
 
 
-def instead_of_tunedex(monkeypatch, script: str) -> None:
-    monkeypatch.setattr(ui, "TUNEDEX", [sys.executable, "-c", f"import sys, time\nfrom tunedex import records\n{script}"])
+def instead_of_groovedex(monkeypatch, script: str) -> None:
+    monkeypatch.setattr(ui, "GROOVEDEX", [sys.executable, "-c", f"import sys, time\nfrom groovedex import records\n{script}"])
 
 
 def until(state, seconds: float = 10):
@@ -55,7 +55,7 @@ def until(state, seconds: float = 10):
 
 def test_the_page_follows_an_import(site, tmp_path, monkeypatch):
     go = [tmp_path / name for name in "123"]
-    instead_of_tunedex(monkeypatch, f"""
+    instead_of_groovedex(monkeypatch, f"""
 from pathlib import Path
 def wait(name):
     while not Path(name).exists():
@@ -98,9 +98,9 @@ with records.recording("import", "--json" in sys.argv):
     ("with records.recording('check', True): raise SystemExit(records.result(1, declined=True))", True, ""),
     ("pass", True, "The task ended before it was done"),
     ("import os; os.kill(os.getpid(), 9)", True, "The task ended before it was done"),
-    ("print('tunedex: name the library', file=sys.stderr); raise SystemExit(2)", True, "name the library")])
+    ("print('groovedex: name the library', file=sys.stderr); raise SystemExit(2)", True, "name the library")])
 def test_how_a_command_ended(site, monkeypatch, script, failed, reason):
-    instead_of_tunedex(monkeypatch, script)
+    instead_of_groovedex(monkeypatch, script)
     site.run_commands("check", ["check"])
     site.job.thread.join(10)
     assert (site.job.state()["failed"], site.job.state()["reason"]) == (failed, reason)
@@ -108,7 +108,7 @@ def test_how_a_command_ended(site, monkeypatch, script, failed, reason):
 
 def test_a_command_that_was_stopped_is_no_failure(site, monkeypatch):
     # Ends without a result. A shell starts what runs in the background with Ctrl+C ignored: undo that.
-    instead_of_tunedex(monkeypatch, "import signal; signal.signal(2, signal.default_int_handler); print('ready', file=sys.stderr); time.sleep(20)")
+    instead_of_groovedex(monkeypatch, "import signal; signal.signal(2, signal.default_int_handler); print('ready', file=sys.stderr); time.sleep(20)")
     site.run_commands("check", ["check"])
     until(lambda: site.job.state()["lines"] == ["ready"])
     site.job.stop()
@@ -124,11 +124,11 @@ def test_the_page_runs_the_real_command(site, tmp_path):
     site.job.thread.join(30)
     state = site.job.state()
     assert state["problems"] == {"unreadable": [{"path": "1.flac", "text": ""}]} and state["failed"] and "Checked 1 track(s)" in "".join(state["lines"])
-    assert subprocess.run([*ui.TUNEDEX, "check", f"--library={tmp_path / 'gone'}", "--json"], capture_output=True, check=False).stdout == b""
+    assert subprocess.run([*ui.GROOVEDEX, "check", f"--library={tmp_path / 'gone'}", "--json"], capture_output=True, check=False).stdout == b""
 
 
 def test_a_note_is_shown_though_the_task_worked(site, monkeypatch):
-    instead_of_tunedex(monkeypatch, """
+    instead_of_groovedex(monkeypatch, """
 with records.recording("import", "--json" in sys.argv):
     records.note("rule", "The playlist Mine stays as it is.")
     raise SystemExit(records.result(0))
@@ -166,17 +166,17 @@ def person(tmp_path):
 
 @pytest.fixture
 def plain(monkeypatch):
-    """Runs `tunedex` alone, with the page on this port."""
+    """Runs `groovedex` alone, with the page on this port."""
     def run(port):
         monkeypatch.setattr(ui, "PORT", port)
-        monkeypatch.setattr(sys, "argv", ["tunedex"])
+        monkeypatch.setattr(sys, "argv", ["groovedex"])
         monkeypatch.setattr(sys, "stdin", None)  # As from a menu.
         return cli.main()
     return run
 
 
 @pytest.mark.parametrize("same", [True, False])
-def test_plain_tunedex_when_a_page_runs(person, plain, calls, capsys, same):
+def test_plain_groovedex_when_a_page_runs(person, plain, calls, capsys, same):
     if not same:
         config.save_user_settings({"library": str(person / "more"), "source": str(person / "in")})
     site = opened(person)
@@ -196,7 +196,7 @@ def test_plain_tunedex_when_a_page_runs(person, plain, calls, capsys, same):
         assert code == 1 and calls() == [] and str(person / "lib") in err and "--port" in err
 
 
-def test_plain_tunedex_when_another_program_has_the_port(person, plain, calls, capsys):
+def test_plain_groovedex_when_another_program_has_the_port(person, plain, calls, capsys):
     server = ThreadingHTTPServer(("127.0.0.1", 0), BaseHTTPRequestHandler)  # It answers with an error.
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -208,8 +208,8 @@ def test_plain_tunedex_when_another_program_has_the_port(person, plain, calls, c
 
 
 @pytest.mark.parametrize("words", [[], ["ui", "--port=0"]])
-def test_tunedex_without_a_library_opens_the_setup(words, calls):
-    script = f"import sys; from tunedex import cli, ui; ui.PORT = 0; sys.argv = ['tunedex', *{words}]; sys.exit(cli.main())"
+def test_groovedex_without_a_library_opens_the_setup(words, calls):
+    script = f"import sys; from groovedex import cli, ui; ui.PORT = 0; sys.argv = ['groovedex', *{words}]; sys.exit(cli.main())"
     with subprocess.Popen([sys.executable, "-u", "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True) as run:
         lines = [run.stdout.readline() for _ in range(3)]
         until(calls)
@@ -225,7 +225,7 @@ def test_folders_without_a_library(tmp_path, monkeypatch, capsys):
     opened = []
     monkeypatch.setattr(ui, "run", lambda library, *_: opened.append(library) or 0)
     for words, code in ((["--source", str(tmp_path)], 2), (["--old", str(tmp_path)], 2), (["--library", str(tmp_path / "lib")], 0)):
-        monkeypatch.setattr(sys, "argv", ["tunedex", "ui", *words])
+        monkeypatch.setattr(sys, "argv", ["groovedex", "ui", *words])
         assert cli.main() == code and ("--library" in capsys.readouterr().err) == bool(code)
     assert opened == [tmp_path / "lib"]
 
@@ -247,8 +247,8 @@ def test_a_second_start_without_a_library(tmp_path, plain, calls, capsys):
     assert len(calls()) == 1
 
 
-def test_plain_tunedex_opens_the_page(person, calls):
-    script = "import sys; from tunedex import cli, ui; ui.PORT = 0; sys.exit(cli.main())"
+def test_plain_groovedex_opens_the_page(person, calls):
+    script = "import sys; from groovedex import cli, ui; ui.PORT = 0; sys.exit(cli.main())"
     with subprocess.Popen([sys.executable, "-u", "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True) as run:
         lines = [run.stdout.readline() for _ in range(3)]
         until(calls)
@@ -271,7 +271,7 @@ def served(site):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     def ask(path, body=None, **headers):
-        names = {name.replace("_", "-"): value for name, value in headers.items()} | ({"X-Tunedex": "1"} if body is not None else {})
+        names = {name.replace("_", "-"): value for name, value in headers.items()} | ({"X-Groovedex": "1"} if body is not None else {})
         request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}{path}", None if body is None else json.dumps(body).encode(), names)
         try:
             with urllib.request.urlopen(request, timeout=30) as answer:
@@ -310,7 +310,7 @@ def test_small_things_do_not_wait_for_a_long_task(person):
 
 
 def test_a_new_search_ends_the_one_before(person, monkeypatch):
-    instead_of_tunedex(monkeypatch, """
+    instead_of_groovedex(monkeypatch, """
 if "--artist=slow" in sys.argv:
     time.sleep(30)
 with records.recording("album matches", True):
@@ -418,7 +418,7 @@ def test_ready_folders_and_what_is_asked_for(person, monkeypatch):
     gate.set()
     site.job.thread.join(5)
     gate.clear()
-    site.job.start(ui.REPAIR, lambda job: gate.wait(10) and None)  # The one that tunedex does by itself.
+    site.job.start(ui.REPAIR, lambda job: gate.wait(10) and None)  # The one that groovedex does by itself.
     assert ready()["B"] is False
     gate.set()
     site.job.thread.join(5)
@@ -475,7 +475,7 @@ def test_the_results_stay_for_their_pages(person):
     site.job.thread.join(30)
     found = site.state()["results"]["check"]  # Empty files are a problem: the command ends with 1, and its warnings are there.
     assert "unreadable" in site.job.state()["problems"] and found["checked"] == 5 and found["when"] > 0
-    assert [warning["text"] for warning in found["warnings"] if "sharing" in warning["kind"]] == ["Art - Part: all its tracks are also in Art - Whole, `tunedex dedupe` can remove it"]
+    assert [warning["text"] for warning in found["warnings"] if "sharing" in warning["kind"]] == ["Art - Part: all its tracks are also in Art - Whole, `groovedex dedupe` can remove it"]
     (person / "other").mkdir()
     site.start_tool({"tool": "diff", "other": str(person / "other")})
     site.job.thread.join(30)
@@ -753,26 +753,26 @@ def test_a_search_in_a_large_library(person):  # SC-002
     assert {album["country"] for album in site.state()["albums"]} == {"GB"}
 
 
-@pytest.mark.parametrize("deaf", ["tunedex", "a program of it"])
+@pytest.mark.parametrize("deaf", ["groovedex", "a program of it"])
 def test_a_task_that_hangs_can_be_stopped_at_once(person, monkeypatch, deaf):
     """The first Stop is a Ctrl+C. The second one ends what does not listen to that, and the queue goes on."""
     monkeypatch.setattr(ui, "PATIENCE", 0.5)
-    instead_of_tunedex(monkeypatch, """
+    instead_of_groovedex(monkeypatch, """
 import signal, subprocess
 if sys.argv[1] == "import":
     if %r:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-    else:  # It keeps the output open after tunedex has ended.
+    else:  # It keeps the output open after groovedex has ended.
         subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); print('deaf', file=__import__('sys').stderr, flush=True); time.sleep(60)"])
     print("deaf", file=sys.stderr, flush=True)
     time.sleep(60)
 with records.recording("download", True):
     raise SystemExit(records.result(0))
-""" % (deaf == "tunedex"))
+""" % (deaf == "groovedex"))
     site = opened(person)
     site.job.stop_now()  # Nothing runs.
     site.run_commands("Import", ["import"], request={"tool": "import"})
-    until(lambda: "".join(site.job.lines).count("deaf") == (1 if deaf == "tunedex" else 2))
+    until(lambda: "".join(site.job.lines).count("deaf") == (1 if deaf == "groovedex" else 2))
     site.job.stop_now()  # Not before a first Stop.
     time.sleep(1)
     assert site.job.running and not site.job.stopping
@@ -1314,7 +1314,7 @@ def test_what_an_edit_may_name(songs, person):
 
 
 def test_the_pictures_to_choose_from(songs, person):
-    from tunedex import covers
+    from groovedex import covers
     place = covers.found_dir(songs.site.library_db)
     place.mkdir()
     Image.new("RGB", (900, 900), "blue").save(place / "1.png")
@@ -1357,7 +1357,7 @@ def test_open_in_player(songs, person, calls):
         for wrong, said in (("/no/such/player", "cannot start"), ("false", "code 1")):
             config.save_user_settings({"player": wrong})
             status, answer, _ = ask("/api/open", {"album": 1})
-            assert status == 400 and said in str(answer) and "tunedex config player=" in str(answer)
+            assert status == 400 and said in str(answer) and "groovedex config player=" in str(answer)
         assert len(calls()) == 2
         assert ask("/api/open", {"album": 1}, Sec_Fetch_Site="cross-site")[0] == 403
 
@@ -1423,7 +1423,7 @@ def test_back_covers_and_booklets(songs, monkeypatch):
 
 def test_the_page_names_a_song_to_translate(songs, monkeypatch):
     """The service gets the lyrics of a song that is there, never a text that the page sends."""
-    from tunedex import others
+    from groovedex import others
     asked = []
     monkeypatch.setattr(others, "translate", lambda lines: asked.append(lines) or [line.upper() for line in lines])
     monkeypatch.setattr(ui, "read_text", lambda *_: "[00:01.00]One <00:01.50>two\n[00:02.00]")

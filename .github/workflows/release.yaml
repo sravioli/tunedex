@@ -31,7 +31,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      # `tunedex -V` prints the version of pyproject.toml: refuse a tag that differs from it.
+      # `groovedex -V` prints the version of pyproject.toml: refuse a tag that differs from it.
       - name: Check the package version
         run: |
           version=$(git show "$TAG:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -n 1)

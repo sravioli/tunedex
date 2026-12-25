@@ -1,4 +1,4 @@
-"""`tunedex status`: what needs attention, from the saved records alone."""
+"""`groovedex status`: what needs attention, from the saved records alone."""
 
 import json
 import os
@@ -12,15 +12,15 @@ from pathlib import Path
 import pytest
 from beets.library import Item, Library
 
-from tunedex import cli, config, discography, soulseek
-from tunedex.playlist import Wanted
+from groovedex import cli, config, discography, soulseek
+from groovedex.playlist import Wanted
 
 ALBUM, OTHER, THIRD, FOURTH = (f"1c9f1380-2516-4fc9-a3e6-f9f61941d09{n}" for n in range(4))
 
 
 @pytest.fixture
 def status(tmp_path, monkeypatch, capfd):
-    """Runs `tunedex status`. Returns its code, its data and its text. The network and slskd are out of reach."""
+    """Runs `groovedex status`. Returns its code, its data and its text. The network and slskd are out of reach."""
     def no(*_, **__):
         pytest.fail("status asks nobody")
     monkeypatch.setattr(socket.socket, "connect", no)
@@ -31,7 +31,7 @@ def status(tmp_path, monkeypatch, capfd):
     def run(*arguments):
         found = []
         for more in ((), ("--json",)):
-            monkeypatch.setattr(sys, "argv", ["tunedex", "status", *map(str, arguments), *more])
+            monkeypatch.setattr(sys, "argv", ["groovedex", "status", *map(str, arguments), *more])
             code = cli.main()
             found.append(capfd.readouterr())
         return code, json.loads(found[1].out)["data"] if found[1].out else None, "".join(found[0])
@@ -85,8 +85,8 @@ def filled(tmp_path):
 def test_six_parts_and_a_command_for_each(status, filled):
     code, data, text = status()
     assert code == 0 and data == {"waiting": 2, "skipped": 1, "damaged": 0, "missing": 2, "suspect": 1, "failed_downloads": 4, "new_releases": None, "auto": False}
-    for number, words in (("2", "tunedex inbox"), ("1", "tunedex import --skipped"), ("2", "tunedex download"),
-                          ("1", "tunedex download --suspects"), ("4", "tunedex download --repair"), ("off", "tunedex auto --on")):
+    for number, words in (("2", "groovedex inbox"), ("1", "groovedex import --skipped"), ("2", "groovedex download"),
+                          ("1", "groovedex download --suspects"), ("4", "groovedex download --repair"), ("off", "groovedex auto --on")):
         assert any(number in line and line.endswith(words) for line in text.splitlines()), (words, text)
 
 
@@ -95,7 +95,7 @@ def test_nothing_to_do(status, tmp_path):
         (tmp_path / name).mkdir()
     code, data, text = status()
     assert code == 0 and data == {"waiting": 0, "skipped": 0, "damaged": 0, "missing": None, "suspect": 0, "failed_downloads": 0, "new_releases": None, "auto": False}
-    assert "Nobody has looked" in text and "tunedex download --list" in text and "drive" not in text
+    assert "Nobody has looked" in text and "groovedex download --list" in text and "drive" not in text
     listed = config.missing_list(config.organizer_library_db(tmp_path / "lib"))
     listed.parent.mkdir()
     listed.write_text('"Track Name","Artist Name(s)","Album Name"\n')
@@ -105,7 +105,7 @@ def test_nothing_to_do(status, tmp_path):
 def test_the_automatic_import(status, tmp_path, monkeypatch):
     monkeypatch.setattr(cli.auto, "is_on", lambda: True)
     code, data, text = status()
-    assert code == 0 and data["auto"] is True and "tunedex auto --off" in text
+    assert code == 0 and data["auto"] is True and "groovedex auto --off" in text
 
 
 def test_a_drive_that_is_not_connected(status, filled, tmp_path):
@@ -120,7 +120,7 @@ def test_a_drive_that_is_not_connected(status, filled, tmp_path):
 def test_nothing_set_up(status):
     config.CONFIG_PATH.unlink()
     code, data, text = status()
-    assert code == 2 and data is None and "tunedex setup" in text
+    assert code == 2 and data is None and "groovedex setup" in text
 
 
 def test_1000_albums(status, tmp_path):

@@ -1,4 +1,4 @@
-"""`tunedex album matches`, each time as a process of its own: beets keeps its settings and plugins in globals."""
+"""`groovedex album matches`, each time as a process of its own: beets keeps its settings and plugins in globals."""
 
 import json
 import os
@@ -11,10 +11,10 @@ import pytest
 from beets.autotag.distance import Distance
 from beets.autotag.hooks import AlbumInfo, TrackInfo
 from beets.library import Item, Library
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import config
-from tunedex import matches as module
+from groovedex import config
+from groovedex import matches as module
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 MUSICBRAINZ = """
@@ -29,7 +29,7 @@ metadata_plugins.candidates = candidates
 """
 # The network is not there. beets tries six times: without its pauses of half a minute in all.
 NO_NETWORK = "from urllib3.util.retry import Retry\nRetry.sleep = lambda *_: None\n"
-MAIN = "import sys; from tunedex.cli import main; sys.exit(main())"
+MAIN = "import sys; from groovedex.cli import main; sys.exit(main())"
 
 
 def matches(*arguments, script=MUSICBRAINZ):
@@ -237,7 +237,7 @@ TOKEN = "discogs-secret-77"
 
 @pytest.fixture
 def elsewhere(tmp_path, monkeypatch):
-    """Runs tunedex and its beets with the stand-ins. Returns the code, the result, all the output and the requests."""
+    """Runs groovedex and its beets with the stand-ins. Returns the code, the result, all the output and the requests."""
     (tmp_path / "python").mkdir()
     (tmp_path / "python/sitecustomize.py").write_text(ELSEWHERE)
     (tmp_path / "cwd").mkdir()

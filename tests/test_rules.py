@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Library
-from test_tunedex import library_item
+from test_groovedex import library_item
 
-from tunedex import cli, config, facts, phone, playlist, query, records
+from groovedex import cli, config, facts, phone, playlist, query, records
 
 
 @pytest.fixture

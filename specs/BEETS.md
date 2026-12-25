@@ -1,7 +1,7 @@
-# What beets has and tunedex does not show
+# What beets has and groovedex does not show
 
 Read on 2026-12-25: beets 2.15.0 (core and all its plugins, in the source) and the list of third-party plugins in its documentation.
-What was worth doing is in tunedex since [007](007-beets/spec.md). Below is what was left out, and why.
+What was worth doing is in groovedex since [007](007-beets/spec.md). Below is what was left out, and why.
 
 Merging two editions (`BACKLOG.md`): neither "Merge all" of the importer nor `duplicates --merge` checks version, length and sound, so they do not solve it.
 
@@ -15,7 +15,7 @@ Merging two editions (`BACKLOG.md`): neither "Merge all" of the importer nor `du
 - **Guesses, against principle VI**: `autobpm`, `keyfinder`, `bpm`, `fromfilename`; third party: xtractor, bpmanalyser, autogenre, aisauce, goingrunning.
 - **Can delete or lose music, against principle I**: `replace`, `duplicates --delete`, `remove -d`, `hardlink` and `link` (tags would change the source).
 - **Changes the names of MusicBrainz or moves everything**: `ftintitle`, `titlecase`, `the`, `rewrite`, `advancedrewrite`, `substitute`, `bucket`, `asciify_paths`, own path formats, `artist_credit`.
-- **tunedex has it, or uses it**: `musicbrainz`, `mbsync`, `scrub`, `zero`, `inline`, `replaygain`, `convert`, `missing`, `smartplaylist`, `importfeeds`, `ihate`, `filefilter`,
+- **groovedex has it, or uses it**: `musicbrainz`, `mbsync`, `scrub`, `zero`, `inline`, `replaygain`, `convert`, `missing`, `smartplaylist`, `importfeeds`, `ihate`, `filefilter`,
   `--from-logfile`, `write`; third party: alternatives, follow, drop2beets, noimport, copyartifacts, fdup, yearfixer, importreplace, autofix, describe, getlrc, more.
 - **A second server or player**: `web`, `aura`, `bpd`, `mpdstats`; third party: plexsync, beetstream, webm3u, webrouter, ibroadcast, mpd-utils, cmus, BeetNik, beetFs.
 - **No MusicBrainz IDs**: `deezer`, `tidal`. The covers of Deezer are in use already.

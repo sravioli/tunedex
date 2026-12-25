@@ -1,8 +1,8 @@
 """Keep what lies beside the songs: booklets, logs and cue sheets.
 
 An import copies them into the folder of the album, and the album remembers their names in its field `extras`
-(tunedex/fields.py). When beets moves the songs to another folder, they follow. When a better copy or `--force` takes all
-songs of an album out, the album that takes its place gets them. tunedex/replaced.py does the same for a removal.
+(groovedex/fields.py). When beets moves the songs to another folder, they follow. When a better copy or `--force` takes all
+songs of an album out, the album that takes its place gets them. groovedex/replaced.py does the same for a removal.
 
 beets-filetote does more, but ends the import on a disk without reflinks.
 """
@@ -16,9 +16,9 @@ from pathlib import Path
 from beets import config
 from beets.plugins import BeetsPlugin
 
-from tunedex.fields import extras
-from tunedex.replaced import free_name, move_extras, set_extras
-from tunedex.scan import DISC_FOLDER, EXTRAS, PICTURE_EXTRAS, PICTURE_FOLDERS
+from groovedex.fields import extras
+from groovedex.replaced import free_name, move_extras, set_extras
+from groovedex.scan import DISC_FOLDER, EXTRAS, PICTURE_EXTRAS, PICTURE_FOLDERS
 
 
 def lying_beside(top: Path, songs: list[Path]) -> list[tuple[Path, str]]:

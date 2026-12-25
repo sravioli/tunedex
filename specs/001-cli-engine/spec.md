@@ -10,14 +10,14 @@
 
 ## Background
 
-The page (`tunedex ui`) is now the main way to use tunedex. It runs most of its tasks as CLI commands, but
+The page (`groovedex ui`) is now the main way to use groovedex. It runs most of its tasks as CLI commands, but
 the two have grown apart:
 
 - **The page does things that the CLI cannot do**: analyze only the new audio, show the possible
   matches of a folder, hide a folder or a download, move a source folder to the trash, mark a suspect song
   as fine, and change the settings.
 - **The page does some things in its own way**: it finds duplicate albums with its own steps around the
-  shared rules, so the page and `tunedex dedupe` can give different results.
+  shared rules, so the page and `groovedex dedupe` can give different results.
 - **The page learns little from the CLI**: it gets text for people, plus a separate progress file that only
   the import and the check of songs use. It cannot tell in general what a command did.
 - **The CLI is hard to learn**: 19 commands in one flat list, a library argument whose place differs, and
@@ -27,7 +27,7 @@ the two have grown apart:
 
 ### User Story 1 - Look after the library from the terminal alone (Priority: P1)
 
-A person uses tunedex without the page, for example over SSH. The help shows where to start. They see what
+A person uses groovedex without the page, for example over SSH. The help shows where to start. They see what
 needs attention, import what waits, choose matches, get missing songs, and correct or remove an album.
 
 **Why this priority**: "Standalone" means that nothing needs the page. The new command structure is also
@@ -38,13 +38,13 @@ without starting the page.
 
 **Acceptance Scenarios**:
 
-1. **Given** a new user, **When** they run `tunedex --help`, **Then** the everyday commands come first and
+1. **Given** a new user, **When** they run `groovedex --help`, **Then** the everyday commands come first and
    the others follow in named groups, each with one line of explanation.
 2. **Given** folders that wait, skipped albums, missing songs and suspect songs, **When** the user runs
-   `tunedex status`, **Then** they see the number of each and the command that deals with it.
+   `groovedex status`, **Then** they see the number of each and the command that deals with it.
 3. **Given** an album without a sure match, **When** the user asks for its matches, **Then** they see the
    possible releases with their IDs, and can import the folder as one of them.
-4. **Given** a library with missing songs, **When** the user runs `tunedex download`, **Then** tunedex finds
+4. **Given** a library with missing songs, **When** the user runs `groovedex download`, **Then** groovedex finds
    the missing songs, shows them, asks, and downloads them, without a file passed from one command to another.
 5. **Given** any command that works on a library, **When** the user adds `--library DIR`, **Then** it uses
    that library. Without it, the command uses the configured one.
@@ -77,9 +77,9 @@ command on an identical copy of a test library.
 
 ---
 
-### User Story 3 - Use tunedex in scripts and timers (Priority: P2)
+### User Story 3 - Use groovedex in scripts and timers (Priority: P2)
 
-A person runs tunedex from the qBittorrent hook, the automatic import or a script. It never waits for an
+A person runs groovedex from the qBittorrent hook, the automatic import or a script. It never waits for an
 answer that nobody can give, and the script can tell what happened.
 
 **Why this priority**: The page needs the same guarantees. The hook and the timer already work, so the
@@ -90,7 +90,7 @@ itself, that its output can be read by a program, and that its exit code is righ
 
 **Acceptance Scenarios**:
 
-1. **Given** the present qBittorrent hook and automatic import timer, **When** tunedex is updated,
+1. **Given** the present qBittorrent hook and automatic import timer, **When** groovedex is updated,
    **Then** both keep working without a change to them, once `./install.sh` has run.
 2. **Given** a command that removes something, **When** it runs without a terminal and without `--yes`,
    **Then** it changes nothing, says that `--yes` is needed, and reports wrong use.
@@ -99,22 +99,22 @@ itself, that its output can be read by a program, and that its exit code is righ
 
 ---
 
-### User Story 4 - Set up tunedex in one go (Priority: P2)
+### User Story 4 - Set up groovedex in one go (Priority: P2)
 
-A new user runs `tunedex setup`. It asks for the library and source folders, offers the optional services,
+A new user runs `groovedex setup`. It asks for the library and source folders, offers the optional services,
 says which helper programs are missing, and can turn on the automatic import.
 
 **Why this priority**: Setup is spread over an install script, a settings file and the README. Current
 users have already done it, so it comes after the core.
 
-**Independent Test**: Start without a settings file, run `tunedex setup`, then import an album without
+**Independent Test**: Start without a settings file, run `groovedex setup`, then import an album without
 opening a settings file.
 
 **Acceptance Scenarios**:
 
-1. **Given** no settings, **When** the user completes `tunedex setup`, **Then** `tunedex import SOURCE`
+1. **Given** no settings, **When** the user completes `groovedex setup`, **Then** `groovedex import SOURCE`
    works without further settings.
-2. **Given** existing settings, **When** the user runs `tunedex setup` and accepts every present value,
+2. **Given** existing settings, **When** the user runs `groovedex setup` and accepts every present value,
    **Then** the settings file does not change, comments included.
 3. **Given** a missing helper program, **When** setup checks for it, **Then** it names the program and what
    does not work without it.
@@ -124,7 +124,7 @@ opening a settings file.
 
 ### User Story 5 - Move over from the old commands (Priority: P3)
 
-A person types a command from before the rework. tunedex tells them the new one.
+A person types a command from before the rework. groovedex tells them the new one.
 
 **Why this priority**: It saves confusion, but only for a short time.
 
@@ -132,17 +132,17 @@ A person types a command from before the rework. tunedex tells them the new one.
 
 **Acceptance Scenarios**:
 
-1. **Given** a command that was renamed or merged, **When** the user runs it, **Then** tunedex prints the
+1. **Given** a command that was renamed or merged, **When** the user runs it, **Then** groovedex prints the
    full new command, does nothing else, and reports wrong use.
-2. **Given** a library folder given in its old place, **When** the command runs, **Then** tunedex does not
+2. **Given** a library folder given in its old place, **When** the command runs, **Then** groovedex does not
    take it for something else, and says to use `--library`.
 
 ### Edge Cases
 
-- **No library is set**: a command that needs one says so and names `tunedex setup`. Plain `tunedex` in a
+- **No library is set**: a command that needs one says so and names `groovedex setup`. Plain `groovedex` in a
   terminal offers to start the setup. Without a terminal it ends like any other command: the page cannot
   open without a library until it has a setup screen of its own, which is the next feature.
-- **The page already runs**: plain `tunedex` opens the running page instead of failing on the busy port. If
+- **The page already runs**: plain `groovedex` opens the running page instead of failing on the busy port. If
   another program, or a page of another library, has the port, it says so and opens nothing.
 - **The settings file has an error**: `config` and `setup` still work as far as the file can be read, so that they
   can correct a wrong value. If it cannot be read at all, they name the line and change nothing.
@@ -152,7 +152,7 @@ A person types a command from before the rework. tunedex tells them the new one.
   recorded as lost because of it.
 - **File names with line breaks, emoji or invalid characters**: machine-readable output stays valid and
   still identifies the file.
-- **The reader of the output goes away** (`tunedex check | head`): no error trace, and no half-written file.
+- **The reader of the output goes away** (`groovedex check | head`): no error trace, and no half-written file.
 - **The process is killed**: the last record is missing, so the page or script treats the task as failed,
   not as successful.
 - **An album changes between being listed and being acted on**: the action refuses and asks to list again.
@@ -165,7 +165,7 @@ A person types a command from before the rework. tunedex tells them the new one.
 
 | Group | Command | Replaces |
 |---|---|---|
-| Everyday | `tunedex` | Opens the page, like `tunedex ui` |
+| Everyday | `groovedex` | Opens the page, like `groovedex ui` |
 | | `setup` | New |
 | | `status` | New: what waits or needs attention |
 | | `import SOURCE` | Same; `import --skipped` replaces `retry` |
@@ -194,27 +194,27 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **FR-003**: An option with the same meaning MUST have the same name in every command, and a short flag
   MUST have one meaning everywhere: `-h` help, `-V` version, `-n` dry run, `-y` yes, `-f` force, `-o` output,
   `-l` list, `-a` all, `-j` jobs, `-p` port. Other options have a long name only. Option names cannot be cut off.
-- **FR-004**: `tunedex` without a command MUST open the page, or the page that already runs, also when it is
+- **FR-004**: `groovedex` without a command MUST open the page, or the page that already runs, also when it is
   started without a terminal, such as from a menu.
-- **FR-005**: `tunedex status` MUST show the folders that wait, skipped albums, missing songs, suspect
-  songs, failed downloads and the state of the automatic import, from what tunedex already knows. It MUST
+- **FR-005**: `groovedex status` MUST show the folders that wait, skipped albums, missing songs, suspect
+  songs, failed downloads and the state of the automatic import, from what groovedex already knows. It MUST
   NOT use the network, nor ask slskd. Failed downloads are the songs and albums that nobody shared, and the
   albums that did not arrive whole, had to be asked for again and are still not complete. What the person
   has hidden, and missing songs that have come since, do not count. Without a list of missing songs it says that
   nobody has looked yet.
-- **FR-006**: `tunedex download` MUST find the missing songs, show them and ask before it downloads.
+- **FR-006**: `groovedex download` MUST find the missing songs, show them and ask before it downloads.
   `--list` MUST stop after the list, and MUST still be able to write it as CSV or M3U. `--from FILE` MUST
   download the songs of any CSV with Exportify's columns instead. It asks only for missing songs that it found
   itself. What the person names (`--from`, `--only`, `--suspects`, `--repair`, `discography --download`) needs no
   question. `--only` takes songs from the last search, without a new one.
-- **FR-026**: tunedex MUST keep one list of missing songs per library, which the page, `status` and
+- **FR-026**: groovedex MUST keep one list of missing songs per library, which the page, `status` and
   `download` share. A file written with `--output` is a copy of it.
 - **FR-007**: Everything else that the commands of version 0.4.0 can do MUST remain possible.
 
 **Engine of the page**
 
 - **FR-008**: Every action of the page that changes the library, the source folders, the settings or
-  tunedex's records MUST be available as a CLI command.
+  groovedex's records MUST be available as a CLI command.
 - **FR-009**: The page MUST start all such actions, and all long tasks, through those commands. It MUST NOT
   have a second implementation of what a command does.
 - **FR-010**: Every command except `ui` and `setup` MUST accept `--json`, which gives records that a program
@@ -243,18 +243,18 @@ A person types a command from before the rework. tunedex tells them the new one.
   `--dry-run`. The exceptions are `config` and `setup`, which show the present values; `auto`, where
   `import --dry-run` shows the same; and `album better`, `download` and `discography --download`, which only
   ask for a download: the import after it has `--dry-run`.
-- **FR-018**: `tunedex import SOURCE --auto --notify` and `tunedex auto` MUST keep their present behavior,
+- **FR-018**: `groovedex import SOURCE --auto --notify` and `groovedex auto` MUST keep their present behavior,
   including for the installed hook and timer.
 - **FR-019**: Ctrl+C, and Stop on the page, MUST let the file being written finish and leave the library
   usable. Running the command again MUST be safe.
 
 **Setup and settings**
 
-- **FR-020**: `tunedex setup` MUST ask for the library, the source folders and the optional services, check
+- **FR-020**: `groovedex setup` MUST ask for the library, the source folders and the optional services, check
   for the helper programs, and offer the automatic import. It MUST save only at the end.
-- **FR-021**: `tunedex config` MUST show and change every setting that the page can change, with the same
+- **FR-021**: `groovedex config` MUST show and change every setting that the page can change, with the same
   checks, and MUST keep the comments of the settings file. Several settings given at once are checked together
-  and saved all or none. The automatic import is turned on and off with `tunedex auto`.
+  and saved all or none. The automatic import is turned on and off with `groovedex auto`.
 - **FR-022**: Saved keys MUST NOT appear in any output. A key MUST be entered at a prompt or on the standard
   input, not as an argument, which would stay in the shell history.
 
@@ -284,7 +284,7 @@ A person types a command from before the rework. tunedex tells them the new one.
 - **SC-003**: The first screen of the help shows at most 8 everyday commands, and the whole command list
   fits in 50 lines (40 until [007](../007-beets/spec.md) added its commands).
 - **SC-004**: A new user gets from no settings to a first import with 2 commands, without editing a file.
-- **SC-005**: `tunedex status` answers in under 2 seconds for a library of 1,000 albums.
+- **SC-005**: `groovedex status` answers in under 2 seconds for a library of 1,000 albums.
 - **SC-006**: No command waits for input when it runs without a terminal.
 - **SC-007**: The installed hook and timer work with no change to them, once `./install.sh` has run after
   the update.

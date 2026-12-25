@@ -4,8 +4,8 @@
 
 ## Summary
 
-One new module, `discover.py`, knows the new releases and the suggested artists of a library. The commands `tunedex new` and `tunedex discover`
-show them, and the page shows the same on Discover before a search. `tunedex playlist --listenbrainz` makes playlists with the
+One new module, `discover.py`, knows the new releases and the suggested artists of a library. The commands `groovedex new` and `groovedex discover`
+show them, and the page shows the same on Discover before a search. `groovedex playlist --listenbrainz` makes playlists with the
 matching that the Spotify playlists use. MusicBrainz, ListenBrainz and Deezer answer without a key.
 
 ## Technical Context
@@ -35,7 +35,7 @@ setting, `listenbrainz_user`
 
 | Principle | Result | How the plan keeps it |
 |---|---|---|
-| I. Music Is Never Lost | Pass | No music file is touched. A playlist that tunedex did not make from ListenBrainz is not replaced without asking. The new file is in the backup |
+| I. Music Is Never Lost | Pass | No music file is touched. A playlist that groovedex did not make from ListenBrainz is not replaced without asking. The new file is in the backup |
 | II. beets Is the Engine | Pass | Requests to MusicBrainz go through beets' client. beets has nothing for the rest |
 | III. One Behavior for the CLI and the Page | Pass | The page runs `new`, `discover` and `playlist --listenbrainz`. The ranking is in `discover.py` only |
 | IV. Every Behavior Change Has a Test | Pass | Tests come first in each story, with made-up answers |
@@ -67,7 +67,7 @@ specs/003-discover/
 ### Source Code (repository root)
 
 ```text
-src/tunedex/
+src/groovedex/
 ├── discover.py          # New: artists of the library, new releases, suggestions, hidden ones, previews
 ├── discography.py       # A request that is not saved; saved answers by themselves; an outdated list of albums; `owned` and `marks`
 ├── playlist.py          # Matching by recording; playlists from ListenBrainz
@@ -110,7 +110,7 @@ does not answer at all, the look ends there, as beets' client has waited half a 
 list of that artist's albums is marked as old, so that opening the artist or downloading asks MusicBrainz again.
 
 **Once a day.** `due()` is true a day after the last whole look, and an hour after one that failed. `auto.run` looks before it imports, and
-never fails because of it. The page's thread `watch_downloads` starts `tunedex new --notify` when it is due and no task runs, before it looks at the
+never fails because of it. The page's thread `watch_downloads` starts `groovedex new --notify` when it is due and no task runs, before it looks at the
 downloads, which it often passes over. The button does not wait for a task, as the match search does not. A release is told once: `told` is set under the lock, also when two looks run at the same time.
 
 **Suggestions.** `ask()` gets, for each artist of the library, the similar artists with their number of listeners, and saves both as one answer for 30 days.

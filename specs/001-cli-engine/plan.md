@@ -8,7 +8,7 @@ The CLI gets one clear command structure and a machine-readable mode (`--json`).
 changing action and long task through it, and its own copies of those actions go. beets stays the engine.
 Well-known packages replace hand-written code: Typer, tomlkit, Send2Trash and platformdirs.
 
-The work comes in stages, and tunedex works after each one. Stage 0 fixes what a full audit found wrong
+The work comes in stages, and groovedex works after each one. Stage 0 fixes what a full audit found wrong
 today. It is bug fixing, which needs no spec, so `tasks.md` starts at stage 1.
 
 ## Technical Context
@@ -70,7 +70,7 @@ specs/001-cli-engine/
 ### Source Code (repository root)
 
 ```text
-src/tunedex/
+src/groovedex/
 ├── cli.py               # Typer commands, old forms, exit codes. No rules about music
 ├── records.py           # New, takes over from progress.py: writes and reads records
 ├── ask.py               # New: the only place that asks questions
@@ -89,7 +89,7 @@ src/beetsplug/
 └── clean_stop.py        # Also for a stop by the system
 tests/
 ├── conftest.py          # From stage 0: folders of its own for every test
-├── test_tunedex.py, test_safety.py, test_lyrics.py, test_downloads.py, test_results.py   # Stay, and grow
+├── test_groovedex.py, test_safety.py, test_lyrics.py, test_downloads.py, test_results.py   # Stay, and grow
 ├── test_cli.py          # New: commands, questions, exit codes, as real processes
 ├── test_records.py      # New: the contract of --json
 ├── test_page.py         # New: the page and the terminal give the same
@@ -104,7 +104,7 @@ tests/
 
 **Stage 0 - Fix what is wrong today** (before `tasks.md`, as separate commits)
 Music safety, lyrics, downloads, videos named like a song, exit codes, tests that read the real settings.
-Since then the lyrics are not looked up during the import by beets, but after it by tunedex, for all songs at once.
+Since then the lyrics are not looked up during the import by beets, but after it by groovedex, for all songs at once.
 
 **Stage 1 - Packages and records** (FR-010 to FR-016, FR-019; tasks: phases 1 and 2)
 Pin the present behavior. Move the commands to Typer with their present names. Then tomlkit, Send2Trash and
@@ -116,15 +116,15 @@ missing songs. The page calls them and loses its copies. Also here: the page's p
 
 **Stage 3 - New structure** (FR-001 to FR-007, FR-017, FR-018, FR-023, FR-025; tasks: phases 4 to 6)
 The commands and options of [contracts/commands.md](./contracts/commands.md). All callers change in one commit.
-`status` and plain `tunedex` land with them.
+`status` and plain `groovedex` land with them.
 
 **Stage 4 - Setup** (FR-020; tasks: phase 7)
-`setup`, also offered by plain `tunedex`.
+`setup`, also offered by plain `groovedex`.
 
 **Stage 5 - Small page fixes and release** (FR-024, SC-001 to SC-009; tasks: phase 8)
 Accessibility, small bugs, README, `CHANGELOG.md`, version 0.5.0, a full run on a copy of a small library.
 
-Each stage is made in a git worktree, as the installed `tunedex` runs from the main checkout. It lands on `main`
+Each stage is made in a git worktree, as the installed `groovedex` runs from the main checkout. It lands on `main`
 when its tests pass. Then `./install.sh` runs and the page restarts.
 
 **Way back**: tag `v0.4.0` and the backup made before stage 0. No stage changes a stored format in a way that

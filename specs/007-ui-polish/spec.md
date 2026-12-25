@@ -13,7 +13,7 @@ They are in [UI-GUIDELINES.md](../../UI-GUIDELINES.md).
 ## Built
 
 1. **Fixes**: text of rows in windows under 1000 px; the way back in Library; "Congo - Kinshasa" for a CD; months in small letters; progress of a task hidden by the queue; a first load that fails; fields, buttons and notes on phones.
-2. **Speed**: smaller redraws; "Needs attention" begins with 200 rows; large groups skip the covers that are off the screen; placeholders in the shape of the page; a sign in the pressed button while tunedex answers.
+2. **Speed**: smaller redraws; "Needs attention" begins with 200 rows; large groups skip the covers that are off the screen; placeholders in the shape of the page; a sign in the pressed button while groovedex answers.
 3. **Icons**: actions, tools, menus, states, and pictures for artists, songs and files that have none.
 4. **Motion**: cover to album and back; bars of the playing song; player, lyrics, dialogs, menus, log and notices; marks of tabs and sections; rows that are taken off; progress bars; covers that fade in once.
 5. **Pages**: one filled button for each list; rows of "Needs attention" lead to their album; count of a search; tick on chosen releases; Download and Save stay in view; keys deleted at their field; "Best match"; focus ring in the light theme; focus on the album that was opened.

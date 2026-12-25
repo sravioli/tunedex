@@ -31,5 +31,5 @@
 
 ## Notes
 
-- `tunedex status`, `--json` and the names of the services are in the spec on purpose: they are what the person sees and chose.
+- `groovedex status`, `--json` and the names of the services are in the spec on purpose: they are what the person sees and chose.
 - The open questions of the plan have defaults, recorded in `specs/DECISIONS.md`.

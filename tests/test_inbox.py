@@ -1,4 +1,4 @@
-"""`tunedex inbox`: the folders that wait, those taken off the list, and the trash."""
+"""`groovedex inbox`: the folders that wait, those taken off the list, and the trash."""
 
 import json
 import os
@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import cli, config, discography, importer, inbox, soulseek, strays
+from groovedex import cli, config, discography, importer, inbox, soulseek, strays
 
 
 @pytest.fixture
@@ -26,9 +26,9 @@ def places(tmp_path):
 
 
 @pytest.fixture
-def tunedex(monkeypatch, capfd):
+def groovedex(monkeypatch, capfd):
     def run(*arguments):
-        monkeypatch.setattr(sys, "argv", ["tunedex", "inbox", *map(str, arguments), "--json"])
+        monkeypatch.setattr(sys, "argv", ["groovedex", "inbox", *map(str, arguments), "--json"])
         code = cli.main()
         out, err = capfd.readouterr()
         found = [json.loads(line) for line in out.splitlines()]
@@ -36,48 +36,48 @@ def tunedex(monkeypatch, capfd):
     return run
 
 
-def test_folders_and_their_state(places, tunedex, tmp_path):
+def test_folders_and_their_state(places, groovedex, tmp_path):
     _, db, source = places
     (source / "B/2.flac.part").touch()
     db.with_suffix(".import.log").write_text(f"skip {source}/C\n")
-    code, result, _ = tunedex("--hide", source / "A", "--hide", str(source / "D") + "/")
+    code, result, _ = groovedex("--hide", source / "A", "--hide", str(source / "D") + "/")
     assert code == 0 and result["command"] == "inbox" and result["data"] == {"changed": [str(source / "A"), str(source / "D")]}
-    assert tunedex("--hide", source / "A")[1]["data"] == {"changed": []}  # Already.
-    states = {Path(row["path"]).name: row["state"] for row in tunedex()[1]["data"]["folders"]}
+    assert groovedex("--hide", source / "A")[1]["data"] == {"changed": []}  # Already.
+    states = {Path(row["path"]).name: row["state"] for row in groovedex()[1]["data"]["folders"]}
     assert states == {"A": "hidden", "B": "downloading", "C": "skipped", "D": "hidden"}
-    assert tunedex("--show", source / "A")[1]["data"] == {"changed": [str(source / "A")]}
+    assert groovedex("--show", source / "A")[1]["data"] == {"changed": [str(source / "A")]}
     assert (source / "A/1.flac").exists() and [folder.name for folder in inbox.hidden_folders(db)] == ["D"]
     (tmp_path / "other/E").mkdir(parents=True)
     (tmp_path / "other/E/1.flac").touch()
-    paths = [row["path"] for row in tunedex("--source", tmp_path / "other")[1]["data"]["folders"] if row["state"] == "new"]
+    paths = [row["path"] for row in groovedex("--source", tmp_path / "other")[1]["data"]["folders"] if row["state"] == "new"]
     assert paths == [str(tmp_path / "other/E")]
 
 
-def test_wrong_use_changes_nothing(places, tunedex):
+def test_wrong_use_changes_nothing(places, groovedex):
     _, db, source = places
     for words in (("--hide", source / "gone"), ("--hide", source), ("--show", source / "A"), ("--hide", source / "A", "--show", source / "A"),
                   ("--trash", source / "A"), ("--yes",), ("--trash", source.parent, "--yes")):
-        code, result, err = tunedex(*words)
+        code, result, err = groovedex(*words)
         assert (code, result) == (2, None) and err, words
     assert inbox.hidden_folders(db) == [] and (source / "A/1.flac").exists()
 
 
-def test_trash(places, tunedex, monkeypatch):
+def test_trash(places, groovedex, monkeypatch):
     library, db, source = places
     monkeypatch.setattr(discography, "downloads_of", lambda folders, db: {folder.path: f"group {folder.path.name}" for folder in folders})
     trashed = Path(os.environ["XDG_DATA_HOME"], "Trash/files")
     monkeypatch.setattr(inbox, "send2trash", lambda path: (trashed.mkdir(parents=True, exist_ok=True), path.rename(trashed / path.name)))
-    code, result, _ = tunedex("--trash", source / "A", "--dry-run")
+    code, result, _ = groovedex("--trash", source / "A", "--dry-run")
     assert code == 0 and result["data"] == {"removed": [str(source / "A")], "dry_run": True} and (source / "A").exists()
     with importer.wait_for_lock(config.organizer_data_dir()):  # An import runs: this need not wait for it.
-        code, result, _ = tunedex("--trash", source / "A", "--trash", source / "D", "--yes")
+        code, result, _ = groovedex("--trash", source / "A", "--trash", source / "D", "--yes")
     assert code == 0 and result["data"] == {"removed": [str(source / "A"), str(source / "D")], "dry_run": False}
     assert (trashed / "D/CD 1/1.flac").exists() and not (source / "D").exists()
-    assert discography.read_hidden(db) == {"group A", "group D"}  # tunedex does not get them again.
+    assert discography.read_hidden(db) == {"group A", "group D"}  # groovedex does not get them again.
 
 
 @pytest.mark.parametrize("why", ["still downloading", "queue of imports", "other albums"])
-def test_what_the_trash_refuses(places, tunedex, why):
+def test_what_the_trash_refuses(places, groovedex, why):
     _, db, source = places
     folder = source / "A"
     if why == "still downloading":
@@ -88,7 +88,7 @@ def test_what_the_trash_refuses(places, tunedex, why):
         (folder / "Inside").mkdir()
         (folder / "Inside/1.flac").touch()
         config.save_user_settings({"source": [str(source), str(folder / "Inside")]})
-    code, result, err = tunedex("--trash", folder, "--trash", source / "C", "--yes")
+    code, result, err = groovedex("--trash", folder, "--trash", source / "C", "--yes")
     # Sources in one another are refused before that.
     assert code != 0 and (result is None or why in result["error"]) and (folder / "1.flac").exists() and (source / "C").exists(), err
 
@@ -132,45 +132,45 @@ def imported(places, monkeypatch):
                            there=lambda: sorted(folder.name for folder in source.iterdir()))
 
 
-def test_clearing_takes_only_what_the_library_has(imported, tunedex):
-    assert tunedex("--clear")[0] == 2 and tunedex("--clear", "--hide", imported.source / "one")[0] == 2
+def test_clearing_takes_only_what_the_library_has(imported, groovedex):
+    assert groovedex("--clear")[0] == 2 and groovedex("--clear", "--hide", imported.source / "one")[0] == 2
     data = {"removed": [str(imported.source / "one"), str(imported.source / "two")], "dry_run": True}
-    assert tunedex("--clear", "--dry-run")[1]["data"] == data and len(imported.there()) == 5 and not imported.removed
-    assert tunedex("--clear", "--yes")[1]["data"] == data | {"dry_run": False}
+    assert groovedex("--clear", "--dry-run")[1]["data"] == data and len(imported.there()) == 5 and not imported.removed
+    assert groovedex("--clear", "--yes")[1]["data"] == data | {"dry_run": False}
     # The song of "lost" is not in the library, "new" was not imported, and no one downloaded the torrent.
     assert imported.there() == ["lost", "new", "torrent"]
     assert imported.removed == [("DELETE", f"transfers/downloads/a%20b/{name}?remove=true") for name in ("one", "two")]
-    assert tunedex("--clear", "--yes")[1]["data"] == {"removed": [], "dry_run": False}
+    assert groovedex("--clear", "--yes")[1]["data"] == {"removed": [], "dry_run": False}
 
 
-def test_clearing_keeps_a_song_whose_file_left_the_library(imported, tunedex):
+def test_clearing_keeps_a_song_whose_file_left_the_library(imported, groovedex):
     (imported.library / "One.flac").unlink()
-    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
+    assert groovedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
 
 
-def test_a_file_of_another_size_is_not_the_download(imported, tunedex):
+def test_a_file_of_another_size_is_not_the_download(imported, groovedex):
     imported.listed[0]["size"] += 1
-    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
+    assert groovedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
 
 
-def test_who_gave_a_suspect_song_stays_on_the_list(imported, tunedex):
+def test_who_gave_a_suspect_song_stays_on_the_list(imported, groovedex):
     config.verdicts_path(imported.db).write_text(json.dumps({str(imported.library / "One.flac"): {"stamp": "", "notes": ["stops at 16.0 kHz"], "ok": False, "limit": 0}}))
-    assert len(tunedex("--clear", "--yes")[1]["data"]["removed"]) == 2
-    assert [path for _, path in imported.removed] == ["transfers/downloads/a%20b/two?remove=true"]  # Or tunedex would ask that person again.
+    assert len(groovedex("--clear", "--yes")[1]["data"]["removed"]) == 2
+    assert [path for _, path in imported.removed] == ["transfers/downloads/a%20b/two?remove=true"]  # Or groovedex would ask that person again.
 
 
 @pytest.mark.parametrize("state", ["InProgress", "Completed, Errored"])
-def test_an_album_that_still_lacks_songs_stays(imported, tunedex, state):
+def test_an_album_that_still_lacks_songs_stays(imported, groovedex, state):
     """The record of a download knows its folder and the titles of MusicBrainz, also when the size is another one."""
     imported.listed[0]["size"] += 1
     attempt = {"title": "Alb", "artist": "Art", "live": False, "better": None, "batches": ["one"], "folders": ["one"], "repairs": 0, "repaired": 0,
                "songs": {imported.listed[0]["filename"]: [1, 1, "One", 1.0], r"m\Art\Alb\Four.flac": [1, 2, "Four", 9.0]}}
     discography.record_path(imported.db).write_text(json.dumps({"g": [attempt]}))
     imported.listed.append(imported.listed[0] | {"id": "four", "filename": r"m\Art\Alb\Four.flac", "state": state})
-    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
+    assert groovedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "two")]
     del attempt["songs"][r"m\Art\Alb\Four.flac"]
     discography.record_path(imported.db).write_text(json.dumps({"g": [attempt]}))
-    assert tunedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "one")]
+    assert groovedex("--clear", "--yes")[1]["data"]["removed"] == [str(imported.source / "one")]
     assert discography.read_hidden(imported.db) == {"g"} and imported.removed[-1][1].endswith("/one?remove=true")
 
 
@@ -211,7 +211,7 @@ def damaged(tmp_path, monkeypatch, capfd):
 
     def run(*arguments):
         tested.clear()
-        monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, arguments), "--json"])
+        monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, arguments), "--json"])
         cli.main()
         out, err = capfd.readouterr()
         return json.loads(out.splitlines()[-1])["data"], err
@@ -348,5 +348,5 @@ def test_a_folder_with_songs_of_three_albums(mixed, monkeypatch):
     data, _ = mixed.run("import", folder, "--auto", "--by-tags", *mixed.quick)
     assert sorted(album["album"] for album in data["added"]) == ["Blue", "Green", "Red"]
     assert str(folder) not in {row["path"] for row in mixed.run("inbox")[0]["folders"]} and folder in inbox.imported(db, [source])
-    monkeypatch.setattr(sys, "argv", ["tunedex", "import", str(folder), "--by-tags", "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090"])
+    monkeypatch.setattr(sys, "argv", ["groovedex", "import", str(folder), "--by-tags", "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090"])
     assert cli.main() == 2

@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-# Before tunedex is imported: config.CONFIG_PATH is set then, and the trash of Send2Trash.
-_session = tempfile.TemporaryDirectory(prefix="tunedex-tests-")
+# Before groovedex is imported: config.CONFIG_PATH is set then, and the trash of Send2Trash.
+_session = tempfile.TemporaryDirectory(prefix="groovedex-tests-")
 SESSION = Path(_session.name)
 os.environ["XDG_CONFIG_HOME"] = str(SESSION / "config")
 os.environ["XDG_DATA_HOME"] = str(SESSION / "data")
@@ -37,8 +37,8 @@ os.environ["BROWSER"] = str(PROGRAMS / "browser")
 def own_folders(tmp_path_factory):
     folder = tmp_path_factory.mktemp("home")
     (folder / "beets").mkdir()
-    from tunedex import backup, cli, config, hires, ui
-    settings = folder / "config/tunedex/config.toml"
+    from groovedex import backup, cli, config, hires, ui
+    settings = folder / "config/groovedex/config.toml"
     with pytest.MonkeyPatch.context() as own:  # Not the test's one: `monkeypatch.undo()` would bring the real home back.
         own.setenv("HOME", str(folder))
         own.setenv("XDG_DATA_HOME", str(folder / "data"))

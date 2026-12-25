@@ -19,14 +19,14 @@
   between never makes a file of ours look like one of the person. If a song cannot be made, its entry is again what it was. `--push` passes over what is not finished, and leaves the older file on the phone.
 - Names are compared without upper and lower case. A song keeps the name that it has in the record.
 
-## `phone-mount.json` in the data folder of tunedex
+## `phone-mount.json` in the data folder of groovedex
 
 `Mount.folder` and `Mount.at`: the phone folder, and the mount that it was on when the setting was saved (or at the first run, if the settings file was written by hand).
 If `Mount.at` is no longer a mount, the disk is not connected: code 1.
 
 ## Smart playlist: `NAME.m3u8` in the library folder
 
-`Smart.marker`: the line `#TUNEDEX:smart` after `#EXTM3U`. Only files with it are replaced or removed. `tunedex playlist CSV` does not write over a file with it. As long as one is there, the smart playlists are kept current.
+`Smart.marker`: the line `#TUNEDEX:smart` after `#EXTM3U`. Only files with it are replaced or removed. `groovedex playlist CSV` does not write over a file with it. As long as one is there, the smart playlists are kept current.
 
 | Name | Songs |
 |---|---|

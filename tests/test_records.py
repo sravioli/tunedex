@@ -8,7 +8,7 @@ import threading
 
 import pytest
 
-from tunedex import config, records
+from groovedex import config, records
 
 
 def written(capfd) -> list[dict]:
@@ -80,7 +80,7 @@ def test_the_step_that_counts():
 def test_lines_of_two_processes_never_mix(capfd):
     long = "x" * 200_000  # Longer than a pipe takes at once.
     child = """
-from tunedex import records
+from groovedex import records
 records.join()
 for number in range(20):
     records.progress("gain", "x" * 200_000)
@@ -101,7 +101,7 @@ def test_work_goes_on_when_the_reader_is_gone(tmp_path):
     script = f"""
 import sys, time
 from pathlib import Path
-from tunedex import records
+from groovedex import records
 with records.recording("import", True):
     records.progress("lookup", "/a")
     sys.stdin.readline()

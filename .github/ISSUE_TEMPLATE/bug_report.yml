@@ -1,12 +1,12 @@
 name: Bug report
-description: Report a reproducible problem with tunedex
+description: Report a reproducible problem with groovedex
 labels: [bug]
 assignees: [sravioli]
 body:
   - type: markdown
     attributes:
       value: |
-        Search [existing issues](https://github.com/sravioli/tunedex/issues)
+        Search [existing issues](https://github.com/sravioli/groovedex/issues)
         first, to make sure that nobody reported this bug before.
 
         **Remove personal details from everything you paste**: API keys, tokens,
@@ -14,9 +14,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: tunedex version
-      description: Output of `tunedex -V`, and of `git rev-parse --short HEAD` in the checkout.
-      placeholder: tunedex 0.5.0, 9e6202e
+      label: groovedex version
+      description: Output of `groovedex -V`, and of `git rev-parse --short HEAD` in the checkout.
+      placeholder: groovedex 0.5.0, 9e6202e
     validations:
       required: true
   - type: input
@@ -73,6 +73,6 @@ body:
       label: Logs and output
       description: |
         The output of the command. For the automatic import, the relevant lines of
-        `journalctl --user -u tunedex-auto -n 100`. For the qBittorrent hook, those of
-        `~/.local/share/tunedex/hook.log`.
+        `journalctl --user -u groovedex-auto -n 100`. For the qBittorrent hook, those of
+        `~/.local/share/groovedex/hook.log`.
       render: text

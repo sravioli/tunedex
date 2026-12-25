@@ -14,8 +14,8 @@ from beets.library import Item, Library
 from requests.exceptions import ConnectionError as Offline
 from requests.exceptions import HTTPError, JSONDecodeError, RetryError, Timeout
 
-from tunedex import ask, auto, backup, cli, config, discography, discover, notify, playlist, strays
-from tunedex.fields import open_library
+from groovedex import ask, auto, backup, cli, config, discography, discover, notify, playlist, strays
+from groovedex.fields import open_library
 
 
 def mbid(number: int) -> str:
@@ -321,15 +321,15 @@ def test_the_text_about_new_releases():
     assert text(*[(title, "Muse") for title in "ABCDE"]) == "New: A by Muse, B by Muse, C by Muse and 2 more"
 
 
-# ---- `tunedex new`, `status` and `auto`
+# ---- `groovedex new`, `status` and `auto`
 
 @pytest.fixture
-def tunedex(library, monkeypatch, capfd):
+def groovedex(library, monkeypatch, capfd):
     """Runs a command. Returns its code, its data, the kinds of its problems and what it said."""
     config.save_user_settings({"library": str(library.root), "source": str(library.source)})
 
     def run(*arguments):
-        monkeypatch.setattr(sys, "argv", ["tunedex", *arguments, "--json"])
+        monkeypatch.setattr(sys, "argv", ["groovedex", *arguments, "--json"])
         code = cli.main()
         out, err = capfd.readouterr()
         lines = [json.loads(line) for line in out.splitlines()]
@@ -337,53 +337,53 @@ def tunedex(library, monkeypatch, capfd):
     return run
 
 
-def test_the_command_new(library, musicbrainz, tunedex, monkeypatch):
+def test_the_command_new(library, musicbrainz, groovedex, monkeypatch):
     sent = []
     monkeypatch.setattr(notify, "send", sent.append)
-    assert tunedex("new") == (0, {"releases": []}, [], tunedex("new")[3])  # An empty library.
+    assert groovedex("new") == (0, {"releases": []}, [], groovedex("new")[3])  # An empty library.
     library.add("Muse", "Showbiz", MUSE)
     library.add("Tool", "Lateralus", TOOL)
     musicbrainz.groups = [group(1, "Drones", [(MUSE, "Muse")], ago(3)), group(2, "Will", [(TOOL, "Tool")], ago(-9), "EP")]
-    code, data, problems, _ = tunedex("new")
+    code, data, problems, _ = groovedex("new")
     assert (code, [one["title"] for one in data["releases"]], problems, sent) == (0, ["Drones", "Will"], [], [])
     musicbrainz.groups.append(group(3, "Later", [(MUSE, "Muse")], ago(1)))
-    assert tunedex("new", "--notify")[0] == 0 and sent == ["New: Later by Muse"]
+    assert groovedex("new", "--notify")[0] == 0 and sent == ["New: Later by Muse"]
     asked = len(musicbrainz.asked)
-    assert tunedex("new", f"--hide={mbid(1001)}")[:2] == (0, {"changed": [mbid(1001)]})
-    assert tunedex("new", "--hidden")[:2] == (0, {"hidden": [{"id": mbid(1001), "kind": "release", "name": "Drones by Muse"}]})
-    assert tunedex("new", f"--hide={mbid(9)}")[0] == tunedex("new", f"--show={mbid(9)}")[0] == tunedex("new", "--hidden", f"--show={mbid(1001)}")[0] == 2
+    assert groovedex("new", f"--hide={mbid(1001)}")[:2] == (0, {"changed": [mbid(1001)]})
+    assert groovedex("new", "--hidden")[:2] == (0, {"hidden": [{"id": mbid(1001), "kind": "release", "name": "Drones by Muse"}]})
+    assert groovedex("new", f"--hide={mbid(9)}")[0] == groovedex("new", f"--show={mbid(9)}")[0] == groovedex("new", "--hidden", f"--show={mbid(1001)}")[0] == 2
     assert len(musicbrainz.asked) == asked  # These ask nobody.
     musicbrainz.down = {TOOL: Offline("down")}
-    code, data, problems, said = tunedex("new")
+    code, data, problems, said = groovedex("new")
     assert (code, [one["title"] for one in data["releases"]], problems) == (1, ["Later", "Will"], ["service"]) and "Muse, Tool" in said
-    assert tunedex("new", f"--show={mbid(1001)}")[1] == {"changed": [mbid(1001)]} and tunedex("new", "--hidden")[1] == {"hidden": []}
+    assert groovedex("new", f"--show={mbid(1001)}")[1] == {"changed": [mbid(1001)]} and groovedex("new", "--hidden")[1] == {"hidden": []}
 
 
-def test_status_counts_the_new_releases(library, musicbrainz, tunedex, monkeypatch):
+def test_status_counts_the_new_releases(library, musicbrainz, groovedex, monkeypatch):
     library.add("Muse", "Showbiz", MUSE)
-    assert tunedex("status")[1]["new_releases"] is None
+    assert groovedex("status")[1]["new_releases"] is None
     musicbrainz.groups = [group(1, "Drones", [(MUSE, "Muse")], ago(3)), group(2, "Will", [(MUSE, "Muse")], ago(-9))]
     discover.look(library.root, library.db, [])
     monkeypatch.setattr(socket.socket, "connect", lambda *_: pytest.fail("status asks nobody"))
-    assert tunedex("status")[1]["new_releases"] == 1
+    assert groovedex("status")[1]["new_releases"] == 1
 
 
-def test_the_automatic_import_looks_once_a_day(library, musicbrainz, tunedex, monkeypatch):
+def test_the_automatic_import_looks_once_a_day(library, musicbrainz, groovedex, monkeypatch):
     sent, codes = [], [0, 3, 0]
     monkeypatch.setattr(notify, "send", lambda text: text and sent.append(text))
     monkeypatch.setattr(auto, "run", lambda *_: codes.pop(0))
     library.add("Muse", "Showbiz", MUSE)
     musicbrainz.down = {MUSE: Offline("down")}
-    assert tunedex("auto")[0] == 0 and len(musicbrainz.asked) == 1
-    assert tunedex("auto")[0] == 3 and len(musicbrainz.asked) == 1  # Not every five minutes.
+    assert groovedex("auto")[0] == 0 and len(musicbrainz.asked) == 1
+    assert groovedex("auto")[0] == 3 and len(musicbrainz.asked) == 1  # Not every five minutes.
     musicbrainz.down, musicbrainz.groups = {}, [group(1, "Drones", [(MUSE, "Muse")], ago(3))]
     with discover.changing(library.db) as known:
         known |= {"last": 1, "tried": 1}
-    assert tunedex("auto")[0] == 0 and sent == ["New: Drones by Muse"]
+    assert groovedex("auto")[0] == 0 and sent == ["New: Drones by Muse"]
     monkeypatch.setattr(discover, "due", lambda _: True)
     monkeypatch.setattr(discover, "look", lambda *_: 1 / 0)
     codes.append(0)
-    assert tunedex("auto")[0] == 0  # Whatever happens there.
+    assert groovedex("auto")[0] == 0  # Whatever happens there.
 
 
 # ---- Artists that fit
@@ -400,7 +400,7 @@ def listenbrainz(monkeypatch):
         return SimpleNamespace(raise_for_status=refuse, json=lambda: value)
 
     def request(method, url, params=None, json=None, timeout=None, headers=None):
-        assert timeout and headers["User-Agent"].startswith("tunedex/") and method == ("POST" if json else "GET")
+        assert timeout and headers["User-Agent"].startswith("groovedex/") and method == ("POST" if json else "GET")
         service.asked.append(address := f"{url} {params or ''}")
         service.bodies.append(json)
         for text, error in service.down.items():
@@ -522,43 +522,43 @@ def test_a_new_album_takes_the_artist_off_the_list(library, listenbrainz):
     assert [one["name"] for one in discover.suggestions(library.root, library.db)] == ["Placebo"]
 
 
-def test_the_command_discover(library, listenbrainz, tunedex):
-    code, data, _, said = tunedex("discover")
+def test_the_command_discover(library, listenbrainz, groovedex):
+    code, data, _, said = groovedex("discover")
     assert (code, data, listenbrainz.asked) == (0, {"artists": []}, []) and "MusicBrainz ID" in said
     library.add("Muse", "Showbiz", MUSE)
     listenbrainz.down = {"similar": Offline("down")}
-    code, data, _, said = tunedex("discover")
+    code, data, _, said = groovedex("discover")
     assert (code, data) == (1, {"artists": []}) and "ListenBrainz did not answer" in said
     listenbrainz.down, listenbrainz.rows = {}, {MUSE: [(mbid(at), f"Band {at}", 100 - at, 1000) for at in range(10, 40)]}
-    code, data, problems, _ = tunedex("discover")
+    code, data, problems, _ = groovedex("discover")
     assert (code, len(data["artists"]), problems) == (0, 20, [])
     assert data["artists"][0] == {"id": mbid(10), "name": "Band 10", "about": "", "because": ["Muse"]}
     listenbrainz.asked.clear()
-    assert tunedex("discover", f"--hide={mbid(10)}", f"--hide={mbid(39)}")[1] == {"changed": [mbid(10), mbid(39)]}  # The last one was in no place.
-    assert [one["name"] for one in tunedex("discover", "--hidden")[1]["hidden"]] == ["Band 10", "Band 39"]
-    assert tunedex("discover", f"--hide={mbid(99)}")[0] == tunedex("discover", f"--show={mbid(11)}")[0] == 2 and not listenbrainz.asked
-    assert mbid(10) not in [one["id"] for one in tunedex("discover")[1]["artists"]]
-    assert tunedex("discover", f"--show={mbid(10)}")[1] == {"changed": [mbid(10)]}
+    assert groovedex("discover", f"--hide={mbid(10)}", f"--hide={mbid(39)}")[1] == {"changed": [mbid(10), mbid(39)]}  # The last one was in no place.
+    assert [one["name"] for one in groovedex("discover", "--hidden")[1]["hidden"]] == ["Band 10", "Band 39"]
+    assert groovedex("discover", f"--hide={mbid(99)}")[0] == groovedex("discover", f"--show={mbid(11)}")[0] == 2 and not listenbrainz.asked
+    assert mbid(10) not in [one["id"] for one in groovedex("discover")[1]["artists"]]
+    assert groovedex("discover", f"--show={mbid(10)}")[1] == {"changed": [mbid(10)]}
     library.add("Tool", "Lateralus", TOOL)
     listenbrainz.down = {"similar": HTTPError("429")}
-    code, data, problems, said = tunedex("discover")
+    code, data, problems, said = groovedex("discover")
     assert (code, len(data["artists"]), problems) == (1, 20, ["service"]) and "about Tool" in said
 
 
-def test_saving_an_artist_for_later(library, listenbrainz, tunedex):
+def test_saving_an_artist_for_later(library, listenbrainz, groovedex):
     library.add("Muse", "Showbiz", MUSE)
     listenbrainz.rows = {MUSE: [(mbid(at), f"Band {at}", 100 - at, 1000) for at in (10, 11)]}
-    tunedex("discover")
-    assert tunedex("discover", "--saved")[1] == {"saved": []}
-    assert tunedex("discover", f"--save={mbid(10)}")[1] == {"changed": [mbid(10)]}
-    assert tunedex("discover", f"--save={mbid(10)}")[1] == {"changed": []}
-    assert [one["name"] for one in tunedex("discover", "--saved")[1]["saved"]] == ["Band 10"] and tunedex("discover", "--hidden")[1] == {"hidden": []}
-    assert [one["name"] for one in tunedex("discover")[1]["artists"]] == ["Band 11"]
-    assert tunedex("discover", f"--save={mbid(99)}")[0] == tunedex("discover", f"--unsave={mbid(11)}")[0] == tunedex("discover", f"--show={mbid(10)}")[0] == 2
-    assert tunedex("discover", f"--unsave={mbid(10)}")[1] == {"changed": [mbid(10)]}
-    assert [one["name"] for one in tunedex("discover")[1]["artists"]] == ["Band 10", "Band 11"]
-    tunedex("discover", f"--hide={mbid(10)}")
-    tunedex("discover", f"--save={mbid(10)}")  # One mark for each artist: the last one counts.
+    groovedex("discover")
+    assert groovedex("discover", "--saved")[1] == {"saved": []}
+    assert groovedex("discover", f"--save={mbid(10)}")[1] == {"changed": [mbid(10)]}
+    assert groovedex("discover", f"--save={mbid(10)}")[1] == {"changed": []}
+    assert [one["name"] for one in groovedex("discover", "--saved")[1]["saved"]] == ["Band 10"] and groovedex("discover", "--hidden")[1] == {"hidden": []}
+    assert [one["name"] for one in groovedex("discover")[1]["artists"]] == ["Band 11"]
+    assert groovedex("discover", f"--save={mbid(99)}")[0] == groovedex("discover", f"--unsave={mbid(11)}")[0] == groovedex("discover", f"--show={mbid(10)}")[0] == 2
+    assert groovedex("discover", f"--unsave={mbid(10)}")[1] == {"changed": [mbid(10)]}
+    assert [one["name"] for one in groovedex("discover")[1]["artists"]] == ["Band 10", "Band 11"]
+    groovedex("discover", f"--hide={mbid(10)}")
+    groovedex("discover", f"--save={mbid(10)}")  # One mark for each artist: the last one counts.
     assert (discover.hidden(library.db, "artist"), len(discover.hidden(library.db, "saved"))) == ([], 1)
 
 
@@ -631,13 +631,13 @@ def test_the_playlists_for_a_name(made):
 @pytest.mark.parametrize(("where", "error", "text"), [
     ("createdfor", HTTPError("404", response=SimpleNamespace(status_code=404)), "^ListenBrainz does not know the name someone$"), ("createdfor", Offline("down"), "^ListenBrainz did not answer. Is"),
     ("/playlist/", HTTPError("503"), "did not answer as it should: 503"), ("createdfor", JSONDecodeError("x", "<html>", 0), "web page")])
-def test_no_playlists_from_listenbrainz(library, made, tunedex, where, error, text):
+def test_no_playlists_from_listenbrainz(library, made, groovedex, where, error, text):
     library.add("Muse", "Showbiz", MUSE)
     config.change_settings({"listenbrainz_user": "someone"})
     made.lists, made.down = [made_for(1, "weekly-jams", 1, 5, [])], {where: error}
     with pytest.raises(config.Failed, match=text):
         discover.recommended("someone")
-    assert tunedex("playlist", "--listenbrainz")[0] == 1 and not list(library.root.glob("*.m3u8"))
+    assert groovedex("playlist", "--listenbrainz")[0] == 1 and not list(library.root.glob("*.m3u8"))
 
 
 @pytest.fixture
@@ -653,16 +653,16 @@ def heard(library, made):
     return library.root
 
 
-def test_the_command_for_playlists_from_listenbrainz(library, made, heard, tunedex, monkeypatch):
+def test_the_command_for_playlists_from_listenbrainz(library, made, heard, groovedex, monkeypatch):
     jams, files = heard / "Weekly Jams.m3u8", config.output_dir(library.db)
-    code, _, _, err = tunedex("playlist", "--listenbrainz")
+    code, _, _, err = groovedex("playlist", "--listenbrainz")
     assert code == 2 and "listenbrainz_user=" in err and not made.asked
     config.change_settings({"library": str(heard), "listenbrainz_user": "someone"})
     for more in ("--smart", "--name=x", "--output=x.m3u8", "some.csv"):
-        assert tunedex("playlist", "--listenbrainz", more)[0] == 2
-    assert not made.asked and tunedex("playlist", "--listenbrainz", "--dry-run")[0] == 0 and not jams.exists() and not files.exists()
+        assert groovedex("playlist", "--listenbrainz", more)[0] == 2
+    assert not made.asked and groovedex("playlist", "--listenbrainz", "--dry-run")[0] == 0 and not jams.exists() and not files.exists()
 
-    code, data, _, _ = tunedex("playlist", "--listenbrainz")
+    code, data, _, _ = groovedex("playlist", "--listenbrainz")
     assert code == 0 and [(one["name"], one["file"], [song["title"] for song in one["missing"]]) for one in data["playlists"]] == [
         ("Weekly Jams", str(jams), ["Not here"]), ("Weekly Exploration", None, ["Unknown"])]
     assert [(len(one["found"]), {song["how"] for song in one["found"]} <= {"recording", "title"}, all(song["item"] for song in one["found"])) for one in data["playlists"]] == [
@@ -674,21 +674,21 @@ def test_the_command_for_playlists_from_listenbrainz(library, made, heard, tuned
 
     made.lists[0] = made_for(3, "weekly-jams", 0, 6, [(mbid(501), "Drones 1", "Muse")])
     monkeypatch.setattr(ask, "possible", lambda: False)
-    assert tunedex("playlist", "--listenbrainz")[0] == 0 and "Absolution" not in jams.read_text()  # Its own file: no question.
+    assert groovedex("playlist", "--listenbrainz")[0] == 0 and "Absolution" not in jams.read_text()  # Its own file: no question.
     assert not (files / "Weekly Jams - missing.csv").exists()
 
 
-def test_a_playlist_of_the_person_with_that_name(library, made, heard, tunedex, monkeypatch):
+def test_a_playlist_of_the_person_with_that_name(library, made, heard, groovedex, monkeypatch):
     config.change_settings({"library": str(heard), "listenbrainz_user": "someone"})
     made.lists[1] = made_for(2, "weekly-exploration", 1, 5, [(mbid(501), "Drones 1", "Muse")])
     jams, other = heard / "Weekly Jams.m3u8", heard / "Weekly Exploration.m3u8"
     jams.write_text(mine := "#EXTM3U\nmine.flac\n")
     monkeypatch.setattr(ask, "possible", lambda: False)
-    code, _, _, err = tunedex("playlist", "--listenbrainz")
+    code, _, _, err = groovedex("playlist", "--listenbrainz")
     assert code == 2 and "--yes" in err and jams.read_text() == mine and not other.exists()  # Nothing is written.
     asked = []
     monkeypatch.setattr(ask, "possible", lambda: True)
     monkeypatch.setattr(ask, "yes", lambda question, default=False: asked.append(question) or False)
-    assert tunedex("playlist", "--listenbrainz")[0] == 1 and len(asked) == 1 and jams.read_text() == mine and not other.exists()
-    assert tunedex("playlist", "--listenbrainz", "--dry-run")[0] == 0 and len(asked) == 1 and jams.read_text() == mine
-    assert tunedex("playlist", "--listenbrainz", "--yes")[0] == 0 and len(asked) == 1 and jams.read_text() != mine and other.exists()
+    assert groovedex("playlist", "--listenbrainz")[0] == 1 and len(asked) == 1 and jams.read_text() == mine and not other.exists()
+    assert groovedex("playlist", "--listenbrainz", "--dry-run")[0] == 0 and len(asked) == 1 and jams.read_text() == mine
+    assert groovedex("playlist", "--listenbrainz", "--yes")[0] == 0 and len(asked) == 1 and jams.read_text() != mine and other.exists()

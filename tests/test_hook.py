@@ -1,4 +1,4 @@
-"""What runs tunedex without a person: qbittorrent-hook.sh and the systemd timer."""
+"""What runs groovedex without a person: qbittorrent-hook.sh and the systemd timer."""
 
 import os
 import re
@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 from beets.library import Item, Library
-from test_tunedex import flac
+from test_groovedex import flac
 
-from tunedex import auto, backup, cli, config, discography, importer, notify, replaced, strays
+from groovedex import auto, backup, cli, config, discography, importer, notify, replaced, strays
 
 HOOK = Path(__file__).parents[1] / "qbittorrent-hook.sh"
 
@@ -34,11 +34,11 @@ def settings(tmp_path, monkeypatch, *folders: str) -> tuple[Path, Path, list[Pat
 @pytest.fixture
 def installed():
     """The command where install.sh puts it."""
-    command = Path(os.environ["HOME"], ".local/bin/tunedex")
+    command = Path(os.environ["HOME"], ".local/bin/groovedex")
     command.parent.mkdir(parents=True)
-    command.write_text(f"#!{sys.executable}\nimport sys\nfrom tunedex.cli import main\nsys.exit(main())\n")
+    command.write_text(f"#!{sys.executable}\nimport sys\nfrom groovedex.cli import main\nsys.exit(main())\n")
     command.chmod(0o755)
-    settings = Path(os.environ["HOME"], "settings/tunedex/config.toml")  # A process reads its own.
+    settings = Path(os.environ["HOME"], "settings/groovedex/config.toml")  # A process reads its own.
     settings.parent.mkdir(parents=True)
     return settings
 
@@ -50,7 +50,7 @@ def test_the_hook_imports_without_a_question(tmp_path, installed, calls):
     root.mkdir()
     installed.write_text(f'library = "{root}"\n')
     env = os.environ | {"XDG_CONFIG_HOME": str(installed.parents[1])}
-    log = Path(os.environ["XDG_DATA_HOME"], "tunedex/hook.log")
+    log = Path(os.environ["XDG_DATA_HOME"], "groovedex/hook.log")
 
     def hook(category: str, content: Path) -> int:
         return subprocess.run([str(HOOK), category, str(content)], env=env, stdin=subprocess.DEVNULL, timeout=60).returncode
@@ -60,7 +60,7 @@ def test_the_hook_imports_without_a_question(tmp_path, installed, calls):
     assert hook("music", download) == 0
     assert "Albums found: 1" in log.read_text() and "--auto: strong matches are applied" in log.read_text()
     assert [call for call in calls() if call.startswith("notify-send")] == [
-        "notify-send --app-name=tunedex tunedex 1 folder not imported: see the Inbox in tunedex ui"]
+        "notify-send --app-name=groovedex groovedex 1 folder not imported: see the Inbox in groovedex ui"]
 
 
 def test_the_timer(tmp_path, monkeypatch):
@@ -70,7 +70,7 @@ def test_the_timer(tmp_path, monkeypatch):
     monkeypatch.setattr(discography, "repair", lambda library, library_db, sources: order.append(("repair", library, sources)))
     monkeypatch.setattr(auto, "import_and_notify", lambda sources, destination, folders, args, *_: order.append(
         ("import", sources, destination, folders, args.auto, args.dry_run, args.force)) or 0)
-    monkeypatch.setattr(sys, "argv", ["tunedex", "auto"])
+    monkeypatch.setattr(sys, "argv", ["groovedex", "auto"])
 
     def look(later: float) -> list:
         order.clear()
@@ -94,14 +94,14 @@ def test_the_timer_goes_on_when_slskd_is_off(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(discography, "repair", off)
     monkeypatch.setattr(auto, "QUIET", -5)
     monkeypatch.setattr(notify, "run_import", lambda *_: 0)
-    monkeypatch.setattr(sys, "argv", ["tunedex", "auto"])
+    monkeypatch.setattr(sys, "argv", ["groovedex", "auto"])
     assert not cli.main()
     assert "slskd does not answer" in capsys.readouterr().err
 
 
 # The unit that 0.4.0 wrote, on a computer that was only updated since (SC-007).
 UNIT_OF_0_4_0 = """[Unit]
-Description=Import new music into the tunedex library
+Description=Import new music into the groovedex library
 
 [Service]
 Type=oneshot
@@ -116,8 +116,8 @@ def test_the_unit_of_0_4_0_still_imports(tmp_path, installed, calls):
     song.parent.mkdir(parents=True)
     song.write_bytes(b"not music")
     installed.write_text(f'library = "{root}"\nsource = "{tmp_path / "in"}"\n')
-    command = Path(os.environ["HOME"], ".local/bin/tunedex")
-    command.write_text(command.read_text().replace("sys.exit(", "from tunedex import auto\nauto.QUIET = -5\nsys.exit("))  # The file is new.
+    command = Path(os.environ["HOME"], ".local/bin/groovedex")
+    command.write_text(command.read_text().replace("sys.exit(", "from groovedex import auto\nauto.QUIET = -5\nsys.exit("))  # The file is new.
     unit = UNIT_OF_0_4_0.format(command=command)
     line = re.search(r"^ExecStart=(.+)$", unit, re.MULTILINE)[1]
     env = os.environ | dict([re.search(r"^Environment=(.+)$", unit, re.MULTILINE)[1].split("=")]) | {"XDG_CONFIG_HOME": str(installed.parents[1])}
@@ -147,7 +147,7 @@ def test_a_command_says_that_it_waits(tmp_path, command):
     backup.create(root, db, tmp_path / "b.zip")
     config.save_user_settings({"library": str(root), "slskd_key": "k", "slskd_url": "http://127.0.0.1:9"})
     with importer.wait_for_lock(config.organizer_data_dir()), discography.locked(db):
-        run = subprocess.Popen([sys.executable, "-u", "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *command.format(tmp=tmp_path).split()],
+        run = subprocess.Popen([sys.executable, "-u", "-c", "import sys; from groovedex.cli import main; sys.exit(main())", *command.format(tmp=tmp_path).split()],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         said, alarm = [], threading.Timer(20, run.kill)
         alarm.start()
@@ -168,4 +168,4 @@ def test_a_repair_leaves_the_downloads_to_the_other_one(tmp_path, monkeypatch, c
     monkeypatch.setattr(discography, "look_again", lambda _: {"x": {}})
     with discography.locked(db):
         assert discography.repair(root, db, [source]) == 0
-    assert "Another tunedex task downloads now" in capsys.readouterr().out
+    assert "Another groovedex task downloads now" in capsys.readouterr().out

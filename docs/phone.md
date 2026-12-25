@@ -1,15 +1,15 @@
 # The copy for the phone
 
-`tunedex phone` keeps a smaller copy of the library in a folder, and can send it to the phone.
+`groovedex phone` keeps a smaller copy of the library in a folder, and can send it to the phone.
 
 ## Make the copy
 
-Create the folder first. tunedex does not create it, so that it does not mistake an unplugged disk for an empty one.
+Create the folder first. groovedex does not create it, so that it does not mistake an unplugged disk for an empty one.
 
 ```sh
-tunedex config phone=~/phone-music phone_quality=opus-160
-tunedex phone --dry-run    # how many songs, and about how large
-tunedex phone              # again after an import: makes only new or changed songs
+groovedex config phone=~/phone-music phone_quality=opus-160
+groovedex phone --dry-run    # how many songs, and about how large
+groovedex phone              # again after an import: makes only new or changed songs
 ```
 
 ## Choose the quality
@@ -24,20 +24,20 @@ tunedex phone              # again after an import: makes only new or changed so
 ## What the copy contains
 
 - The songs keep their folders, tags, lyrics and loudness values. The covers get at most 1000 pixels.
-- tunedex copies lossy songs as they are, and never encodes them twice.
+- groovedex copies lossy songs as they are, and never encodes them twice.
 - The playlists of the library folder are in the copy too, with the names that the songs have there.
 - Songs that left the library leave the copy too.
 - With `phone_rule`, only songs that fit that [search](commands.md#search) are in the copy, for example
-  `tunedex config phone_rule=rating:3..`. If the search is wrong or no song fits, the copy stays as it is.
-- Files that tunedex did not put there stay, and tunedex never replaces them.
+  `groovedex config phone_rule=rating:3..`. If the search is wrong or no song fits, the copy stays as it is.
+- Files that groovedex did not put there stay, and groovedex never replaces them.
 
 ## Send it to the phone
 
 Syncthing or an SD card can take the copy to the phone. To send it by USB, into `Music/tunedex`, run:
 
 ```sh
-tunedex phone --push
+groovedex phone --push
 ```
 
-This needs `adb` (package `android-tools` or `adb`), and "USB debugging" in the developer options of the phone. tunedex
+This needs `adb` (package `android-tools` or `adb`), and "USB debugging" in the developer options of the phone. groovedex
 says what it would change, and asks first.

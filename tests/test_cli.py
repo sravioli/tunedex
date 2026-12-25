@@ -19,7 +19,7 @@ import typer
 from beets.library import Item, Library
 from test_same import world as world_of_a_person
 
-from tunedex import (
+from groovedex import (
     albums,
     ask,
     auto,
@@ -42,10 +42,10 @@ from tunedex import (
 )
 
 POSSIBLE = ask.possible
-MAIN = "import sys; from tunedex.cli import main; sys.exit(main())"
+MAIN = "import sys; from groovedex.cli import main; sys.exit(main())"
 
 
-def tunedex(*arguments, **options) -> subprocess.CompletedProcess:
+def groovedex(*arguments, **options) -> subprocess.CompletedProcess:
     """Run a command as a real process without a terminal."""
     assert "ui" not in arguments or "--port=0" in arguments, "the person's page may run on the default port"
     return subprocess.run([sys.executable, "-c", MAIN, *map(str, arguments)],
@@ -254,7 +254,7 @@ FORMS = [
 
 
 def run(monkeypatch, *arguments) -> int:
-    monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, arguments)])
+    monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, arguments)])
     try:
         return cli.main() or 0
     except SystemExit as exc:
@@ -279,7 +279,7 @@ def test_every_form_of_a_command(places, ran, monkeypatch, capsys, form, functio
         assert run(monkeypatch, *typed) == 2 and not ran
         out, err = capsys.readouterr()
         said = shlex.split(err.partition("new form: ")[2])
-        assert out == "" and said == ["tunedex", *words(new, places)], err
+        assert out == "" and said == ["groovedex", *words(new, places)], err
         typed = said[1:]
     assert run(monkeypatch, *typed) == 0, capsys.readouterr().err
 
@@ -377,28 +377,28 @@ def test_the_help(monkeypatch, capsys):
     assert len(shown[0]) <= 8 and shown == [list(names) for names in cli.GROUPS.values()]
     assert {name.split()[0] for name in COMMANDS} == {name for names in shown for name in names}
     assert all(name.split()[1] in text[album:library] for name in COMMANDS if name.startswith("album "))
-    assert run(monkeypatch, "-V") == 0 and re.fullmatch(r"tunedex \d+\.\d+\.\d+\n", capsys.readouterr().out)
+    assert run(monkeypatch, "-V") == 0 and re.fullmatch(r"groovedex \d+\.\d+\.\d+\n", capsys.readouterr().out)
 
 
 def test_no_text_names_a_command_that_is_not_there():
     root = Path(__file__).parents[1]
-    texts = {path: path.read_text() for folder in ("src/tunedex", "src/beetsplug") for path in (root / folder).rglob("*")
+    texts = {path: path.read_text() for folder in ("src/groovedex", "src/beetsplug") for path in (root / folder).rglob("*")
              if path.suffix in (".py", ".js", ".html") and "vendor" not in path.parts and path.name != "moved.py"}
     texts |= {root / name: (root / name).read_text() for name in ("README.md", "UI-LEDGER.md", "qbittorrent-hook.sh", "install.sh")}
     texts |= {path: path.read_text() for path in (root / "docs").glob("*.md")}
     seen = 0
     for path, text in texts.items():
-        # In code marks or quotes, or typed in an example. The rest is prose about tunedex.
-        for typed in re.findall(r"“tunedex ([^”\n]+)”" if path.suffix == ".js" else r"[`“]tunedex ([^`”\n]+)[`”]", text) + (
+        # In code marks or quotes, or typed in an example. The rest is prose about groovedex.
+        for typed in re.findall(r"“groovedex ([^”\n]+)”" if path.suffix == ".js" else r"[`“]groovedex ([^`”\n]+)[`”]", text) + (
                 [line for block in re.findall(r"^```\w*\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
-                 for line in re.findall(r"^tunedex ([^\n]+)$", block, re.MULTILINE)] if path.suffix == ".md" else []):
+                 for line in re.findall(r"^groovedex ([^\n]+)$", block, re.MULTILINE)] if path.suffix == ".md" else []):
             first, _, rest = typed.partition(" ")
-            if first.isupper() or first.startswith(("-", "[")):  # `tunedex COMMAND -h`
+            if first.isupper() or first.startswith(("-", "[")):  # `groovedex COMMAND -h`
                 continue
             name = f"{first} {rest.split()[0]}" if first == "album" else first
-            assert name in COMMANDS, f"{path.name}: tunedex {typed}"
+            assert name in COMMANDS, f"{path.name}: groovedex {typed}"
             unknown = set(re.findall(r"(?<!\S)-{1,2}[a-zA-Z][a-z-]*", rest.partition("#")[0].partition("|")[0])) - options_of(COMMANDS[name]) - {"-h"}
-            assert not unknown, f"{path.name}: tunedex {typed}"
+            assert not unknown, f"{path.name}: groovedex {typed}"
             seen += 1
     assert seen > 50
 
@@ -414,9 +414,9 @@ def test_skipped_albums(places, ran, monkeypatch, capsys):
 
 
 def test_a_real_process_without_a_terminal(places):
-    result = tunedex("check", "--library", places["other"])
+    result = groovedex("check", "--library", places["other"])
     assert result.returncode == 0 and "Checked 0 track(s)" in result.stdout
-    result = tunedex("check", "--library", places["other"] + "/gone")
+    result = groovedex("check", "--library", places["other"] + "/gone")
     assert result.returncode == 2 and "does not exist" in result.stderr and "Traceback" not in result.stderr
 
 
@@ -510,7 +510,7 @@ ALONE = {
     "discover --saved": 0, "discover --save {ID}": 2, "discover --unsave {ID}": 2, "discover --save {ID} --saved": 2,
     "playlist": 2, "playlist {files}/Mine.csv": 0, "playlist {files}/Mine.csv --dry-run": 0, "playlist --smart": 0, "playlist --smart --dry-run": 0, "playlist --smart --name x": 2, "playlist --concert https://www.setlist.fm/setlist/a/2007/b-63de4613.html": 2, "playlist --mix 5": 0, "playlist --mix 5 --rule yera:1": 2, "playlist --rule x": 2, "playlist --listenbrainz": 1, "playlist --listenbrainz --smart": 2,
     "phone": 0, "phone --dry-run": 0, "phone --push": 2, "phone --push --yes": 1,
-    "backup": 0, "backup --restore {files}/tunedex-backup-1.zip": 0, "backup --restore {files}/tunedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
+    "backup": 0, "backup --restore {files}/groovedex-backup-1.zip": 0, "backup --restore {files}/groovedex-backup-1.zip --dry-run": 0, "backup --restore {files}/gone": 2,
     "search": 2, "search Art": 0, "search yera:1": 2, "search nobody --albums": 0, "search Art --save Mine": 0, "search Art --save Mine --output x.csv": 2, "listens": 1, "stats": 0, "stats yera:1": 2, "album info {lib}/Art/Alb": 0, "album info {lib}/gone": 2,
     "server": 2, "share acoustid": 2, "share musicbrainz --yes": 2, "share acoustid --yes": 2, "share nowhere": 2,
     "config": 0, "config keep=clean": 0, "config keep=loud": 2, "config slskd_key=x": 2, "setup": 2, "nothing": 2,

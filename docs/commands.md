@@ -1,50 +1,50 @@
 # Commands
 
 ```sh
-tunedex COMMAND [OPTIONS] [ARGUMENTS]
+groovedex COMMAND [OPTIONS] [ARGUMENTS]
 ```
 
-`tunedex -h` lists the commands, and `tunedex COMMAND -h` lists the options of one command.
+`groovedex -h` lists the commands, and `groovedex COMMAND -h` lists the options of one command.
 
-| Command                                                       | Effect                                                    |
-| ------------------------------------------------------------- | --------------------------------------------------------- |
-| [`tunedex`](#without-a-command)                               | Open the page                                             |
-| [`tunedex setup`](#setup)                                     | Set up the folders and the services                       |
-| [`tunedex status`](#status)                                   | Show what needs attention                                 |
-| [`tunedex import SOURCE`](#import)                            | Import SOURCE into your library                           |
-| [`tunedex check`](#check)                                     | Look for problems in your library                         |
-| [`tunedex download`](#download)                               | Get the missing songs from Soulseek                       |
-| [`tunedex auto`](#auto)                                       | Import new folders without you                            |
-| [`tunedex ui`](#ui)                                           | Open the page, with options                               |
-| [`tunedex album better FOLDER`](#album-better)                | Get a better copy of an album from Soulseek               |
-| [`tunedex album info FOLDER`](#album-info)                    | Show the credits, facts and tags of an album              |
-| [`tunedex album matches FOLDER...`](#album-matches)           | List the MusicBrainz releases that fit an album           |
-| [`tunedex album rematch FOLDER --release ID`](#album-rematch) | Tag an album again, as another release                    |
-| [`tunedex album edit FOLDER NAME=VALUE...`](#album-edit)      | Change tags by hand                                       |
-| [`tunedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                    |
-| [`tunedex album remove FOLDER`](#album-remove)                | Remove an album                                           |
-| [`tunedex inbox`](#inbox)                                     | List the folders that wait for an import                  |
-| [`tunedex discography ARTIST`](#discography)                  | List or download the albums of an artist, or all you lack |
-| [`tunedex new`](#new)                                         | List the new releases of your artists                     |
-| [`tunedex discover`](#discover)                               | Suggest artists that fit yours                            |
-| [`tunedex hi-res`](#hi-res)                                   | List the albums under 24-bit                              |
-| [`tunedex dedupe`](#dedupe)                                   | Remove duplicate albums                                   |
-| [`tunedex replaced`](#replaced)                               | List, restore or delete the files that left your library  |
-| [`tunedex lyrics`](#lyrics)                                   | Look for better lyrics                                    |
-| [`tunedex tags [FOLDER]`](#tags)                              | Get the tags from MusicBrainz again                       |
-| [`tunedex covers`](#covers)                                   | Look for the covers that albums lack                      |
-| [`tunedex mark PATH...`](#mark)                               | Give songs or albums stars or a heart                     |
-| [`tunedex diff OTHER`](#diff)                                 | Compare your library with another folder                  |
-| [`tunedex playlist [CSV]`](#playlist)                         | Make a playlist                                           |
-| [`tunedex phone`](#phone)                                     | Keep a smaller copy of your library for the phone         |
-| [`tunedex backup`](#backup)                                   | Save or restore the data about your library               |
-| [`tunedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                               |
-| [`tunedex search QUERY`](#search)                             | Find songs or albums by any field                         |
-| [`tunedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                             |
-| [`tunedex listens`](#listens)                                 | Read how often you played each song                       |
-| [`tunedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs              |
-| [`tunedex share musicbrainz`](#share)                         | Add your albums to your collection at MusicBrainz         |
-| [`tunedex server`](#server)                                   | Tell your music server to look for new files              |
+| Command                                                         | Effect                                                    |
+| --------------------------------------------------------------- | --------------------------------------------------------- |
+| [`groovedex`](#without-a-command)                               | Open the page                                             |
+| [`groovedex setup`](#setup)                                     | Set up the folders and the services                       |
+| [`groovedex status`](#status)                                   | Show what needs attention                                 |
+| [`groovedex import SOURCE`](#import)                            | Import SOURCE into your library                           |
+| [`groovedex check`](#check)                                     | Look for problems in your library                         |
+| [`groovedex download`](#download)                               | Get the missing songs from Soulseek                       |
+| [`groovedex auto`](#auto)                                       | Import new folders without you                            |
+| [`groovedex ui`](#ui)                                           | Open the page, with options                               |
+| [`groovedex album better FOLDER`](#album-better)                | Get a better copy of an album from Soulseek               |
+| [`groovedex album info FOLDER`](#album-info)                    | Show the credits, facts and tags of an album              |
+| [`groovedex album matches FOLDER...`](#album-matches)           | List the MusicBrainz releases that fit an album           |
+| [`groovedex album rematch FOLDER --release ID`](#album-rematch) | Tag an album again, as another release                    |
+| [`groovedex album edit FOLDER NAME=VALUE...`](#album-edit)      | Change tags by hand                                       |
+| [`groovedex album cover FOLDER`](#album-cover)                  | List covers for an album, and take one                    |
+| [`groovedex album remove FOLDER`](#album-remove)                | Remove an album                                           |
+| [`groovedex inbox`](#inbox)                                     | List the folders that wait for an import                  |
+| [`groovedex discography ARTIST`](#discography)                  | List or download the albums of an artist, or all you lack |
+| [`groovedex new`](#new)                                         | List the new releases of your artists                     |
+| [`groovedex discover`](#discover)                               | Suggest artists that fit yours                            |
+| [`groovedex hi-res`](#hi-res)                                   | List the albums under 24-bit                              |
+| [`groovedex dedupe`](#dedupe)                                   | Remove duplicate albums                                   |
+| [`groovedex replaced`](#replaced)                               | List, restore or delete the files that left your library  |
+| [`groovedex lyrics`](#lyrics)                                   | Look for better lyrics                                    |
+| [`groovedex tags [FOLDER]`](#tags)                              | Get the tags from MusicBrainz again                       |
+| [`groovedex covers`](#covers)                                   | Look for the covers that albums lack                      |
+| [`groovedex mark PATH...`](#mark)                               | Give songs or albums stars or a heart                     |
+| [`groovedex diff OTHER`](#diff)                                 | Compare your library with another folder                  |
+| [`groovedex playlist [CSV]`](#playlist)                         | Make a playlist                                           |
+| [`groovedex phone`](#phone)                                     | Keep a smaller copy of your library for the phone         |
+| [`groovedex backup`](#backup)                                   | Save or restore the data about your library               |
+| [`groovedex config [NAME[=VALUE]...]`](#config)                 | Show or change the settings                               |
+| [`groovedex search QUERY`](#search)                             | Find songs or albums by any field                         |
+| [`groovedex stats [QUERY]`](#stats)                             | Count songs, hours and albums                             |
+| [`groovedex listens`](#listens)                                 | Read how often you played each song                       |
+| [`groovedex share acoustid`](#share)                            | Give AcoustID the fingerprints of your songs              |
+| [`groovedex share musicbrainz`](#share)                         | Add your albums to your collection at MusicBrainz         |
+| [`groovedex server`](#server)                                   | Tell your music server to look for new files              |
 
 ## Common options
 
@@ -73,21 +73,21 @@ A short option means the same in each command that has it:
 | `-j`  | `--jobs`    |
 | `-p`  | `--port`    |
 
-If you type a command that has changed since version 0.4.0, tunedex only prints the new form of what you typed.
+If you type a command that has changed since version 0.4.0, groovedex only prints the new form of what you typed.
 
 ## Everyday commands
 
 ### Without a command
 
-`tunedex` alone opens the page, or the one that runs already.
+`groovedex` alone opens the page, or the one that runs already.
 
-If you have no library yet, `tunedex` offers the setup in a terminal. Elsewhere, or if you say no, the page has the
+If you have no library yet, `groovedex` offers the setup in a terminal. Elsewhere, or if you say no, the page has the
 setup.
 
 ### setup
 
 Asks for the folders, slskd, Genius and the automatic import. It needs a terminal. In a script, use
-[`tunedex config`](#config).
+[`groovedex config`](#config).
 
 ### status
 
@@ -104,7 +104,7 @@ Shows what needs attention, with the command for it, and asks no service. It cov
 
 Imports SOURCE into your library. [Import](import.md) describes the options.
 
-`tunedex import --skipped` asks about each album that earlier imports skipped. With `--list`, it only lists them.
+`groovedex import --skipped` asks about each album that earlier imports skipped. With `--list`, it only lists them.
 
 ### check
 
@@ -168,7 +168,7 @@ Downloads a better copy of a library album [from Soulseek](soulseek.md), if ther
 
 ### album info
 
-Shows what tunedex knows about the album in FOLDER, and changes nothing:
+Shows what groovedex knows about the album in FOLDER, and changes nothing:
 
 - who wrote, produced, mixed and played, and for a person who did only some of the songs, which ones
 - the original date, the barcode, the titles of the discs and the country of the artist
@@ -202,7 +202,7 @@ Tags, names and moves the album in FOLDER again, as the MusicBrainz release that
 
 ### album edit
 
-Changes tags of the album in FOLDER by hand, for example `tunedex album edit FOLDER year=1999 "genres=Rock; Metal"`. See
+Changes tags of the album in FOLDER by hand, for example `groovedex album edit FOLDER year=1999 "genres=Rock; Metal"`. See
 [Correct by hand](library.md#correct-by-hand).
 
 | Option         | Effect                                                                                  |
@@ -251,7 +251,7 @@ Lists the albums, EPs and singles of an artist, and shows which ones you have.
 | `--download ID`     | Download this one [from Soulseek](soulseek.md). |
 | `--download albums` | Download all studio albums that you lack.       |
 
-`tunedex discography --all`, without an artist, lists the studio albums that you lack of all artists in your library. See
+`groovedex discography --all`, without an artist, lists the studio albums that you lack of all artists in your library. See
 [Albums you lack](discover.md#albums-you-lack). `--eps` and `--singles` list those too.
 
 ### new
@@ -319,7 +319,7 @@ checks the songs that have a time for each word.
 
 Gets the [tags](import.md#tags) of your library from MusicBrainz again, or with FOLDER those of one album.
 
-`--from-files` does the opposite: it lists the tags that another program changed in the files. With `--yes`, tunedex
+`--from-files` does the opposite: it lists the tags that another program changed in the files. With `--yes`, groovedex
 takes them over.
 
 ### covers
@@ -328,7 +328,7 @@ Looks for a cover for each album without one, or with one under 1000 pixels.
 
 ### mark
 
-Gives songs, or all songs in a folder, stars or a heart. tunedex keeps them; the files stay as they are.
+Gives songs, or all songs in a folder, stars or a heart. groovedex keeps them; the files stay as they are.
 
 | Option                        | Effect                                 |
 | ----------------------------- | -------------------------------------- |
@@ -376,16 +376,16 @@ Lists the songs that fit QUERY. Plain words look in the names of the song, the a
 is more exact:
 
 ```sh
-tunedex search "year:1990..1999 bitdepth:24"
-tunedex search 'producers:"Butch Vig"'
-tunedex search "genres:rock" --albums --output rock.csv
+groovedex search "year:1990..1999 bitdepth:24"
+groovedex search 'producers:"Butch Vig"'
+groovedex search "genres:rock" --albums --output rock.csv
 ```
 
 `year` is the year in which the album first came out, as in the names of the folders, not that of your edition.
 
-`tunedex album info` shows the names of the fields. The
+`groovedex album info` shows the names of the fields. The
 [beets documentation](https://beets.readthedocs.io/en/stable/reference/query.html) describes the whole search language.
-If a field does not exist, tunedex says so, and names the one that you perhaps meant. Before a search that begins with
+If a field does not exist, groovedex says so, and names the one that you perhaps meant. Before a search that begins with
 `-`, write `--`.
 
 | Option              | Effect                                                                                  |
@@ -394,7 +394,7 @@ If a field does not exist, tunedex says so, and names the one that you perhaps m
 | `--output FILE.csv` | Also write the list to a file.                                                          |
 | `--save NAME`       | Make a [playlist that follows the search](playlists.md#playlists-that-follow-a-search). |
 
-`tunedex search "" --albums --output albums.csv` saves the list of all your albums.
+`groovedex search "" --albums --output albums.csv` saves the list of all your albums.
 
 ### stats
 
@@ -403,12 +403,12 @@ QUERY, it counts only the songs that fit, as for [`search`](#search).
 
 ### server
 
-Tells your [music server](services.md#music-server) to look for new files, and says whether it answers. tunedex does this by
+Tells your [music server](services.md#music-server) to look for new files, and says whether it answers. groovedex does this by
 itself after each change of the library.
 
 ### share
 
-`tunedex share acoustid` sends the [fingerprints of your songs](services.md#acoustid) to AcoustID. `tunedex share musicbrainz`
+`groovedex share acoustid` sends the [fingerprints of your songs](services.md#acoustid) to AcoustID. `groovedex share musicbrainz`
 adds your albums to [your collection](services.md#your-collection-at-musicbrainz). Both say how many first, and ask.
 
 ## In scripts
@@ -441,14 +441,14 @@ are `progress`, `problem` and `result`. The text for people goes to the error ou
 
 Only one command or task of the page changes your library at a time. If you start another command that changes it, it
 says so and waits. A command that changes your library finishes its work even if the reader of its text goes away, as in
-`tunedex import ... | head`.
+`groovedex import ... | head`.
 
 ### Examples
 
 This script imports a folder and tells what is left to do:
 
 ```sh
-result=$(tunedex import ~/Downloads/new --auto --json 2>>import.log | tail -n 1)
+result=$(groovedex import ~/Downloads/new --auto --json 2>>import.log | tail -n 1)
 echo "$result" | jq -r '.data.skipped[] | "\(.reason): \(.folder)"'
 [ "$(echo "$result" | jq -r .outcome)" = ok ] || echo "See import.log"  # Also without a result: it was killed, or wrong use.
 ```
@@ -456,5 +456,5 @@ echo "$result" | jq -r '.data.skipped[] | "\(.reason): \(.folder)"'
 This command prints the songs with problems, one per line:
 
 ```sh
-tunedex check --fast --json 2>/dev/null | jq -r 'select(.type == "problem") | "\(.problem): \(.path)"'
+groovedex check --fast --json 2>/dev/null | jq -r 'select(.type == "problem") | "\(.problem): \(.path)"'
 ```

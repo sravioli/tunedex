@@ -30,5 +30,5 @@ A result is kept if the outcome is `ok` or `problems`; that of an import also if
 
 ## New in step 3
 
-- `state.found`: the library folder is there. `state.looked`: there is a list of missing songs. `state.oldKnown`: tunedex has records of the old library.
+- `state.found`: the library folder is there. `state.looked`: there is a list of missing songs. `state.oldKnown`: groovedex has records of the old library.
 - `state.version`, and `state.programs`: the helper programs that are not installed (`name`, `without`), also during the setup, where it was `state.setup.programs`.

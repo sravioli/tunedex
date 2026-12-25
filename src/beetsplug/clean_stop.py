@@ -1,7 +1,7 @@
 """Let Ctrl+C and an error end an import while the loudness is measured, and let a stop by the system be like Ctrl+C.
 
 The replaygain plugin sets its own handler for Ctrl+C, which swallows it: beets then
-imports all other albums and never exits, and tunedex waits for it with the import lock.
+imports all other albums and never exits, and groovedex waits for it with the import lock.
 Its thread also keeps beets alive after an error, such as a full disk.
 SIGTERM (systemd, a shutdown) and SIGHUP would kill beets in the middle of a file.
 """
@@ -53,7 +53,7 @@ class CleanStopPlugin(BeetsPlugin):
         gain = next((plugin for plugin in plugins.find_plugins() if plugin.name == "replaygain"), None)
 
         def stop(number: int, _) -> None:
-            if number != signal.SIGINT:  # systemd and tunedex both send it: once is enough.
+            if number != signal.SIGINT:  # systemd and groovedex both send it: once is enough.
                 for name in SYSTEM_STOPS:
                     signal.signal(name, signal.SIG_IGN)
             raise KeyboardInterrupt

@@ -1,6 +1,6 @@
 # Quickstart: check it
 
-Always with a made-up library and settings of its own (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`): `uv run tunedex ui --port 0 --no-browser`. First `uv run pytest` and `uv run ruff check .`.
+Always with a made-up library and settings of its own (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`): `uv run groovedex ui --port 0 --no-browser`. First `uv run pytest` and `uv run ruff check .`.
 
 | Story | Do | Expect |
 |---|---|---|

@@ -1,13 +1,13 @@
-"""What tunedex knows about albums and songs (007, story 2)."""
+"""What groovedex knows about albums and songs (007, story 2)."""
 
 import os
 import shutil
 
 import pytest
 from beets.library import Item
-from test_tunedex import library_item, noise
+from test_groovedex import library_item, noise
 
-from tunedex import facts, fields
+from groovedex import facts, fields
 
 RELEASE = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
 

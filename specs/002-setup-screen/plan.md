@@ -5,7 +5,7 @@
 ## Summary
 
 The page can run without a library. It then serves one screen, and refuses everything else. The screen saves through
-`tunedex config` and `tunedex auto`, as Settings does. The list of helper programs and the check of slskd move out of
+`groovedex config` and `groovedex auto`, as Settings does. The list of helper programs and the check of slskd move out of
 the questions of `setup.py` into two functions that the terminal and the page share.
 
 ## Technical Context
@@ -63,15 +63,15 @@ specs/002-setup-screen/
 ### Source Code (repository root)
 
 ```text
-src/tunedex/
-├── cli.py               # `ui` and plain `tunedex` open the page without a library
+src/groovedex/
+├── cli.py               # `ui` and plain `groovedex` open the page without a library
 ├── setup.py             # missing_programs() and slskd_problem(), used by the questions and the page
 ├── ui.py                # A Site without a library: its state, what it refuses, how it gets one
 └── page/
     ├── page.js          # The setup screen; the fields it shares with Settings
     └── page.css         # Only if the fields of Settings do not fit
 tests/
-├── test_setup.py        # The two shared functions; plain `tunedex` after "no"
+├── test_setup.py        # The two shared functions; plain `groovedex` after "no"
 ├── test_config.py       # Its wrong values become a list that test_page.py uses too
 ├── test_page.py         # Start, state, refusals, saving, the check of slskd
 └── test_accessibility.py  # The names of the buttons, the screen in Node
@@ -84,7 +84,7 @@ README.md, CHANGELOG.md, UI-LEDGER.md
 
 **Start.** `ui_command` passes no library on if none is named or set, and neither `--source` nor `--old` was given.
 `ui.run` and `ui.Site` take `library: Path | None`. If a page without a library runs already, `shown_at` finds an
-empty library, and tunedex opens that page.
+empty library, and groovedex opens that page.
 
 **Without a library.** `Site.library` and what follows from it are `None`. `Handler` lets only the files of the page,
 `/api/state`, `/api/settings` and `/api/slskd` through ([contracts/page.md](./contracts/page.md)). This is one check

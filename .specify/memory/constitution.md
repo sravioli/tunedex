@@ -1,12 +1,12 @@
-# tunedex Constitution
+# groovedex Constitution
 
 ## Core Principles
 
 ### I. Music Is Never Lost (NON-NEGOTIABLE)
 
 - A file that an upgrade, `--force`, a dedupe or a removal takes out of a library MUST go to that
-  library's `.replaced` folder, and `tunedex replaced --restore` MUST be able to put it back.
-- tunedex MUST delete music for good only when the user asks for exactly that and confirms it
+  library's `.replaced` folder, and `groovedex replaced --restore` MUST be able to put it back.
+- groovedex MUST delete music for good only when the user asks for exactly that and confirms it
   (`--yes` counts as the confirmation). No timer or automatic task may do it.
 - An import MUST leave the source files as they were, unless the user chose to move them. Source
   folders deleted from the page MUST go to the trash.
@@ -23,7 +23,7 @@ Rationale: the library is the user's own collection. A wrong tag can be correcte
   implementation of what beets does. beets itself MUST NOT be forked or patched.
 - The beets version MUST stay pinned. An upgrade is a change of its own, with the full test suite run.
 
-Rationale: beets holds years of fixes for messy music files, and tunedex's rules are tuned to it.
+Rationale: beets holds years of fixes for messy music files, and groovedex's rules are tuned to it.
 
 ### III. One Behavior for the CLI and the Page
 
@@ -32,9 +32,9 @@ Rationale: beets holds years of fixes for messy music files, and tunedex's rules
 - A change to a command MUST update every caller in the same change: the page, the systemd timer,
   `qbittorrent-hook.sh`, the README and `docs/`.
 - A renamed or removed command MUST print its replacement for at least one released version.
-- `tunedex import SOURCE --auto --notify` and `tunedex auto` MUST keep working without a prompt.
+- `groovedex import SOURCE --auto --notify` and `groovedex auto` MUST keep working without a prompt.
 
-Rationale: the page is the main way to use tunedex, and it runs the CLI for its tasks.
+Rationale: the page is the main way to use groovedex, and it runs the CLI for its tasks.
 
 ### IV. Every Behavior Change Has a Test
 
@@ -56,11 +56,11 @@ Rationale: imports change real files, so mistakes must show up before they reach
 - Simplicity MUST NOT remove validation of outside input, error handling, accessibility or anything
   that Principle I requires.
 
-Rationale: one person maintains tunedex.
+Rationale: one person maintains groovedex.
 
 ### VI. Accuracy First
 
-- tunedex MUST write or take only what it is sure of by its documented rules: matches, lyrics, covers and
+- groovedex MUST write or take only what it is sure of by its documented rules: matches, lyrics, covers and
   downloaded songs. Without that proof it MUST leave things as they are and say so.
 - A proven result of a lower kind MUST win over a doubtful one of a higher kind. For lyrics: word-synced,
   then line-synced, then plain text, but only lyrics proven to be of that song.

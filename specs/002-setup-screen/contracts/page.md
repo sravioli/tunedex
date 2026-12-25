@@ -1,6 +1,6 @@
 # Contract: the requests of the setup screen
 
-All requests keep the rules of the page: only from this computer and this page, changes with `X-Tunedex: 1`.
+All requests keep the rules of the page: only from this computer and this page, changes with `X-Groovedex: 1`.
 
 ## Without a library
 
@@ -40,7 +40,7 @@ It saves nothing. No answer has the key in it.
 
 | Command, without a library in the settings | Before | Now |
 |---|---|---|
-| `tunedex` without a terminal | Error, code 2 | Opens the page |
-| `tunedex` in a terminal | Offers `setup`; after "no" an error | Offers `setup`; after "no" opens the page |
-| `tunedex ui` | Error, code 2 | Opens the page |
-| `tunedex ui --source DIR` or `--old DIR` | Error, code 2 | The same |
+| `groovedex` without a terminal | Error, code 2 | Opens the page |
+| `groovedex` in a terminal | Offers `setup`; after "no" an error | Offers `setup`; after "no" opens the page |
+| `groovedex ui` | Error, code 2 | Opens the page |
+| `groovedex ui --source DIR` or `--old DIR` | Error, code 2 | The same |

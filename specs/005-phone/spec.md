@@ -52,7 +52,7 @@ The phone is connected by USB. One command brings it up to date.
 **Acceptance Scenarios**:
 
 1. **Given** a connected phone, **When** the person sends the copy, **Then** they see how many files go and how many are deleted, and are asked. Then the new and changed files go, and those that left the copy are deleted.
-2. **Given** music on the phone that tunedex did not put there, **When** the copy is sent, **Then** it stays.
+2. **Given** music on the phone that groovedex did not put there, **When** the copy is sent, **Then** it stays.
 3. **Given** no phone, two phones or one that does not allow it yet, **When** the person sends the copy, **Then** they are told which, and nothing changes.
 4. **Given** a cable that is pulled out, **When** the copy is sent again, **Then** it goes on, and no half song is there under its name.
 
@@ -75,16 +75,16 @@ The phone is connected by USB. One command brings it up to date.
 
 ### Functional Requirements
 
-- **FR-001**: tunedex MUST make a copy of the library in the folder `phone` of the settings, only when asked.
+- **FR-001**: groovedex MUST make a copy of the library in the folder `phone` of the settings, only when asked.
 - **FR-002**: The quality MUST be one of: Opus at 96, 128, 160 (the default), 192 or 256 kbit/s; MP3 at 320 kbit/s; FLAC with 16 bit and at most 48 kHz; the original files.
 - **FR-003**: A lossy file MUST be copied as it is. A FLAC that is 16 bit and at most 48 kHz already MUST be copied as it is for the FLAC quality.
 - **FR-004**: The copy MUST have the tags, lyrics, loudness values and cover of the song. The cover of a song that is encoded is made smaller. A file that is copied stays as it is to the last byte.
 - **FR-005**: A run MUST make only the songs that are new, have changed, or had another quality, and remove those that left the library.
-- **FR-006**: tunedex MUST remove or replace only files that it put there itself, in the folder and on the phone. A song whose name is taken by another file is named, and that file stays.
+- **FR-006**: groovedex MUST remove or replace only files that it put there itself, in the folder and on the phone. A song whose name is taken by another file is named, and that file stays.
 - **FR-007**: A file MUST appear under its name only when it is complete.
 - **FR-008**: The library MUST NOT change by the copy.
 - **FR-009**: `--dry-run` MUST tell the number of songs to make and to remove, and the size to expect.
-- **FR-010**: tunedex MUST make a playlist of the songs added in the last 30 days, one of the 24-bit songs, and one for each genre of the library, when asked for the first time.
+- **FR-010**: groovedex MUST make a playlist of the songs added in the last 30 days, one of the 24-bit songs, and one for each genre of the library, when asked for the first time.
 - **FR-011**: After that they MUST be made current after each import and before each phone copy, until the person deletes them all. The one of the last 30 days stays also when it is empty, so that updating goes on.
 - **FR-012**: The playlists in the library folder MUST be in the copy, with the names of the files there. Songs that are not in the copy are left out.
 - **FR-013**: Sending to the phone MUST ask first, or be told `--yes`.

@@ -37,10 +37,10 @@ the part of the page that is redrawn, gets a list of songs instead of only previ
 ## Structure
 
 ```text
-src/tunedex/ui.py            # `/audio`, `Site.audio_file`, parts, the policy, IDs of songs in the state
-src/tunedex/page/page.js     # The player with a list and with two files, "Play", "Compare"
-src/tunedex/page/index.html  # The switch, the quality, two icons
-src/tunedex/page/page.css
+src/groovedex/ui.py            # `/audio`, `Site.audio_file`, parts, the policy, IDs of songs in the state
+src/groovedex/page/page.js     # The player with a list and with two files, "Play", "Compare"
+src/groovedex/page/index.html  # The switch, the quality, two icons
+src/groovedex/page/page.css
 tests/test_page.py, tests/test_accessibility.py
 README.md, CHANGELOG.md, UI-LEDGER.md
 ```
@@ -62,4 +62,4 @@ A replaced file: "Play" and "Compare" in its row; for an album with one old file
 **Later.** The player is a bar with controls of its own, on the same `<audio>`; the page needs a cover, lyrics and a small height, which the browser's player does not have. `/api/lyrics` takes the
 same query as `/audio`; `formats.timed_lines` makes lines and words with their times of the text in the file. `followLyrics` runs while the lyrics are open and the song plays, by `requestAnimationFrame`. A folder that waits: `/api/songs` lists it, `Site.waiting_folder` guards it, as for its cover.
 
-**Failure.** The `error` of `<audio>` closes the player. The page then asks for `/api/job`: if tunedex does not answer, it says that. Else it names the song.
+**Failure.** The `error` of `<audio>` closes the player. The page then asks for `/api/job`: if groovedex does not answer, it says that. Else it names the song.

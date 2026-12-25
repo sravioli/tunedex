@@ -1,4 +1,4 @@
-"""Say which step of the import each album is at (tunedex/records.py), and which album MusicBrainz gave no answer for."""
+"""Say which step of the import each album is at (groovedex/records.py), and which album MusicBrainz gave no answer for."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from beets.plugins import BeetsPlugin
 from beetsplug._utils.musicbrainz import MusicBrainzAPI
 from requests import RequestException
 
-from tunedex import records
+from groovedex import records
 
 STEPS = {"replaygain": "gain", "fetchart": "cover"}
 
@@ -39,7 +39,7 @@ class AlbumProgressPlugin(BeetsPlugin):
         self.import_stages = [lambda session, task: tell(task, "files")]
 
     def watch_musicbrainz(self) -> None:
-        """beets goes on without an answer, as if there was no match. Say it in the import log, for tunedex/importer.py."""
+        """beets goes on without an answer, as if there was no match. Say it in the import log, for groovedex/importer.py."""
         request = MusicBrainzAPI.request
 
         def watched(api, *args, **options):

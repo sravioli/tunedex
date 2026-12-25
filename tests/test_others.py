@@ -17,9 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import cli, config, others, ui
+from groovedex import cli, config, others, ui
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 KEY = "SECRET-of-the-server"
@@ -88,13 +88,13 @@ def mpd():
 @pytest.fixture
 def run(monkeypatch, capfd):
     """Runs a command here. Returns its code, its records and its text."""
-    def tunedex(*words, stdin="", js=True):
-        monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, words), *(["--json"] if js else [])])
+    def groovedex(*words, stdin="", js=True):
+        monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, words), *(["--json"] if js else [])])
         monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
         code = cli.main() or 0
         out, err = capfd.readouterr()
         return code, [json.loads(line) for line in out.splitlines()] if js else out, err
-    return tunedex
+    return groovedex
 
 
 @pytest.fixture
@@ -180,7 +180,7 @@ def test_a_music_server_that_is_off_is_only_a_note(run, place):
     code, [result], text = run("album", "remove", place.album, "--yes")
     assert code == 0 and result["outcome"] == "ok" and result["data"]["removed"] and not place.album.exists()
     [note] = result["notes"]
-    assert note["kind"] == "server" and "does not answer" in note["text"] and "tunedex server" in note["text"]
+    assert note["kind"] == "server" and "does not answer" in note["text"] and "groovedex server" in note["text"]
     assert KEY not in json.dumps(result) + text and "t=" not in note["text"]
 
 
@@ -188,7 +188,7 @@ def test_an_import_with_a_music_server_that_is_off(place):
     """Row 9 of quickstart.md, as a real process."""
     config.save_user_settings({"server": "mpd", "server_url": "127.0.0.1:9", "server_key": KEY})
     noise(place.tmp / "in/New/1.flac", title="Three", track=1, album="New")
-    done = subprocess.run([*ui.TUNEDEX, "import", str(place.tmp / "in"), "--as-is", "--no-lyrics", "--no-check", "--json"],
+    done = subprocess.run([*ui.GROOVEDEX, "import", str(place.tmp / "in"), "--as-is", "--no-lyrics", "--no-check", "--json"],
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     result = json.loads(done.stdout.splitlines()[-1])
     assert done.returncode == 0 and result["outcome"] == "ok" and len(result["data"]["added"]) == 1

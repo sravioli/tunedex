@@ -15,13 +15,13 @@ Copy an album to `$T/in`. Leave the automatic import off: its timer belongs to t
 
 ## Story 1: the folders
 
-1. `uv run tunedex ui --port 0 </dev/null`: the browser shows the setup screen within 1 second (SC-005), also at
+1. `uv run groovedex ui --port 0 </dev/null`: the browser shows the setup screen within 1 second (SC-005), also at
    `#inbox` and `#settings`.
 2. Library `$T/lib`, source `$T/gone`, Save: the reason stays on the screen, both paths are still there, and there is no
-   `$T/config/tunedex/config.toml`.
+   `$T/config/groovedex/config.toml`.
 3. Source `$T/in`, Save: the Inbox shows the album. Import it. Nothing was restarted.
 4. Stop and start again: the normal page opens.
-5. Without settings again (`rm -r $T/config`), with the screen open: `uv run tunedex config library=$T/lib` in another
+5. Without settings again (`rm -r $T/config`), with the screen open: `uv run groovedex config library=$T/lib` in another
    terminal. The page goes on to the Library within 10 seconds.
 
 ## Story 2: the services

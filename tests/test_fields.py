@@ -1,13 +1,13 @@
-"""The fields that tunedex adds to the beets database (007, foundation)."""
+"""The fields that groovedex adds to the beets database (007, foundation)."""
 
 import sqlite3
 import time
 
 from beets.library import Album, Item, Library
-from test_tunedex import library_item
+from test_groovedex import library_item
 
 from beetsplug.more_tags import CREDITS, MoreTagsPlugin
-from tunedex import fields
+from groovedex import fields
 
 
 def test_ranges_and_order_of_our_fields(tmp_path):

@@ -3,11 +3,11 @@
 import json
 
 import pytest
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import lyrics
-from tunedex.lyrics import providers, tags
-from tunedex.lyrics.proof import INSTRUMENTAL, Found, Song, best, level, names_song, same_text
+from groovedex import lyrics
+from groovedex.lyrics import providers, tags
+from groovedex.lyrics.proof import INSTRUMENTAL, Found, Song, best, level, names_song, same_text
 
 SONG = Song("Psycho", "Muse", "Drones", 60)
 LINES = ["Love it will get you nowhere", "You are on your own", "Lost in the wild tonight", "So come to me my friend now",
@@ -235,7 +235,7 @@ def test_a_server_that_fails_is_left_alone_for_a_while(monkeypatch):
 
 
 def test_credits_of_qq_are_not_sung():
-    from tunedex.lyrics.formats import qrc_to_enhanced_lrc
+    from groovedex.lyrics.formats import qrc_to_enhanced_lrc
     rows = ["CORSO (Explicit) - Tyler, The Creator", "Artist：tyler", "Songs Title：corso", "Lyrics by：Tyler Okonma", "Composed by：Tyler Okonma",
             "作词：Tyler", "Music makes me lose control", "Written in the stars"]
     qrc = "\n".join(f"[{n * 1000 + 5},900]{row}({n * 1000 + 5},900)" for n, row in enumerate(rows))

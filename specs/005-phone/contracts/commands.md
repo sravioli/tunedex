@@ -2,7 +2,7 @@
 
 Exit codes and records as in [001](../../001-cli-engine/contracts/records.md).
 
-## `tunedex phone`
+## `groovedex phone`
 
 | Option | Effect |
 |---|---|
@@ -19,12 +19,12 @@ Exit codes and records as in [001](../../001-cli-engine/contracts/records.md).
 | A song could not be made (problem `not on the phone`), no room, no phone or no `adb`, drive or folder not there, "no" to the question | 1 |
 | No `phone` in the settings, a folder that is refused, the copy of another library (the message says: choose an empty folder), `--push` without `--yes` where nobody can answer. All of these are found before the first song is made | 2 |
 
-## `tunedex playlist --smart`
+## `groovedex playlist --smart`
 
-Makes the smart playlists, and keeps them current from then on. `tunedex playlist CSV` ends with code 2 if the file that it would write is a smart playlist. Not together with a CSV, `--output` or `--name`: code 2. `data`: `files` (names), `dry_run`.
+Makes the smart playlists, and keeps them current from then on. `groovedex playlist CSV` ends with code 2 if the file that it would write is a smart playlist. Not together with a CSV, `--output` or `--name`: code 2. `data`: `files` (names), `dry_run`.
 A file of the person under such a name: it stays, a line says so, and the code is 0.
 
-## `tunedex import` and `tunedex auto`
+## `groovedex import` and `groovedex auto`
 
 After an import that added something, the smart playlists are made current if there are any. A failure there is a line and does not change the code.
 

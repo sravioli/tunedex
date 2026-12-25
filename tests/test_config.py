@@ -1,4 +1,4 @@
-"""The settings file and the folders of tunedex."""
+"""The settings file and the folders of groovedex."""
 
 import io
 import json
@@ -15,11 +15,11 @@ from pathlib import Path
 import pytest
 from beets.library import Item, Library
 
-from tunedex import cli, config, importer
+from groovedex import cli, config, importer
 
 PATHS = """
 import json
-from tunedex import auto, config
+from groovedex import auto, config
 print(json.dumps([str(config.CONFIG_PATH), str(config.organizer_data_dir()), str(auto.unit_dir())]))
 """
 
@@ -33,7 +33,7 @@ def test_folders_of_settings_data_and_units(tmp_path, own):
         env |= {"XDG_CONFIG_HOME": str(settings), "XDG_DATA_HOME": str(data)}
     result = subprocess.run([sys.executable, "-c", PATHS], env=env, capture_output=True, text=True, check=True)
     assert json.loads(result.stdout) == [
-        str(settings / "tunedex" / "config.toml"), str(data / "tunedex"), str(settings / "systemd" / "user")]
+        str(settings / "groovedex" / "config.toml"), str(data / "groovedex"), str(settings / "systemd" / "user")]
 
 
 def test_where_songs_and_covers_come_from():
@@ -76,11 +76,11 @@ library = "no"  # not ours
 
 @pytest.fixture
 def person(tmp_path, monkeypatch, capfd):
-    """Runs `tunedex config`. Returns its code, its output and its errors."""
+    """Runs `groovedex config`. Returns its code, its output and its errors."""
     (tmp_path / "in").mkdir()
 
     def run(*words, stdin=""):
-        monkeypatch.setattr(sys, "argv", ["tunedex", "config", *words])
+        monkeypatch.setattr(sys, "argv", ["groovedex", "config", *words])
         monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
         code = cli.main()
         return code, *capfd.readouterr()
@@ -193,7 +193,7 @@ def test_no_command_shows_a_key(tmp_path, key):
     config.CONFIG_PATH.parent.mkdir(parents=True)
 
     def said(command: str) -> str:
-        run = subprocess.run([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *command.format(tmp=tmp_path).split()],
+        run = subprocess.run([sys.executable, "-c", "import sys; from groovedex.cli import main; sys.exit(main())", *command.format(tmp=tmp_path).split()],
                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         return run.stdout + run.stderr
     try:
@@ -219,7 +219,7 @@ def test_no_command_shows_a_key(tmp_path, key):
 
 
 def test_an_error_of_genius_does_not_show_the_token(tmp_path, monkeypatch, capfd):
-    from tunedex.lyrics import providers
+    from groovedex.lyrics import providers
     config.save_user_settings({"genius_token": "SECRET"})
     token = config.user_setting("genius_token")
 
@@ -307,7 +307,7 @@ def test_the_other_services(person):
 
 def test_the_page_cannot_set_the_player(person):
     """It is a command: any page in the browser that got through would start programs."""
-    from tunedex import ui
+    from groovedex import ui
     site = ui.Site(None, [], None)
     with pytest.raises(ValueError, match="only the terminal"):
         site.save_settings({"keep": "clean", "player": "rm -rf /"})

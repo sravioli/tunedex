@@ -1,20 +1,20 @@
 # Configuration
 
-The settings are in `~/.config/tunedex/config.toml`. You can change them in three ways:
+The settings are in `~/.config/groovedex/config.toml`. You can change them in three ways:
 
-- `tunedex setup` asks for the folders and the services, and names the helper programs that are missing. Enter keeps a
+- `groovedex setup` asks for the folders and the services, and names the helper programs that are missing. Enter keeps a
   value, and `-` removes it. Setup saves only at the end, so Ctrl+C changes nothing.
-- `tunedex config` shows all settings, or changes them.
+- `groovedex config` shows all settings, or changes them.
 - Settings on the page does the same, with the same checks. The comments in the file stay, and the open page shows a
   change that you make in the terminal.
 
 ```sh
-tunedex config library=~/Music/flac source=~/slsk/verified source=/mnt/usb/music # saves all, or none
-tunedex config keep=          # removes the setting
-tunedex config genius_token=- # asks for the key: other programs can read what you type in a command
+groovedex config library=~/Music/flac source=~/slsk/verified source=/mnt/usb/music # saves all, or none
+groovedex config keep=          # removes the setting
+groovedex config genius_token=- # asks for the key: other programs can read what you type in a command
 ```
 
-tunedex downloads from [Soulseek](soulseek.md) through a separate program, slskd. On the page's setup screen, "Check
+groovedex downloads from [Soulseek](soulseek.md) through a separate program, slskd. On the page's setup screen, "Check
 slskd" tries its address and key before you save.
 
 ## Settings
@@ -42,7 +42,7 @@ slskd" tries its address and key before you save.
 | `server_key`        | Your password, API key or token there.                                                                                                                                     |
 | `player`            | The command that ["Open in player"](services.md#your-own-player) starts. The default is `xdg-open`. The page cannot change it.                                             |
 | `artist_pictures`   | `yes`: show [pictures of the artists](services.md#pictures) in Library.                                                                                                    |
-| `acoustid_key`      | Your own API key of [AcoustID](services.md#acoustid), for `tunedex share acoustid`.                                                                                        |
+| `acoustid_key`      | Your own API key of [AcoustID](services.md#acoustid), for `groovedex share acoustid`.                                                                                      |
 | `setlist_key`       | Your key of setlist.fm, for [playlists of concerts](playlists.md#playlists-of-concerts).                                                                                   |
 | `translator_key`    | Your key of Microsoft Translator, for [translated lyrics](services.md#translated-lyrics).                                                                                  |
 | `translate_to`      | The code of the language to translate to, such as `en`, `it` or `pt-BR`.                                                                                                   |
@@ -66,5 +66,5 @@ prefer = "deluxe"
 Create a free API client at <https://genius.com/api-clients>, and copy its "client access token":
 
 ```sh
-tunedex config genius_token=-
+groovedex config genius_token=-
 ```

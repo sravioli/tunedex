@@ -10,7 +10,7 @@ from beets.library import Item, Library
 from mediafile import MediaFile
 
 from beetsplug import more_tags
-from tunedex import albums, config
+from groovedex import albums, config
 
 
 def said(kind: str, name: str, *attributes: str) -> dict:

@@ -12,7 +12,7 @@
 
 ### User Story 1 - Hear a song of the library (Priority: P1)
 
-The person looks at an album and wants to hear a song, or the whole album, without another program. Also a song that tunedex calls suspect: the spectrum says
+The person looks at an album and wants to hear a song, or the whole album, without another program. Also a song that groovedex calls suspect: the spectrum says
 where the sound stops, the ear says whether that matters.
 
 **Why this priority**: the page asks "Is this song fine?" and gives no way to hear it.
@@ -66,7 +66,7 @@ A better copy has replaced a song. Before the person deletes the old file for go
 - **FR-003**: The page MUST have one player for songs and previews. It MUST stay, and go on, while the person uses the page or the page is redrawn.
 - **FR-004**: The person MUST be able to pause, to go to any position, to go to the next song and to close the player, also with the keyboard alone, whose focus MUST NOT get lost by it. A screen reader MUST hear which song plays.
 - **FR-005**: The page MUST play the file as it is, without converting it and without changing it.
-- **FR-006**: tunedex MUST give out only songs of the library, files in its folder of replaced files and songs of the folders that wait (FR-010), only to this page, and only on this computer. A name that points elsewhere MUST be refused.
+- **FR-006**: groovedex MUST give out only songs of the library, files in its folder of replaced files and songs of the folders that wait (FR-010), only to this page, and only on this computer. A name that points elsewhere MUST be refused.
 - **FR-007**: If a file cannot be played, the page MUST say which one, and MUST NOT go on to the next one in silence.
 - **FR-008**: "Compare" MUST be there for each replaced file whose song is in the library, MUST name which of the two plays and its quality, and MUST switch at the same position.
 - **FR-009**: Listening MUST NOT write anything: no count of plays, no history.
@@ -84,12 +84,12 @@ A better copy has replaced a song. Before the person deletes the old file for go
 ## Success Criteria
 
 - **SC-001**: A song of 250 MB begins within 1 second of the press, and within 1 second after a jump to its middle.
-- **SC-002**: tunedex needs less than 20 MB of memory more while such a song plays.
+- **SC-002**: groovedex needs less than 20 MB of memory more while such a song plays.
 - **SC-003**: After "Switch", the position differs by less than half a second.
 - **SC-004**: Every request for a file that is neither a song of the library nor a replaced file is refused.
 
 ## Assumptions
 
-- The browser plays FLAC, MP3, Opus, Vorbis, WAV and AAC. Not all play ALAC, AIFF, APE, WavPack and WMA. tunedex does not convert them for this.
-- The two files of a comparison may differ in loudness or begin a little earlier. tunedex evens out neither.
+- The browser plays FLAC, MP3, Opus, Vorbis, WAV and AAC. Not all play ALAC, AIFF, APE, WavPack and WMA. groovedex does not convert them for this.
+- The two files of a comparison may differ in loudness or begin a little earlier. groovedex evens out neither.
 - Songs in the Inbox are not part of this: they belong to no album yet.

@@ -12,9 +12,9 @@ import requests
 from beets.library import Item
 from mediafile import MediaFile
 from PIL import Image
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import albums, config, covers, fields, records, replaced
+from groovedex import albums, config, covers, fields, records, replaced
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -152,12 +152,12 @@ def test_a_removed_album_comes_back_with_its_cover(world):
 
 
 def test_beets_still_has_the_sources_that_we_list():
-    """`sources` is internal to fetchart. If this fails after an update of beets, `tunedex album cover` finds nothing."""
+    """`sources` is internal to fetchart. If this fails after an update of beets, `groovedex album cover` finds nothing."""
     import subprocess
     import sys
     code = """
 from pathlib import Path
-from tunedex import covers
+from groovedex import covers
 plugin = covers.fetcher(Path("/tmp/none/lib"), Path("/tmp/none/x.db"))
 print(*dict.fromkeys(source.ID for source in plugin.sources), all(callable(source.get) and callable(source.fetch_image) and source.NAME for source in plugin.sources))"""
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)

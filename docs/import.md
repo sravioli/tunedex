@@ -1,7 +1,7 @@
 # Import
 
 ```sh
-tunedex import SOURCE
+groovedex import SOURCE
 ```
 
 SOURCE is one of these:
@@ -11,13 +11,13 @@ SOURCE is one of these:
 - one album folder
 - one song, or [a zip](#zips)
 
-tunedex copies the files and does not change the source, so torrents keep seeding. It skips the album folders that are
+groovedex copies the files and does not change the source, so torrents keep seeding. It skips the album folders that are
 still downloading (with `.!qB`, `.part` or `.crdownload` files).
 
-At the end of a run, tunedex lists the albums that it skipped and checks the new songs.
+At the end of a run, groovedex lists the albums that it skipped and checks the new songs.
 
 A second run changes nothing, unless a new copy of a song has better quality. That copy then replaces the old one.
-tunedex compares the bit depth, then the sample rate, then the bitrate. The old file goes to
+groovedex compares the bit depth, then the sample rate, then the bitrate. The old file goes to
 the `.replaced` folder of the library, and [you can put it back](library.md#undo).
 
 ## Options
@@ -46,42 +46,42 @@ Some options do more than the table says:
 - `--force` also gets the lyrics, genres and ReplayGain again. The old files go to the `.replaced` folder, as with
   upgrades.
 - `--partial` is for songs that you downloaded from a playlist, for example. The songs that are not there do not count
-  against the match. At the end, tunedex lists the songs that are missing from each album it added.
+  against the match. At the end, groovedex lists the songs that are missing from each album it added.
 - `--also` lets a song in one source folder complete an album in the other.
 - `--release` needs `--only` when SOURCE has more than one album. With `--dry-run`, it shows what the import would do.
 
 ### Skipped albums
 
-A match is sure if beets rates it as strong: the folder fits one MusicBrainz release closely. With `--auto`, tunedex
+A match is sure if beets rates it as strong: the folder fits one MusicBrainz release closely. With `--auto`, groovedex
 skips the albums without a sure match.
 
-`tunedex import --skipped` asks about each album that earlier imports skipped. It leaves out those that you imported
+`groovedex import --skipped` asks about each album that earlier imports skipped. It leaves out those that you imported
 since then. With `--list`, it only lists the albums.
 
 It takes the same options, except `--auto`, `--notify`, `--also`, `--only`, `--release` and `--as-is`.
 
 ### Damaged songs
 
-Before an import, tunedex decodes the songs of the folders that it will import. If a song is damaged, for example cut off,
-the whole folder stays out, and tunedex names the song. The Inbox lists the folder under "Damaged". The other folders are
+Before an import, groovedex decodes the songs of the folders that it will import. If a song is damaged, for example cut off,
+the whole folder stays out, and groovedex names the song. The Inbox lists the folder under "Damaged". The other folders are
 imported.
 
 Put a good copy of the song in the folder, and the next import takes it. To import the folder as it is, use `--damaged`, or
-"Import anyway" on the page. tunedex remembers the result, so it does not decode the same files again.
+"Import anyway" on the page. groovedex remembers the result, so it does not decode the same files again.
 
 ### Songs of several albums in one folder
 
-With `--by-tags`, tunedex sorts the songs of a folder by the artist and album in their tags, and looks for the match of
+With `--by-tags`, groovedex sorts the songs of a folder by the artist and album in their tags, and looks for the match of
 each album. The Inbox offers "Import by the album tags" for such folders. If the folder has only some songs of each album,
 use `--partial` too: without it, missing songs make a match unsure. Albums without a sure match keep the folder in the
 Inbox. Logs and booklets stay in the source, because nobody knows whose they are. You cannot use it with `--release`.
 
 ### Zips
 
-A zip with songs in a source folder is in the Inbox like a folder. tunedex unpacks it into its own data folder for the time
+A zip with songs in a source folder is in the Inbox like a folder. groovedex unpacks it into its own data folder for the time
 of the import. The zip stays as it is, also with `--move`, and is not offered again.
 
-tunedex unpacks only songs, pictures and texts. It refuses the whole zip, and says why, in these cases:
+groovedex unpacks only songs, pictures and texts. It refuses the whole zip, and says why, in these cases:
 
 - A file in it would go to another folder, or is a link.
 - It is encrypted or broken.
@@ -112,30 +112,30 @@ Besides the usual tags, an import writes the credits that MusicBrainz has for th
 It also writes the IDs of the release at Discogs, Bandcamp, Spotify, Deezer and Tidal. For many songs, MusicBrainz lacks
 some of these.
 
-tunedex does not write the BPM, key and mood, because the free sources only estimate them and are often wrong.
+groovedex does not write the BPM, key and mood, because the free sources only estimate them and are often wrong.
 
 ### Get the tags again
 
-`tunedex tags` gets the tags of all your albums from MusicBrainz again. `tunedex tags FOLDER` does so for one album, and
+`groovedex tags` gets the tags of all your albums from MusicBrainz again. `groovedex tags FOLDER` does so for one album, and
 `--dry-run` says what would change.
 
 On the page, use "Get tags" in Library, under Maintenance. For one album, use "Get tags again" in its "More" menu.
 
-What you [changed with tunedex](library.md#correct-by-hand) stays, and so do lyrics, covers and folders. Changes that you made with
-another program are replaced, unless tunedex took them over (`tunedex tags --from-files --yes`). A song that is
+What you [changed with groovedex](library.md#correct-by-hand) stays, and so do lyrics, covers and folders. Changes that you made with
+another program are replaced, unless groovedex took them over (`groovedex tags --from-files --yes`). A song that is
 tagged as another edition than its album gets the tags of the album's edition.
 
 ## Lyrics
 
-tunedex writes lyrics only if they are sure to be those of the song. They are sure in one of these cases:
+groovedex writes lyrics only if they are sure to be those of the song. They are sure in one of these cases:
 
 - Two independent sources have the same text, and one of them names that recording (title, artist, version and length).
 - Only one source has the song, and it names the recording.
 
-Of the sure lyrics, tunedex takes those with the best timing: for each word, then for each line, then plain text. It
+Of the sure lyrics, groovedex takes those with the best timing: for each word, then for each line, then plain text. It
 drops a better timing that no source confirms. It never writes censored lyrics ("f\*\*\*").
 
-tunedex asks these sources:
+groovedex asks these sources:
 
 - Deezer and KuGou, through lrcmux
 - LRCLIB
@@ -152,39 +152,39 @@ are wrong. `--force` searches again for songs that have lyrics, but never takes 
 ### Songs of one album in several folders
 
 Some songs of an album can be in another folder, such as `Deftones (2003)/07 - Battle-Axe.flac` next to
-`(2003) Deftones/`. tunedex then imports the largest folder as the album. After that, it matches the other folders
+`(2003) Deftones/`. groovedex then imports the largest folder as the album. After that, it matches the other folders
 against the same MusicBrainz release and adds their songs. It recognizes the folders by their artist and album tags.
 
 This also works later: a folder with songs that an album of your library lacks goes into that album. If the album itself
-is not in your library yet, the songs wait, and `tunedex import --skipped` offers them again.
+is not in your library yet, the songs wait, and `groovedex import --skipped` offers them again.
 
-The folder can hold another copy of a song that the album has (same title, version and length). tunedex then does not
+The folder can hold another copy of a song that the album has (same title, version and length). groovedex then does not
 ask you to choose, whatever edition the tags name.
 
 ### Loose songs
 
 A song beside album folders is in the Inbox by itself. If its tags name an album that is there too, or one of your library
-that lacks it, it goes into that album. If not, tunedex imports it as the release that it belongs to, such as its single.
+that lacks it, it goes into that album. If not, groovedex imports it as the release that it belongs to, such as its single.
 
 ### Songs tagged as a single
 
 A song that was downloaded alone often carries the name of its single instead of the album. When an album of the same
-artist lacks songs, tunedex asks MusicBrainz for their titles. A song with the same title, version and length goes into
+artist lacks songs, groovedex asks MusicBrainz for their titles. A song with the same title, version and length goes into
 the album. A single with a B-side stays a release of its own.
 
 ### Albums with the same name
 
-Two albums with the same artist and name stay apart (Weezer has several). tunedex tells them apart by MusicBrainz's
+Two albums with the same artist and name stay apart (Weezer has several). groovedex tells them apart by MusicBrainz's
 release group. For files without one, other songs at the same track numbers mean another album.
 
 ### Folders that get more songs
 
-When a folder gets more songs after its import, tunedex imports it again, for the new songs only. For a folder
-that a version without this feature imported, tunedex records the songs that are in it now.
+When a folder gets more songs after its import, groovedex imports it again, for the new songs only. For a folder
+that a version without this feature imported, groovedex records the songs that are in it now.
 
 ## Automatic import
 
-`tunedex auto --on`, or the switch in Settings, starts a systemd user timer. `tunedex auto --off` stops it.
+`groovedex auto --on`, or the switch in Settings, starts a systemd user timer. `groovedex auto --off` stops it.
 
 Every 5 minutes, the timer imports folders from `source` into `library`, like `import --auto`. Both are
 [settings](configuration.md).
@@ -198,7 +198,7 @@ The Inbox of [the page](page.md) says when each folder will be imported. "Past i
 imports with their logs, as long as systemd keeps those. To read the log in a terminal:
 
 ```sh
-journalctl --user -u tunedex-auto
+journalctl --user -u groovedex-auto
 ```
 
 ## qBittorrent
@@ -207,20 +207,20 @@ qBittorrent can start an import when a torrent finishes:
 
 1. Go to Tools → Options → Downloads.
 2. Select "Run external program on torrent finished".
-3. Type this command, where `/path/to/tunedex` is your checkout of tunedex:
+3. Type this command, where `/path/to/groovedex` is your checkout of groovedex:
 
    ```sh
-   /path/to/tunedex/qbittorrent-hook.sh "%L" "%F"
+   /path/to/groovedex/qbittorrent-hook.sh "%L" "%F"
    ```
 
-4. In the same tab, select "Append .!qB extension to incomplete files", so that tunedex never imports a half-downloaded
+4. In the same tab, select "Append .!qB extension to incomplete files", so that groovedex never imports a half-downloaded
    album.
 
 The hook imports each finished torrent of the `music` category with `--auto`, and ignores the others. To use another
-category, set `TUNEDEX_CATEGORY`.
+category, set `GROOVEDEX_CATEGORY`.
 
-The output goes to `~/.local/share/tunedex/hook.log`, and a desktop notification sums it up. If the hook
-skips albums without a sure match, run `tunedex import --skipped` to choose their matches.
+The output goes to `~/.local/share/groovedex/hook.log`, and a desktop notification sums it up. If the hook
+skips albums without a sure match, run `groovedex import --skipped` to choose their matches.
 
 When two torrents finish together, the second import waits for the first. The hook does not import a torrent of a single
 file (not a folder), but writes a line about it to the log.

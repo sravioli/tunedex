@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from tunedex import ui
+from groovedex import ui
 
 BROWSER = next(filter(None, map(shutil.which, ("chromium", "chromium-browser", "google-chrome"))), None)
 pytestmark = pytest.mark.skipif(not BROWSER, reason="needs Chromium")

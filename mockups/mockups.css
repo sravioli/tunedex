@@ -1,6 +1,6 @@
 /* Only what the page does not have yet. The rest comes from the page's own styles. */
-@font-face{font-family:Geist;src:url(../src/tunedex/page/vendor/geist.woff2) format("woff2");font-weight:100 900}
-@font-face{font-family:"Geist Mono";src:url(../src/tunedex/page/vendor/geist-mono.woff2) format("woff2");font-weight:100 900}
+@font-face{font-family:Geist;src:url(../src/groovedex/page/vendor/geist.woff2) format("woff2");font-weight:100 900}
+@font-face{font-family:"Geist Mono";src:url(../src/groovedex/page/vendor/geist-mono.woff2) format("woff2");font-weight:100 900}
 #root{display:contents}
 
 .menu{position:relative}

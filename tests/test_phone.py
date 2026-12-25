@@ -16,7 +16,7 @@ from mediafile import Image as Picture
 from mediafile import MediaFile
 from PIL import Image
 
-from tunedex import cli, config, phone, playlist
+from groovedex import cli, config, phone, playlist
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -61,7 +61,7 @@ def world(tmp_path, monkeypatch, sounds, capfd):
         return path
 
     def run(*words) -> tuple[int, str, dict]:
-        monkeypatch.setattr(sys, "argv", ["tunedex", "phone", *words, "--json"])
+        monkeypatch.setattr(sys, "argv", ["groovedex", "phone", *words, "--json"])
         capfd.readouterr()
         try:
             code = cli.main() or 0
@@ -171,7 +171,7 @@ def test_files_of_the_person_stay(world):
     (world.to / "Low/A.opus").write_text("mine")
     (world.to / "photo.jpg").write_text("mine")
     code, said, data = world.run()
-    assert code == 1 and "Low/A.opus is not of tunedex" in said and sorted(data["made"]) == ["Low/B.flac", "Low/C.mp3"]
+    assert code == 1 and "Low/A.opus is not of groovedex" in said and sorted(data["made"]) == ["Low/B.flac", "Low/C.mp3"]
     assert (world.to / "Low/A.opus").read_text() == (world.to / "photo.jpg").read_text() == "mine"
     for item in world.library().items():
         item.remove()
@@ -335,7 +335,7 @@ def test_names_that_differ_only_in_case(world):
     item.store()
     (world.root / "mix.m3u8").write_text("#EXTM3U\nLow/A.flac\n")
     code, said, _ = world.run()
-    assert code == 1 and "LOW/C.mp3 is not of tunedex" in said and (world.to / "LOW/C.mp3").read_text() == "mine" and "mix.m3u8" in world.there()
+    assert code == 1 and "LOW/C.mp3 is not of groovedex" in said and (world.to / "LOW/C.mp3").read_text() == "mine" and "mix.m3u8" in world.there()
     (world.to / "LOW/C.mp3").unlink()
     (world.root / "mix.m3u8").rename(world.root / "Mix.m3u8")
     assert world.run()[0] == 0 and world.there() == {"Low/A.opus", "Low/B.opus", "LOW/C.mp3", "Mix.m3u8"}
@@ -377,10 +377,10 @@ def test_a_dry_run_changes_nothing(world):
 
 
 def test_two_at_once(world):
-    code = "import sys; from tunedex import cli; sys.argv = ['tunedex', 'phone']; sys.exit(cli.main())"
-    from tunedex.phone import one_at_a_time
+    code = "import sys; from groovedex import cli; sys.argv = ['groovedex', 'phone']; sys.exit(cli.main())"
+    from groovedex.phone import one_at_a_time
     with one_at_a_time(world.db):
-        config_home = world.to.parent / "xdg/tunedex"
+        config_home = world.to.parent / "xdg/groovedex"
         config_home.mkdir(parents=True)
         shutil.copy(config.CONFIG_PATH, config_home / "config.toml")
         other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, env=os.environ | {"XDG_CONFIG_HOME": str(config_home.parent)})
@@ -412,7 +412,7 @@ def test_the_playlists_of_the_library(world):
     (world.root / "Theirs.m3u8").write_text("#EXTM3U\nLow/B.flac\n")
     (world.to / "Theirs.m3u8").write_text("mine")
     code, said, _ = world.run()
-    assert code == 0 and "Theirs.m3u8 is not of tunedex" in said and (world.to / "Theirs.m3u8").read_text() == "mine"
+    assert code == 0 and "Theirs.m3u8 is not of groovedex" in said and (world.to / "Theirs.m3u8").read_text() == "mine"
     assert (world.to / "Mine.m3u8").read_text() == "#EXTM3U\n#PLAYLIST:Mine\n#EXTINF:1,Low - A\nLow/A.opus\n#EXTINF:1,Low - C\nLow/C.mp3\n"
     assert (world.to / "What-.m3u8").read_text() == "#EXTM3U\nLow/B.opus\n"
     (world.root / "Mine.m3u8").unlink()
@@ -524,7 +524,7 @@ def test_a_file_of_the_person_on_the_phone(world, cable):
     (cable.on / "low").mkdir(parents=True)
     (cable.on / "low/a.opus").write_text("mine")  # A phone knows no upper and lower case.
     code, said, data = cable.send()
-    assert code == 1 and "is not of tunedex" in said and data["sent"] == 2 and (cable.on / "low/a.opus").read_text() == "mine" and not (cable.on / "Low/A.opus").exists()
+    assert code == 1 and "is not of groovedex" in said and data["sent"] == 2 and (cable.on / "low/a.opus").read_text() == "mine" and not (cable.on / "Low/A.opus").exists()
 
 
 @pytest.mark.parametrize(("devices", "word"), [("", "no phone"), ("A\tdevice\nB\tdevice\n", "more than one"), ("A\tunauthorized\n", "does not allow"), ("A\toffline\n", "no phone")])

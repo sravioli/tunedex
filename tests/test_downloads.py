@@ -12,9 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from beets.library import Item, Library
 
-from tunedex import cli, config, discography, fingerprint, hires, missing, soulseek, ui
-from tunedex.playlist import Wanted
-from tunedex.soulseek import Copy
+from groovedex import cli, config, discography, fingerprint, hires, missing, soulseek, ui
+from groovedex.playlist import Wanted
+from groovedex.soulseek import Copy
 
 GROUP = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
 
@@ -130,7 +130,7 @@ def test_daily_search_keeps_the_songs_of_a_list_of_your_own(slskd, library, tmp_
     root, db, source = library
     mine = tmp_path / "mine.csv"  # Not the missing.csv of the page.
     mine.write_text('"Track Name","Artist Name(s)","Album Name","Duration (ms)"\n"Fillip","Muse","Showbiz","200000"\n"Uno","Muse","Showbiz","200000"\n')
-    monkeypatch.setattr(sys, "argv", ["tunedex", "download", "--from", str(mine), "--library", str(root)])
+    monkeypatch.setattr(sys, "argv", ["groovedex", "download", "--from", str(mine), "--library", str(root)])
     cli.main()
     a_day_later(db)
     slskd.searches.clear()
@@ -168,11 +168,11 @@ def test_acoustid_cannot_hang(monkeypatch, tmp_path):
 def test_musicbrainz_is_told_who_asks():
     discography._api.cache_clear()
     agent = discography._api().session.headers["User-Agent"]
-    assert agent.startswith("tunedex/") and "@" not in agent
+    assert agent.startswith("groovedex/") and "@" not in agent
 
 
 def person_runs(monkeypatch, *words) -> int:
-    monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, words)])
+    monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, words)])
     return cli.main()
 
 
@@ -200,7 +200,7 @@ def missing_songs(monkeypatch, *titles, error=""):
 def test_one_list_of_missing_songs(slskd, library, tmp_path, monkeypatch, capsys):
     root, db, source = library
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "missing.csv").write_text("mine")  # Not tunedex's, though it has that name.
+    (tmp_path / "missing.csv").write_text("mine")  # Not groovedex's, though it has that name.
     ours = config.missing_list(db)
     assert person_runs(monkeypatch, "download", "--only=x", "--library", root) == 2  # Nobody has looked yet.
     missing_songs(monkeypatch, "Fillip", "Falling")
@@ -242,7 +242,7 @@ def test_an_artist_that_was_opened_is_remembered(library, monkeypatch, capsys):
 @pytest.fixture
 def lacks_two(slskd, library, monkeypatch):
     """A library that lacks two songs, and somebody at the terminal who answers with the last of `answers`."""
-    from tunedex import ask
+    from groovedex import ask
     root, db, _ = library
     config.save_user_settings({"library": str(root), "slskd_key": "k"})
     missing_songs(monkeypatch, "Fillip", "Falling")

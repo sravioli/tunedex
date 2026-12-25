@@ -15,15 +15,15 @@ from types import SimpleNamespace
 import pytest
 from beets.library import Item, Library
 from mediafile import MediaFile
-from test_tunedex import flac, noise, real_import
+from test_groovedex import flac, noise, real_import
 
-from tunedex import albums, auto, backup, config, dedupe, importer, notify, replaced
+from groovedex import albums, auto, backup, config, dedupe, importer, notify, replaced
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
 
-def tunedex(*arguments, **options) -> subprocess.Popen:
-    return subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, arguments)],
+def groovedex(*arguments, **options) -> subprocess.Popen:
+    return subprocess.Popen([sys.executable, "-c", "import sys; from groovedex.cli import main; sys.exit(main())", *map(str, arguments)],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL, **options)
 
 
@@ -83,7 +83,7 @@ def everything(*folders: Path) -> dict[str, bytes]:
 @pytest.mark.parametrize("command", ["remove", "rematch", "replaced --restore", "replaced --delete", "backup --restore", "lyrics", "playlist",
                                      "playlist, new"])
 def test_a_dry_run_changes_nothing(shelf, tmp_path, monkeypatch, capsys, command):
-    from tunedex import cli, lyrics
+    from groovedex import cli, lyrics
     root, db, folder = shelf
     data = config.organizer_data_dir()
     backup.run(root, db, tmp_path / "old.zip", None)
@@ -110,7 +110,7 @@ def test_a_dry_run_changes_nothing(shelf, tmp_path, monkeypatch, capsys, command
              "replaced --delete": ["replaced", "--delete", old], "backup --restore": ["backup", "--restore", tmp_path / "old.zip"],
              "lyrics": ["lyrics"], "playlist": ["playlist", tmp_path / "Mine.csv"], "playlist, new": ["playlist", tmp_path / "Mine.csv"]}[command]
     config.save_user_settings({"library": str(root)})
-    monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, words), "--dry-run"])  # Without --yes, and nobody can answer.
+    monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, words), "--dry-run"])  # Without --yes, and nobody can answer.
     before = everything(root, tmp_path, data)
     assert cli.main() == 0, capsys.readouterr()
     assert everything(root, tmp_path, data) == before
@@ -123,7 +123,7 @@ def test_a_dry_run_finds_what_would_fail(shelf, tmp_path):
     root, db, folder = shelf
     data = config.organizer_data_dir()
     (tmp_path / "bad.zip").write_text("no zip")
-    with pytest.raises(ValueError, match="not a tunedex backup"):
+    with pytest.raises(ValueError, match="not a groovedex backup"):
         backup.run(root, db, None, tmp_path / "bad.zip", dry_run=True)
     for restore, delete in (([Path("gone")], []), ([], [Path("gone")])):
         with pytest.raises(ValueError, match="no replaced files"):
@@ -143,7 +143,7 @@ def test_nothing_changes_while_the_drive_is_not_there(shelf, tmp_path, command):
     root.mkdir()
     flac(tmp_path / "in/Other/01.flac", 44100, title="Other", track=1)
     flac(old := replaced.replaced_dir(db) / "Old/1.flac", 44100, title="Old", track=1)
-    run = tunedex(*(part.format(folder=folder, root=root, source=tmp_path / "in") for part in command))
+    run = groovedex(*(part.format(folder=folder, root=root, source=tmp_path / "in") for part in command))
     output = run.communicate(timeout=60)[0]
     assert run.returncode == 1 and "drive" in output, output
     assert count(db, root) == 2 and not list(root.iterdir()) and old.exists()
@@ -259,7 +259,7 @@ def test_a_stop_by_the_system_is_like_ctrl_c(tmp_path, name):
         time.sleep(0.02)
     run.send_signal(getattr(signal, name))
     time.sleep(0.05)
-    run.send_signal(signal.SIGTERM)  # systemd and tunedex both send it.
+    run.send_signal(signal.SIGTERM)  # systemd and groovedex both send it.
     try:
         output = run.communicate(timeout=20)[0]
     finally:
@@ -269,7 +269,7 @@ def test_a_stop_by_the_system_is_like_ctrl_c(tmp_path, name):
 
 
 def test_run_beets_passes_the_stop_on(tmp_path):
-    """Only tunedex gets the signal: the program it waits for must end by itself, and the code is 130."""
+    """Only groovedex gets the signal: the program it waits for must end by itself, and the code is 130."""
     clean, ready = tmp_path / "clean", tmp_path / "ready"
     child, parent = tmp_path / "child.py", tmp_path / "parent.py"
     child.write_text(f"""
@@ -284,9 +284,9 @@ time.sleep(10)
 """)
     parent.write_text(f"""
 import sys
-from tunedex import cli, config
+from groovedex import cli, config
 cli.command("beets", "")(lambda: config.run_beets([sys.executable, {str(child)!r}]))
-sys.argv = ["tunedex", "beets"]
+sys.argv = ["groovedex", "beets"]
 sys.exit(cli.main())
 """)
     run = subprocess.Popen([sys.executable, parent], stderr=subprocess.DEVNULL)
@@ -348,7 +348,7 @@ def test_backup_has_the_record_of_the_replaced_files(shelf, tmp_path):
 
 @needs_ffmpeg
 def test_a_video_named_like_a_song_is_left_out(tmp_path, capsys):
-    from tunedex import check, scan, strays
+    from groovedex import check, scan, strays
     folder = tmp_path / "A"
     noise(folder / "1.flac", title="One", track=1)
     cover = tmp_path / "cover.png"
@@ -413,7 +413,7 @@ def test_a_source_that_is_not_there(shelf, tmp_path):
     config.save_user_settings({"library": str(root), "source": str(tmp_path / "gone")})
     before = everything(root, config.organizer_data_dir())
     for command in (["auto"], ["import", tmp_path / "gone", "--auto"], ["inbox"]):
-        run = tunedex(*command)
+        run = groovedex(*command)
         output = run.communicate(timeout=60)[0]
         assert run.returncode in (1, 2) and str(tmp_path / "gone") in output and "Traceback" not in output, output
     assert everything(root, config.organizer_data_dir()) == before
@@ -445,7 +445,7 @@ def test_a_killed_import_goes_on(tmp_path, both):
     """`both`: beets too, as when the power fails. Otherwise beets still works, and the next import must wait for it."""
     command = many(tmp_path)
     before = everything(tmp_path / "in")
-    run = subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, command), "--json"],
+    run = subprocess.Popen([sys.executable, "-c", "import sys; from groovedex.cli import main; sys.exit(main())", *map(str, command), "--json"],
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, start_new_session=True)
     lines = []
     while (line := run.stdout.readline()) and '"step": "done"' not in line:
@@ -454,7 +454,7 @@ def test_a_killed_import_goes_on(tmp_path, both):
     [beets] = map(int, Path(f"/proc/{run.pid}/task/{run.pid}/children").read_text().split())
     os.kill(beets, signal.SIGSTOP)  # So that it is still there, whatever this computer does meanwhile.
     (os.killpg if both else os.kill)(run.pid, signal.SIGKILL)
-    second = tunedex(*command)
+    second = groovedex(*command)
     output = second.stdout.readline()
     if not both:
         while "Waiting for another" not in output and (more := second.stdout.readline()):
@@ -477,12 +477,12 @@ def small_disk(size: int):
 def test_an_import_to_a_full_disk(tmp_path):
     command = many(tmp_path, 2)
     before = everything(tmp_path / "in")
-    run = tunedex(*command, "--json", **small_disk(500_000))
+    run = groovedex(*command, "--json", **small_disk(500_000))
     output = run.communicate(timeout=60)[0]
     assert run.returncode == 1 and "Traceback" not in output and '"outcome": "ok"' not in output, output
     assert '"problem": "not imported"' in output and not list((tmp_path / "lib").rglob("*.flac")), output
     assert everything(tmp_path / "in") == before
-    run = tunedex(*command)
+    run = groovedex(*command)
     output = run.communicate(timeout=60)[0]
     assert run.returncode == 0 and imported(tmp_path) == ["Alb10", "Alb11"], output
 
@@ -501,7 +501,7 @@ def test_a_full_disk_changes_nothing(shelf, tmp_path, command):
     backup.run(root, db, tmp_path / "old.zip", None)
     places = (root, tmp_path / "in", config.CONFIG_PATH.parent, config.organizer_data_dir())
     before = everything(*places)
-    run = tunedex(*(word.format(tmp=tmp_path, folder=folder) for word in command), **small_disk(0))
+    run = groovedex(*(word.format(tmp=tmp_path, folder=folder) for word in command), **small_disk(0))
     output = run.communicate(timeout=60)[0]
     assert run.returncode == 1 and "Traceback" not in output, output
     after = everything(*places)
@@ -517,7 +517,7 @@ def test_what_changed_since_it_was_listed(shelf, tmp_path):
     for command in (["album", "remove", folder, "--yes"], ["album", "rematch", folder, "--release", "1c9f1380-2516-4fc9-a3e6-f9f61941d090"],
                     ["dedupe", "--yes", "--no-fingerprint", "--only", folder], ["inbox", "--trash", tmp_path / "in/Gone", "--yes"],
                     ["replaced", "--restore", "Gone"], ["replaced", "--delete", "Gone", "--yes"], ["import", tmp_path / "in/Gone", "--auto"]):
-        run = tunedex(*command)
+        run = groovedex(*command)
         output = run.communicate(timeout=60)[0]
         assert run.returncode in (1, 2) and "Traceback" not in output, output
         assert everything(root, config.organizer_data_dir()) == before and moved.is_dir(), output
@@ -526,10 +526,10 @@ def test_what_changed_since_it_was_listed(shelf, tmp_path):
 @needs_ffmpeg
 @pytest.mark.parametrize("closed", ["stdout", "stderr"])
 def test_a_reader_that_goes_away(tmp_path, closed):
-    """`tunedex import ... | head -1`, and a page that ended: the work goes on, and the code is that of the work."""
+    """`groovedex import ... | head -1`, and a page that ended: the work goes on, and the code is that of the work."""
     command = many(tmp_path, 4)
     for again in (command, ["check", "--library", tmp_path / "lib", "--fast"]):
-        run = subprocess.Popen([sys.executable, "-c", "import sys; from tunedex.cli import main; sys.exit(main())", *map(str, again), *["--json"] * (closed == "stderr")],
+        run = subprocess.Popen([sys.executable, "-c", "import sys; from groovedex.cli import main; sys.exit(main())", *map(str, again), *["--json"] * (closed == "stderr")],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         getattr(run, closed).close()
         with getattr(run, {"stdout": "stderr", "stderr": "stdout"}[closed]) as other:
@@ -547,6 +547,8 @@ def test_what_version_0_4_0_left_works(tmp_path, monkeypatch):
         pytest.skip("needs the tag v0.4.0")
     (tmp_path / "0.4.0").mkdir()
     subprocess.run(["tar", "-x", "-C", tmp_path / "0.4.0"], input=old.stdout, check=True)
+    (tmp_path / "0.4.0/src/tunedex-0.4.0.dist-info").mkdir()  # It asks for its version.
+    (tmp_path / "0.4.0/src/tunedex-0.4.0.dist-info/METADATA").write_text("Metadata-Version: 2.1\nName: tunedex\nVersion: 0.4.0\n")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "0.4.0/src"))
 
     def before(code: str, *arguments, end: int = 0) -> None:
@@ -558,8 +560,9 @@ def test_what_version_0_4_0_left_works(tmp_path, monkeypatch):
     for album, titles in {"Kept": ["One", "Two"], "Gone": ["Three"], "Hidden": ["Four"], "Later": ["Five"]}.items():
         for number, title in enumerate(titles, 1):
             noise(source / f"Art/{album}/{number}.flac", title=title, track=number, album=album, artist="Art", albumartist="Art")
-    config.CONFIG_PATH.parent.mkdir(parents=True)
-    config.CONFIG_PATH.write_text("# Mine\n")
+    settings = config.CONFIG_PATH.parent.with_name("tunedex") / "config.toml"  # Its name then.
+    settings.parent.mkdir(parents=True)
+    settings.write_text("# Mine\n")
     before("from tunedex.config import save_user_settings as save\nsave({'library': sys.argv[1], 'source': [sys.argv[2]], 'keep': 'clean', "
            "'slskd_key': 'secret-key', 'slskd_url': 'http://127.0.0.1:9'})", root, source)
     before(command, "import", source, root, "--as-is", "--no-lyrics", "--no-check", "--only", source / "Art/Kept", "--only", source / "Art/Gone")
@@ -567,6 +570,8 @@ def test_what_version_0_4_0_left_works(tmp_path, monkeypatch):
     (gone,) = {path.parent for path in root.rglob("*.flac") if "Gone" in str(path)}
     before(command, "remove", gone, root, "--yes")
     db = config.organizer_library_db(root)
+    new, data = db.parent, db.parent.with_name("tunedex")
+    new.rmdir()
     before("""
 import json
 from tunedex import auto, discography, hires
@@ -579,16 +584,18 @@ verdicts[str(song)] |= {"notes": ["stops at 16.0 kHz"], "ok": False}
 verdicts_path(db).write_text(json.dumps(verdicts))
 discography.looking_path(db).write_text(json.dumps({"Art / Kept / Lost": {"title": "Lost", "artist": "Art", "album": "Kept", "last": 1}}))
 db.with_suffix(".queue.json").write_text(json.dumps([{"tool": "download", "songs": ["Art / Kept / Lost"], "title": "Lost", "art": ""}]))
-""", db, source / "Art/Hidden", song := next(root.rglob("*One.flac")))
+""", data / db.name, source / "Art/Hidden", song := next(root.rglob("*One.flac")))
     before(command, "backup", root)
+    settings.parent.rename(config.CONFIG_PATH.parent)  # As install.sh does.
+    data.rename(new)
     (saved,) = config.output_dir(db).glob("tunedex-backup-*.zip")
 
     monkeypatch.delenv("PYTHONPATH")
     monkeypatch.setenv("BROWSER", "true")
-    from tunedex import ui
+    from groovedex import ui
 
     def now(*arguments) -> None:
-        run = tunedex(*arguments)
+        run = groovedex(*arguments)
         output = run.communicate(timeout=60)[0]
         assert run.returncode == 0, output
 

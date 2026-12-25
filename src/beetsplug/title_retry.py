@@ -15,7 +15,7 @@ from beets.autotag import match
 from beets.importer import tasks
 from beets.plugins import BeetsPlugin
 
-from tunedex.text import strip_edition
+from groovedex.text import strip_edition
 
 
 class TitleRetryPlugin(BeetsPlugin):

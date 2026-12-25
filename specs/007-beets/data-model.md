@@ -62,11 +62,11 @@ Broad genres: "All Metal", beside "Genre - Metal", and only if the library has a
 | `server_url` | `http://` or `https://`; for `mpd` a name with a port, such as `localhost:6600` | |
 | `server_user` | a name | |
 | `server_key` | password or token | yes |
-| `player` | a command, default `xdg-open`. Only in `config.toml` and `tunedex config`, never from the page, which must not start any program | |
+| `player` | a command, default `xdg-open`. Only in `config.toml` and `groovedex config`, never from the page, which must not start any program | |
 | `acoustid_key`, `setlist_key`, `translator_key`, `discogs_token` | | yes |
 | `translate_to` | a language code | |
 | `artist_pictures` | `yes`, `no` (the default): each artist is asked for once at MusicBrainz and Wikidata, and the browser gets the picture from Wikimedia | |
 | `musicbrainz_user` | a name | |
 | `musicbrainz_token` | from the Applications page of the account, never its password | yes |
 
-An older tunedex passes over names that it does not know, and keeps them.
+An older groovedex passes over names that it does not know, and keeps them.

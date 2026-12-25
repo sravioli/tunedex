@@ -3,8 +3,8 @@
 from_scratch clears the item's fields when a match is applied, so the lyrics in the
 file would be lost. And for FLAC and Ogg, beets reads only LYRICS: some taggers write
 UNSYNCEDLYRICS instead, which the scrub plugin deletes. This plugin puts them back before
-the files are copied and scrubbed. After the import tunedex looks for better ones
-(tunedex/lyrics), and those of the file count as one source.
+the files are copied and scrubbed. After the import groovedex looks for better ones
+(groovedex/lyrics), and those of the file count as one source.
 """
 
 from __future__ import annotations

@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 from beets.library import Item, Library
-from test_tunedex import flac, library_item
+from test_groovedex import flac, library_item
 
-from tunedex import albums, backup, config, dedupe, follow, importer, playlist, records, replaced
-from tunedex.spectrum import Verdicts
+from groovedex import albums, backup, config, dedupe, follow, importer, playlist, records, replaced
+from groovedex.spectrum import Verdicts
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 RELEASE = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"

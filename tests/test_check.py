@@ -1,4 +1,4 @@
-"""What `tunedex check` says of the sound, and the person's word about it."""
+"""What `groovedex check` says of the sound, and the person's word about it."""
 
 import json
 import os
@@ -6,7 +6,7 @@ import os
 import pytest
 from beets.library import Item, Library
 
-from tunedex import check, config, spectrum
+from groovedex import check, config, spectrum
 
 
 @pytest.fixture

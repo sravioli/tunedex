@@ -15,7 +15,7 @@ Exit codes, `--json`, `--yes` and `--dry-run` as in [001](../../001-cli-engine/c
 | `playlist --mix MINUTES` | `--rule QUERY`, `--name NAME` | `file` |
 | `playlist --concert LINK` | From setlist.fm | as `playlist` |
 | `tags --from-files` | Lists what other programs changed; `--yes` takes it over | `changed` |
-| `check` | Also `leftover files` and `sound changed without tunedex`. `--clean` does only this: it moves leftovers to the trash, after asking (`--yes`, `--dry-run`). `--fine` also accepts a changed sound | `warnings`; with `--clean`: `removed` |
+| `check` | Also `leftover files` and `sound changed without groovedex`. `--clean` does only this: it moves leftovers to the trash, after asking (`--yes`, `--dry-run`). `--fine` also accepts a changed sound | `warnings`; with `--clean`: `removed` |
 | `import` | New: `--damaged` (import them too), `--by-tags` (not with `--release`). A SOURCE may be a zip or one song. A zip that is refused is the problem `not imported`, with the reason. `skipped` can have the reason `damaged`, then with `songs`. `inbox` has the state `damaged`, and `status` counts it. From story 9, `--release` also takes the link of a release at Bandcamp or Discogs | as now |
 | `album matches` | New: `--also bandcamp`, `--also discogs`; `--song-list` prints the list for MusicBrainz | `matches`: new `reasons` (`[{"name", "share"}]`, largest first, in points of the score), `song_reasons` (`[{"number", "title", "reasons"}]`), `hint` (names of the facts that put it before a near one), `source`; `song_list`, also without `--song-list` |
 | `discography --all` | What the library lacks of all its artists; albums only, `--eps`, `--singles` | `albums` |
@@ -24,6 +24,6 @@ Exit codes, `--json`, `--yes` and `--dry-run` as in [001](../../001-cli-engine/c
 | `phone` | Follows `phone_rule`. Without a song that fits it ends with code 1 before it changes anything | as now |
 | `replaced` | Also lists covers, and `--restore` puts them back | `covers`, a list beside `files`. `extras`, a list of what had come along with an album. `--restore` of a folder brings them back too, after its songs |
 
-No new problems, as a command with problems never ends with 0 (001). `leftover files` and `sound changed without tunedex` are warnings of `check`, `damaged` is a reason in `skipped`. What went wrong beside work that was done is in `notes` of any result: `[{"kind", "text"}]`, with the kinds `playlist` (cannot be written), `rule` (no longer right) and `server` (does not answer). It changes neither outcome nor code. The page has a text for each.
+No new problems, as a command with problems never ends with 0 (001). `leftover files` and `sound changed without groovedex` are warnings of `check`, `damaged` is a reason in `skipped`. What went wrong beside work that was done is in `notes` of any result: `[{"kind", "text"}]`, with the kinds `playlist` (cannot be written), `rule` (no longer right) and `server` (does not answer). It changes neither outcome nor code. The page has a text for each.
 
 `differs` in `matches` stays.

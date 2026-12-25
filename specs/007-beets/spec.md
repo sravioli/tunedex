@@ -1,4 +1,4 @@
-# Feature Specification: What beets has and tunedex does not show
+# Feature Specification: What beets has and groovedex does not show
 
 **Feature Directory**: `specs/007-beets`
 
@@ -22,7 +22,7 @@ Nine stories, in the order of the work. Each one is complete without those after
 2. **Given** any playlist in the library folder, **When** a song in it gets another path, **Then** its line has the new path, and all else in the file stays.
 3. **Given** a playlist that is not smart, **When** a song of it leaves the library, **Then** its line stays: `replaced --restore` puts the song back at that path.
 
-### Story 2 - See what tunedex knows (P1)
+### Story 2 - See what groovedex knows (P1)
 
 **Independent Test**: a made-up library with credits; open an album, press a name, download the list.
 
@@ -59,7 +59,7 @@ Nine stories, in the order of the work. Each one is complete without those after
 2. **Given** a field changed by hand, **Then** "Get tags again", a rematch, an upgrade, an import with `--force`, and a removal with a restore leave it, the page marks it, and "Take back" gives the earlier value.
 3. **Given** an album, **When** the person asks for covers, **Then** they see what each source has, with its size, and choose one or give a file. The old cover goes to `.replaced`, and can be put back like a song.
 4. **Given** albums without a cover or with a small one, **Then** one button looks for all of them.
-5. **Given** tags that another program changed, **Then** tunedex lists them and takes them over on request.
+5. **Given** tags that another program changed, **Then** groovedex lists them and takes them over on request.
 6. **Then** songs and albums can be favorites and have 1 to 5 stars, which the search knows, and which last as long as changes by hand (2).
 
 ### Story 6 - What I play (P2)
@@ -76,7 +76,7 @@ Nine stories, in the order of the work. Each one is complete without those after
 **Independent Test**: a leftover file, a damaged download, and a song exchanged by another program.
 
 1. **When** the library is checked, **Then** files that belong to nothing are listed, and can go to the trash on request. A song is never one of them: the check names songs that the database lacks by themselves, as now.
-2. **Then** songs whose sound changed without tunedex are named.
+2. **Then** songs whose sound changed without groovedex are named.
 3. **Given** a damaged song in a folder to import, **Then** the album is not imported by itself, and the Inbox names the song. The person can import it anyway.
 
 ### Story 8 - Import more kinds of things (P3)
@@ -131,4 +131,4 @@ Merging two editions (`BACKLOG.md`), a second format beside zip, editing of cred
 - **SC-001**: After every command that changes the library, no line of a smart playlist names a file that is not there.
 - **SC-002**: A search by field answers within one second on 10,000 songs.
 - **SC-003**: A field changed by hand is the same after each of the five ways of FR-004.
-- **SC-004**: Without any new setting, tunedex sends nothing to anybody new.
+- **SC-004**: Without any new setting, groovedex sends nothing to anybody new.

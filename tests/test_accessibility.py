@@ -10,7 +10,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from tunedex import config, matches, ui
+from groovedex import config, matches, ui
 
 CSS = (ui.PAGE / "page.css").read_text()
 BASE = (ui.PAGE / "vendor/basecoat.css").read_text()
@@ -126,7 +126,7 @@ def release(number):
 STATE = {
     "library": "/lib", "found": True, "programs": [], "version": "1.2.3", "looked": True, "sources": [{"path": "/in", "found": True}], "old": "/old", "oldKnown": True, "albums": [album(1, "Showbiz"), album(2, "Drones"), album(3, "Absolution")],
     "suspects": [suspect(1, "Showbiz"), suspect(2, "Drones"), suspect(3, "Fine", ok=True), suspect(4, "Good", ok=True)], "unchecked": 3,
-    "files": [{"name": name, "when": 1e9 + at * 1e5} for at, name in enumerate(("tunedex-backup-1.zip", "tunedex-backup-2.zip", "a.m3u8", "missing.csv"))],
+    "files": [{"name": name, "when": 1e9 + at * 1e5} for at, name in enumerate(("groovedex-backup-1.zip", "groovedex-backup-2.zip", "a.m3u8", "missing.csv"))],
     "waiting": [folder("One"), folder("Two"), folder("Three", artist="Tool"), folder("Four", skipped=True), folder("Five", skipped=True),
                 folder("Six", damaged=["2.flac"]), folder("Seven", damaged=["1 <i>.mp3", "2.mp3"], skipped=True)],
     "looking": [{"id": ID.format(at), "title": f"Rare {at}", "artist": "Muse", "album": "", "last": 1e9, "search": "https://www.qobuz.com/search?q=r"} for at in (5, 6)],
@@ -208,8 +208,8 @@ RESULTS = {
     "check": {"when": 1.7e9, "checked": 9, "lyrics": {"word": 1, "line": 2, "plain": 3, "none": 3}, "warnings": [
         *({"kind": "no synced lyrics", "path": f"Muse/Showbiz/01-0{at} - {title}.flac", "text": ""} for at, title in ((1, "Uno"), (2, "<i>To"))),
         {"kind": "cover under 1000 px", "path": "Tool/Lateralus/01-01 - Grudge.flac", "text": "600x500"}, {"kind": "probably upsampled, or made from a lossy file", "path": "a.flac", "text": "x"},
-        {"kind": "albums sharing tracks with another album of the same artist", "path": None, "text": "Muse - Drones: all its tracks are also in Muse - B: Sides, `tunedex dedupe` can remove it"},
-        *({"kind": "sound changed without tunedex", "path": path, "text": ""} for path in ("Muse/Showbiz/01-01 - Uno.flac", "Muse/Drones/01-01 - Uno.flac", "<i>x/y.mp3")),
+        {"kind": "albums sharing tracks with another album of the same artist", "path": None, "text": "Muse - Drones: all its tracks are also in Muse - B: Sides, `groovedex dedupe` can remove it"},
+        *({"kind": "sound changed without groovedex", "path": path, "text": ""} for path in ("Muse/Showbiz/01-01 - Uno.flac", "Muse/Drones/01-01 - Uno.flac", "<i>x/y.mp3")),
         *({"kind": "leftover files", "path": path, "text": ""} for path in ("Muse/Showbiz/a.txt", "Muse/Showbiz/a.log", "<i>.nfo")),
         {"kind": "<i>a new kind", "path": None, "text": "Nobody - <i>knows: x"}]},
     "diff": {"when": 1.7e9, "other": "/<i>old", "only_first": [{"name": "Muse - Mine", "tracks": 1, "quality": "16-bit/44.1 kHz"}], "only_second": [{"name": "Muse - <i>Theirs", "tracks": 2, "quality": "MP3"}],
@@ -371,7 +371,7 @@ def test_the_results_of_the_tasks():
     assert not any("<i>" in html for html in (check, diff, jams, new))
     assert re.findall("<h2>(.*?)</h2>", check) == ["No lyrics that follow the song", "Small cover", "Songs that are on two albums", "The sound has changed", "Leftover files", "&#60;i&#62;a new kind"]
     assert "a.txt and a.log" in check and "&#60;i&#62;.nfo" in check and Names(check).found == ["It’s fine: Muse/Showbiz/01-01 - Uno.flac", "It’s fine: Muse/Drones/01-01 - Uno.flac", "It’s fine: <i>x/y.mp3"]
-    assert "Showbiz by Muse" in check and "600 × 500" in check and "All its tracks are also in Muse - B: Sides<" in check and 'href="#library/attention"' in check and "tunedex dedupe" not in check
+    assert "Showbiz by Muse" in check and "600 × 500" in check and "All its tracks are also in Muse - B: Sides<" in check and 'href="#library/attention"' in check and "groovedex dedupe" not in check
     assert re.findall("<h2>(.*?)</h2>", diff) == ["Only in the other folder", "Only in your library", "Not the same songs", "Better in the other folder"]
     assert "Only in your library: &#60;i&#62;Two" in diff and "Only on the other side" not in diff
     assert "Similar title" in jams and "No playlist was made" in new and "No playlist was made" not in jams and jams.count("aria-current") == 1
@@ -473,7 +473,7 @@ def test_stop_can_be_pressed_again():
 # ---- The setup
 
 NEW = {
-    "library": "", "sources": [], "albums": [], "waiting": [], "programs": [{"name": "flac", "without": "`tunedex check` finds less"}, {"name": "fpcalc", "without": "no sound"}], "setup": {"timer": True},
+    "library": "", "sources": [], "albums": [], "waiting": [], "programs": [{"name": "flac", "without": "`groovedex check` finds less"}, {"name": "fpcalc", "without": "no sound"}], "setup": {"timer": True},
     "job": STATE["job"] | {"title": "", "running": False, "request": None, "waiting": [], "stuck": [], "number": 0},
     "settings": {"path": "/config.toml", "auto": False, "values": {"library": "", "source": "/in", "old": "/old", "keep": "", "prefer": "", "slskd_url": "", "slskd_key": True, "genius_token": False}}}
 # What the server gets and answers. `answers`: by path, an error if it is a text.
@@ -531,7 +531,7 @@ def test_the_services_of_the_setup():
 
 def test_the_programs_and_the_timer_of_the_setup():
     html = page(SERVER + "draw(); return view();", NEW)
-    assert "flac is not installed" in html and "<code>tunedex check</code> finds less" in html and "Check again" in Names(html).found
+    assert "flac is not installed" in html and "<code>groovedex check</code> finds less" in html and "Check again" in Names(html).found
     assert not re.search(r'id="set-auto"[^>]*disabled', html)
     code = SERVER + "form['set-library'] = '/typed'; edited.add('set-library'); draw(); answers['/api/state'].programs = []; answers['/api/state'].setup = {timer: false}; await load(); return [view(), field('set-library')];"
     html, typed = page(code, NEW)
@@ -698,7 +698,7 @@ def test_a_song_that_cannot_be_played():
         play('album 1', songsIn(first)); await cannotPlay(); return [seen, told, said.slice(before)];"""
     seen, told, later = page(HEARD + code)
     assert seen[0][0] and "“Uno” cannot be played" in told  # And the next song does not begin.
-    assert not any("cannot be played" in text for text in later)  # tunedex is gone, not the song.
+    assert not any("cannot be played" in text for text in later)  # groovedex is gone, not the song.
 
 
 def test_the_focus_stays_with_the_player():
@@ -933,9 +933,9 @@ def test_shops_stay_beside_downloads():
 
 
 def test_settings_say_what_is_missing():
-    before, after = page("""const before = pages.settings(''); state.programs = [{name: 'flac', without: '`tunedex check` finds less'}]; return [before, pages.settings('')];""")
-    assert "All of them are installed" in before and "tunedex 1.2.3" in before and "data-check-slskd" in before
-    assert "flac is not installed" in after and "<code>tunedex check</code>" in after
+    before, after = page("""const before = pages.settings(''); state.programs = [{name: 'flac', without: '`groovedex check` finds less'}]; return [before, pages.settings('')];""")
+    assert "All of them are installed" in before and "groovedex 1.2.3" in before and "data-check-slskd" in before
+    assert "flac is not installed" in after and "<code>groovedex check</code>" in after
 
 
 def test_the_inbox_shows_the_folders():
@@ -949,7 +949,7 @@ def test_settings_holds_only_settings():
     tools = [re.findall(r'data-tool="([\w-]+)"', html) for html in (settings, maintenance, playlists)]
     assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff", "share-acoustid", "share-musicbrainz"], ["playlist", "listenbrainz", "concert", "listens", "mix", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
-    assert files == [[], ["tunedex-backup-1.zip", "tunedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
+    assert files == [[], ["groovedex-backup-1.zip", "groovedex-backup-2.zip", "missing.csv"], ["a.m3u8"]]
 
 
 def test_a_backup_can_be_restored_into_an_empty_library():
@@ -1008,7 +1008,7 @@ def test_a_replaced_cover_cannot_be_played():
     assert any(name.startswith("Restore") for name in names) and not any(name.startswith(("Play", "Compare")) for name in names)
 
 
-# ---- What tunedex knows (007, story 2)
+# ---- What groovedex knows (007, story 2)
 
 KNOWN = {
     "album": {"id": 1, "original": "1999-10-04", "barcode": "123", "discs": [{"disc": 1, "title": "<i>Day"}], "sources": ["/in/<b>Showbiz"], "art_source": "iTunes", "extras": ["Scans/<b>back.jpg", "rip.log"],
@@ -1043,7 +1043,7 @@ def test_all_tags_of_a_song():
     assert "The file cannot be read" in two and "Different" not in two and "Other versions" not in two
 
 
-def test_a_search_with_a_field_asks_tunedex():
+def test_a_search_with_a_field_asks_groovedex():
     search = ANSWERED + "answers['/api/search'] = %s; form.find = %s; draw(); const before = view(); await settle(); return [before, view(), asked_for];"
     before, html, asked = page(search % ({"songs": [12], "albums": [1]}, json.dumps('producers:"Paul"')))
     assert "Searching" in before and [name for name, _ in asked] == ["/api/search"]

@@ -57,7 +57,7 @@ jobs:
       # and hits its rate limit.
       - name: Check EditorConfig
         run: >-
-          git ls-files -z ':!CHANGELOG.md' ':!.claude' ':!.specify' ':!src/tunedex/page/vendor'
+          git ls-files -z ':!CHANGELOG.md' ':!.claude' ':!.specify' ':!src/groovedex/page/vendor'
           | xargs -0 docker run --rm -v "$PWD:/check" --workdir /check
           mstruebing/editorconfig-checker:4.0.2 /usr/bin/editorconfig-checker
 

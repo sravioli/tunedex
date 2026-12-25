@@ -1,4 +1,4 @@
-"""`tunedex setup`: from no settings to an import."""
+"""`groovedex setup`: from no settings to an import."""
 
 import builtins
 import getpass
@@ -15,17 +15,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from test_tunedex import flac
+from test_groovedex import flac
 
-from tunedex import ask, auto, cli, config, records, setup, soulseek, ui
+from groovedex import ask, auto, cli, config, records, setup, soulseek, ui
 
-MAIN = "import sys; from tunedex.cli import main; sys.exit(main())"
+MAIN = "import sys; from groovedex.cli import main; sys.exit(main())"
 KEY = "a-key-of-16-chars-or-more"
 
 
 @pytest.fixture
 def answer(tmp_path, monkeypatch, capfd):
-    """Runs `tunedex setup` with (a part of the question, the answer) in this order. An answer may be an error, such as Ctrl+C."""
+    """Runs `groovedex setup` with (a part of the question, the answer) in this order. An answer may be an error, such as Ctrl+C."""
     (tmp_path / "in").mkdir()
     (tmp_path / "more").mkdir()
 
@@ -43,7 +43,7 @@ def answer(tmp_path, monkeypatch, capfd):
         monkeypatch.setattr(ask, "possible", lambda: True)
         monkeypatch.setattr(builtins, "input", reply)
         monkeypatch.setattr(getpass, "getpass", reply)
-        monkeypatch.setattr(sys, "argv", ["tunedex", *words])
+        monkeypatch.setattr(sys, "argv", ["groovedex", *words])
         code = cli.main()
         assert not left, left
         out, err = capfd.readouterr()
@@ -214,20 +214,20 @@ def test_a_file_that_cannot_be_read(answer):
 
 def test_without_a_terminal():
     result = subprocess.run([sys.executable, "-c", MAIN, "setup"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    assert result.returncode == 2 and "tunedex config" in result.stderr and not result.stdout and not config.CONFIG_PATH.exists()
+    assert result.returncode == 2 and "groovedex config" in result.stderr and not result.stdout and not config.CONFIG_PATH.exists()
 
 
 @pytest.mark.parametrize(("reply", "code"), [("n", 0), (EOFError, 0), (KeyboardInterrupt, 130)])
-def test_plain_tunedex_offers_it(answer, monkeypatch, reply, code):
+def test_plain_groovedex_offers_it(answer, monkeypatch, reply, code):
     """Without it, the page opens with its own setup."""
     opened = []
     monkeypatch.setattr(ui, "run", lambda library, sources, *_: opened.append((library, sources)) or 0)
-    assert answer(("Set up tunedex now", reply), words=())[0] == code
+    assert answer(("Set up groovedex now", reply), words=())[0] == code
     assert opened == ([] if code else [(None, [])]) and not config.CONFIG_PATH.exists()
 
 
 def in_a_terminal(words, answers):
-    """Run tunedex in a real terminal, and answer when its question is there."""
+    """Run groovedex in a real terminal, and answer when its question is there."""
     ours, its = pty.openpty()
     with subprocess.Popen([sys.executable, "-c", MAIN, *words], stdin=its, stdout=its, stderr=its, start_new_session=True) as run:
         os.close(its)
@@ -254,7 +254,7 @@ def test_from_nothing_to_an_import(tmp_path, slskd):
     (tmp_path / "in/Muse").mkdir(parents=True)
     flac(tmp_path / "in/Muse/1.flac", 44100, title="Uno", artist="Muse", albumartist="Muse", album="Showbiz", track=1)
     code, text = in_a_terminal([], [
-        ("Set up tunedex now", ""), ("Library", str(tmp_path / "lib")), ("Source", str(tmp_path / "in")), ("Another", ""),
+        ("Set up groovedex now", ""), ("Library", str(tmp_path / "lib")), ("Source", str(tmp_path / "in")), ("Another", ""),
         ("slskd API key", KEY), ("slskd address", slskd), ("Genius", ""), ("by itself", "n")])
     assert code == 0 and "slskd answers" in text and KEY not in text, text
     result = subprocess.run([sys.executable, "-c", MAIN, "import", str(tmp_path / "in"), "--as-is", "--no-lyrics", "--no-check", "--json"],

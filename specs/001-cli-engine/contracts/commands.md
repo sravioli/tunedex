@@ -1,11 +1,11 @@
 # Contract: commands and options
 
 All commands on a library have `--library DIR` (default: `library` in the settings), but not `auto`, `config`, `server` and
-`setup`, which work with the settings themselves. All but `ui` and `setup` have `--json`. All have `-h`. `tunedex -V` prints the version. "Old" is version 0.4.0.
+`setup`, which work with the settings themselves. All but `ui` and `setup` have `--json`. All have `-h`. `groovedex -V` prints the version. "Old" is version 0.4.0.
 
-A command that needs a library with a tunedex database refuses without one, as now.
+A command that needs a library with a groovedex database refuses without one, as now.
 
-The main help shows `album` in one line that names its commands; `tunedex album -h` explains them.
+The main help shows `album` in one line that names its commands; `groovedex album -h` explains them.
 
 ## Old forms
 

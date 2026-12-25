@@ -46,13 +46,13 @@ All services were asked on 2026-12-24, with well-known artists and never with th
 - **Rationale**: asked together, two artists shared one limit: 165 answers for one and 35 for the other. One request took about a second: 11 artists, with two
   requests each, take half a minute. Fifty times 20 seconds of waiting for a dead server would not.
 - The service is in the "labs" of ListenBrainz: it may change without notice. So nothing else depends on it (FR-016).
-- **Their rules**: one request a second, and a `User-Agent` that names the program. tunedex keeps both.
+- **Their rules**: one request a second, and a `User-Agent` that names the program. groovedex keeps both.
 
 ## 5. The most played albums
 
 - **Decision**: not shown. "Show albums" and "Listen" say where to start.
 - **Rationale**: the planned request, `popularity/top-release-groups-for-artist`, answers 401 without a personal token since December 2026 ("Due to bad actors and AI scrapers"). For some
-  artists an older answer still came, but tunedex does not go around the rule. The similar artists and the numbers of listeners need no token.
+  artists an older answer still came, but groovedex does not go around the rule. The similar artists and the numbers of listeners need no token.
 - **When it changes**: with a token of the person (see DECISIONS.md, 1), it can come back.
 
 ## 6. Previews

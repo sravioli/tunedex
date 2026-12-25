@@ -9,7 +9,7 @@ Fields and their rules: [data-model.md](../data-model.md).
 - Text for people, and the output of beets and ffmpeg, goes to the error output. It is not part of the contract.
 - `v` is the version of this contract. It goes up when a field changes its meaning or goes away.
 - Readers must pass over record types and fields that they do not know.
-- Lines never mix, also when tunedex and beets write at the same time.
+- Lines never mix, also when groovedex and beets write at the same time.
 
 ## Example
 
@@ -109,7 +109,7 @@ refused is the problem `not imported`, with the reason.
 The states of `inbox` are `new`, `skipped`, `damaged`, `downloading` and `hidden`.
 
 Among the kinds of `warnings` are `leftover files` (files in the library folder that belong to nothing) and
-`sound changed without tunedex` (another program changed or exchanged the song since the first check).
+`sound changed without groovedex` (another program changed or exchanged the song since the first check).
 
 `notes` of any result, only there if there are some: `[{"kind", "text"}]`, what went wrong beside the work that was done. The kinds are
 `playlist` (cannot be written), `rule` (no longer right) and `server` (the music server does not answer). The code stays 0.

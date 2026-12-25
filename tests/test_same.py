@@ -17,9 +17,9 @@ from pathlib import Path
 import pytest
 from beets.library import Item, Library
 from PIL import Image
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import backup, cli, config, discography, discover, hires, ui
+from groovedex import backup, cli, config, discography, discover, hires, ui
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 ID = "1c9f1380-2516-4fc9-a3e6-f9f61941d090"
@@ -99,8 +99,8 @@ ACTIONS = {
     "run listenbrainz": ({"yes": True}, ["playlist", "--listenbrainz", "--yes"]),
     "run phone": ({}, ["phone"]),
     "run phone, dry-run": ({"dry-run": True}, ["phone", "--dry-run"]),
-    "run backup, restore": ({"restore": "tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
-    "run backup, restore by path": ({"path": "{files}/tunedex-backup-1.zip"}, ["backup", "--restore", "{files}/tunedex-backup-1.zip"]),
+    "run backup, restore": ({"restore": "groovedex-backup-1.zip"}, ["backup", "--restore", "{files}/groovedex-backup-1.zip"]),
+    "run backup, restore by path": ({"path": "{files}/groovedex-backup-1.zip"}, ["backup", "--restore", "{files}/groovedex-backup-1.zip"]),
     "run download": ({"songs": ["Art / Alb / Lost"]}, ["download", "--only", "Art / Alb / Lost"]),
     "run download, all": ({"songs": []}, ["download", "--from", "{files}/missing.csv"]),
     "run download, suspects": ({"suspects": True}, ["download", "--suspects"]),
@@ -109,7 +109,7 @@ ACTIONS = {
     "run repair": ({"albums": [ID]}, ["download", "--repair", "--only", ID]),
 }
 # Those that change nothing but a list that the page shows, and those that spec.md leaves to the page: its queue, Stop, and
-# remembering the artist that was opened. `open`, `scans` and `translate`: playing, pictures and the translation are the page's own (FR-001). `run` and `queue` start the tools above. `slskd` is a question of `tunedex setup`, `playlist` one of `tunedex playlist --dry-run`.
+# remembering the artist that was opened. `open`, `scans` and `translate`: playing, pictures and the translation are the page's own (FR-001). `run` and `queue` start the tools above. `slskd` is a question of `groovedex setup`, `playlist` one of `groovedex playlist --dry-run`.
 OF_THE_PAGE = {"run", "queue", "stop", "artists", "discography", "picture", "editions", "listen", "songs", "playlist", "slskd", "open", "scans", "translate"}
 
 
@@ -128,9 +128,9 @@ def world(tmp_path, monkeypatch):
         (place / folder).mkdir(parents=True)
         monkeypatch.setenv(name, str(place / folder))
     for module in (config, cli, ui):
-        monkeypatch.setattr(module, "CONFIG_PATH", place / "config/tunedex/config.toml")
+        monkeypatch.setattr(module, "CONFIG_PATH", place / "config/groovedex/config.toml")
     for module in (config, backup, hires):
-        monkeypatch.setattr(module, "NO_HIRES_PATH", place / "config/tunedex/no-hires.txt")
+        monkeypatch.setattr(module, "NO_HIRES_PATH", place / "config/groovedex/no-hires.txt")
     # No network, so beets tries six times: without its pauses of half a minute in all. For each program that runs here.
     (tmp_path / "python").mkdir()
     (tmp_path / "python/sitecustomize.py").write_text("from urllib3.util.retry import Retry\nRetry.sleep = lambda *_: None\n")
@@ -171,7 +171,7 @@ def world(tmp_path, monkeypatch):
     config.verdicts_path(db).write_text(json.dumps({
         str(root / "Art/Alb/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": False, "limit": 0},
         str(root / "Art/Deluxe/1.flac"): {"stamp": "s", "notes": ["stops at 16.0 kHz"], "ok": True, "limit": 0}}))
-    backup.run(root, db, files / "tunedex-backup-1.zip", None)
+    backup.run(root, db, files / "groovedex-backup-1.zip", None)
     shutil.copytree(place, tmp_path / "before")
     names = {"lib": root, "in": source, "more": more, "else": place / "else", "files": files, "csv": csv}
 
@@ -233,7 +233,7 @@ def page(names, name: str, body: dict) -> tuple[bool, str]:
     path, _, tool = name.split(",")[0].partition(" ")
 
     def post(path, body):
-        request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/{path}", json.dumps(body).encode(), {"X-Tunedex": "1"})
+        request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/api/{path}", json.dumps(body).encode(), {"X-Groovedex": "1"})
         try:
             with urllib.request.urlopen(request, timeout=60) as answer:
                 return True, answer.read().decode()
@@ -261,7 +261,7 @@ def test_the_page_and_the_command_do_the_same(world, name):
     worked, said = page(names, name, body)
     by_page = look(place)
     again()
-    done = subprocess.run([*ui.TUNEDEX, *words, "--json"], input="key\n", capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run([*ui.GROOVEDEX, *words, "--json"], input="key\n", capture_output=True, text=True, timeout=60, check=False)
     by_command = look(place)
     assert [path for path in sorted(by_page.keys() | by_command.keys()) if by_page.get(path) != by_command.get(path)] == [], said + done.stderr
     outcome = json.loads(done.stdout.splitlines()[-1])["outcome"] if done.stdout else "refused"

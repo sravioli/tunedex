@@ -31,5 +31,5 @@
 
 ## Notes
 
-- Command names (`tunedex config`, `tunedex setup`) and systemd are named on purpose: they are what the user sees or
+- Command names (`groovedex config`, `groovedex setup`) and systemd are named on purpose: they are what the user sees or
   the limit of the platform, not a choice of this feature.

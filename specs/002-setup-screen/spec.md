@@ -7,11 +7,11 @@
 **Status**: Draft
 
 **Input**: User description: "Setup screen on the page: the first start in the browser: library, source folders, slskd, keys,
-helper programs and automatic import. Uses the checks of `tunedex setup` and `tunedex config` from 001."
+helper programs and automatic import. Uses the checks of `groovedex setup` and `groovedex config` from 001."
 
 ## Background
 
-Without a library in the settings, the page does not open. In a terminal, `tunedex` offers `tunedex setup`
+Without a library in the settings, the page does not open. In a terminal, `groovedex` offers `groovedex setup`
 instead. Started from a menu, it only ends with a message that nobody sees. Settings on the page can change
 the folders and keys later, but it does not say which helper programs are missing, nor whether slskd answers.
 
@@ -19,7 +19,7 @@ the folders and keys later, but it does not say which helper programs are missin
 
 ### User Story 1 - Set the folders on the first start (Priority: P1)
 
-A person starts tunedex for the first time without a terminal. The browser opens with the setup screen. They
+A person starts groovedex for the first time without a terminal. The browser opens with the setup screen. They
 enter the library folder and the folders where new music arrives, save, and are on the normal page.
 
 **Why this priority**: Without a library nothing else on the page works. This alone makes a first start in
@@ -34,7 +34,7 @@ album, save, and import that album, without a terminal and without a restart.
    setup screen, whichever address of the page they open.
 2. **Given** the setup screen, **When** they save a library and source folders that are right, **Then** the
    normal page follows without a restart: the Inbox if there are source folders, else the Library.
-3. **Given** a folder that `tunedex config` refuses, **When** they save, **Then** the reason is on the
+3. **Given** a folder that `groovedex config` refuses, **When** they save, **Then** the reason is on the
    screen, nothing is saved, and all that they typed is still there.
 4. **Given** the setup screen, **When** they close the browser without saving, **Then** the settings are as before.
 5. **Given** a library in the settings, or one named at the start, **When** the page starts, **Then** it opens as
@@ -89,15 +89,15 @@ automatic import on, and look at its state.
 - **The library folder does not exist yet**: allowed. The screen says that the first import makes it.
 - **Some settings are there, but no library**: their values are filled in, and those not touched stay as they are.
 - **The settings file cannot be read**: the page does not open and names the file and the error, as today.
-- **A setting is not of the right kind, such as a number for a folder**: tunedex names the setting and the file, as today.
-- **`tunedex ui` with `--source` or `--old`, but no library**: it ends with an error that names `--library`, as today. Who
+- **A setting is not of the right kind, such as a number for a folder**: groovedex names the setting and the file, as today.
+- **`groovedex ui` with `--source` or `--old`, but no library**: it ends with an error that names `--library`, as today. Who
   names folders in a terminal can name the library too.
 - **The library is set in a terminal while the screen is open**: the page goes on to the normal view by itself, within 10 seconds while it can be seen.
 - **Two windows show the screen**: the one that saves last wins, as in Settings.
 - **The computer has no systemd**: the automatic import cannot be turned on, and the screen says why.
-- **Plain `tunedex` in a terminal without a library**: it still offers the setup there. After "no" it opens the
+- **Plain `groovedex` in a terminal without a library**: it still offers the setup there. After "no" it opens the
   page with the setup screen, where today it ends with an error.
-- **A page without a library runs already**: starting tunedex again opens it.
+- **A page without a library runs already**: starting groovedex again opens it.
 - **Something other than the setup is asked of the page before a library is set**: it is refused, and changes nothing.
 
 ## Requirements *(mandatory)*
@@ -106,7 +106,7 @@ automatic import on, and look at its state.
 
 **Opening**
 
-- **FR-001**: The page MUST open without a library in the settings, from `tunedex` and from `tunedex ui` without folders,
+- **FR-001**: The page MUST open without a library in the settings, from `groovedex` and from `groovedex ui` without folders,
   with or without a terminal. It then shows only the setup screen, at every address of the page.
 - **FR-002**: With a library in the settings or named at the start, the page MUST open as before.
 - **FR-003**: Without a library, the page MUST refuse every task, search and change except those of the setup screen.
@@ -117,7 +117,7 @@ automatic import on, and look at its state.
   token, and the automatic import. Only the library is required.
 - **FR-005**: It MUST show the present values. Of a key it MUST show only whether it is set.
 - **FR-006**: It MUST name each missing helper program and what does not work without it, from the same list as
-  `tunedex setup`, and MUST be able to look again without losing what was typed.
+  `groovedex setup`, and MUST be able to look again without losing what was typed.
 - **FR-007**: It MUST be able to check whether slskd answers with the address and key on the screen. A key that is
   saved and not typed again counts. The check MUST give up when slskd says nothing for 10 seconds, and MUST NOT save anything.
 - **FR-008**: The automatic import MUST need a source folder and systemd. Without systemd its switch MUST be off and
@@ -125,7 +125,7 @@ automatic import on, and look at its state.
 
 **Saving**
 
-- **FR-009**: Saving MUST use the same checks as `tunedex config` and give the same reasons. All settings are
+- **FR-009**: Saving MUST use the same checks as `groovedex config` and give the same reasons. All settings are
   saved, or none.
 - **FR-010**: If saving is refused, everything typed MUST stay on the screen. The reason MUST stay until it is closed, and
   MUST be announced to screen readers.
@@ -142,7 +142,7 @@ automatic import on, and look at its state.
 
 ### Key Entities
 
-- **Settings**: the ones of `tunedex config`: library, source folders, slskd address and key, Genius token. No new ones.
+- **Settings**: the ones of `groovedex config`: library, source folders, slskd address and key, Genius token. No new ones.
 - **Helper program**: its name, whether it is there, and what does not work without it.
 - **Automatic import**: on or off, and whether this computer can have it.
 
@@ -152,7 +152,7 @@ automatic import on, and look at its state.
 
 - **SC-001**: From no settings to the first imported album takes no terminal, no editor and no restart.
 - **SC-002**: A person who knows their folders finishes the setup in under 2 minutes.
-- **SC-003**: For the same values, the screen and `tunedex config` accept and refuse the same, with the same reason: all
+- **SC-003**: For the same values, the screen and `groovedex config` accept and refuse the same, with the same reason: all
   the wrong values in the tests of `config` that can be entered on the screen.
 - **SC-004**: A setup that is refused or left halfway leaves the settings file unchanged, byte for byte.
 - **SC-005**: The setup screen is there within 1 second of opening the page.
@@ -160,11 +160,11 @@ automatic import on, and look at its state.
 
 ## Assumptions
 
-- One person uses the page, on the computer where tunedex runs. Folders are typed as paths: a browser does not tell a
+- One person uses the page, on the computer where groovedex runs. Folders are typed as paths: a browser does not tell a
   page the path of a chosen folder.
 - The settings of 001 (`old`, `keep`, `prefer`) stay in Settings. A first start does not need them.
 - Settings stays the place for later changes. The setup screen appears only while no library is set.
-- `tunedex setup` stays as it is.
+- `groovedex setup` stays as it is.
 
 ## Out of Scope
 

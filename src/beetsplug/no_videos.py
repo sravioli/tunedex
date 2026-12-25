@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from beets.plugins import BeetsPlugin
 
-from tunedex.scan import is_video
+from groovedex.scan import is_video
 
 
 class NoVideosPlugin(BeetsPlugin):

@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import pytest
 from requests.exceptions import ConnectionError as Offline
 from requests.exceptions import HTTPError
-from test_tunedex import library_item
+from test_groovedex import library_item
 
-from tunedex import backup, cli, config, discover, listens, playlist
-from tunedex.fields import open_library
+from groovedex import backup, cli, config, discover, listens, playlist
+from groovedex.fields import open_library
 
 NOW = int(time.time())
 ONE, OTHER = (f"{number:08d}-0000-4000-8000-000000000000" for number in (1, 2))
@@ -53,7 +53,7 @@ def world(tmp_path, monkeypatch, capfd):
 
     def run(user="me"):
         config.save_user_settings({"library": str(root), "listenbrainz_user": user})
-        monkeypatch.setattr(sys, "argv", ["tunedex", "listens", "--json"])
+        monkeypatch.setattr(sys, "argv", ["groovedex", "listens", "--json"])
         code = cli.main()
         out, err = capfd.readouterr()
         return code, json.loads(out.splitlines()[-1]) if out else None, out + err

@@ -9,9 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from test_tunedex import noise
+from test_groovedex import noise
 
-from tunedex import care, cli, config, fields, importer, replaced
+from groovedex import care, cli, config, fields, importer, replaced
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 QUICK = ("--auto", "--as-is", "--no-lyrics", "--no-check")
@@ -24,7 +24,7 @@ def make(tmp_path, monkeypatch, capfd):
     db = config.organizer_library_db(root)
 
     def run(*arguments, code=0):
-        monkeypatch.setattr(sys, "argv", ["tunedex", *map(str, arguments), "--json"])
+        monkeypatch.setattr(sys, "argv", ["groovedex", *map(str, arguments), "--json"])
         ended = cli.main()
         out, err = capfd.readouterr()
         assert ended == code, err

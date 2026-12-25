@@ -1,4 +1,4 @@
-"""Bandcamp and Discogs for beets, only when the person asks for them (`tunedex album matches --also`, or the link of a release).
+"""Bandcamp and Discogs for beets, only when the person asks for them (`groovedex album matches --also`, or the link of a release).
 
 The plugins `bandcamp` (beetcamp) and `discogs` (of beets) do the work. This one keeps them in bounds:
 - bandcamp opens any address with /album/ in it, also one from the comment of a song. Here it opens only pages at bandcamp.com.
@@ -21,7 +21,7 @@ from beets.plugins import BeetsPlugin
 from discogs_client.fetchers import Fetcher
 
 from beetsplug import bandcamp, discogs
-from tunedex.config import BANDCAMP_LINK, Failed
+from groovedex.config import BANDCAMP_LINK, Failed
 
 
 class WithToken(Fetcher):
