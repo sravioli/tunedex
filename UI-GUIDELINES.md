@@ -8,7 +8,8 @@ leave it out.
 
 ## Before you add something
 
-1. Look for a part that exists. The page is built from the functions near the top of `page.js`:
+1. Look for a part that exists. Settings is made with [Lit](https://lit.dev), in `settings.js`, and what such pages share
+   is in `parts.js`. The rest of the page is built from the functions near the top of `page.js`:
 
    | You need                               | Use                                             |
    | -------------------------------------- | ----------------------------------------------- |
@@ -25,17 +26,19 @@ leave it out.
 
 2. Take colors from the variables of Basecoat (`--muted`, `--border`, `--primary`) and our `--warning`. Never write a
    color for one theme only.
-3. Put every value that comes from a file, a service or the person through `e()` before it joins HTML.
-4. Add no library, no build step, and nothing from another server. The security policy in `ui.py` stays as it is.
+3. Put every value that comes from a file, a service or the person through `e()` before it joins HTML. Not in a template
+   of Lit, which does so by itself.
+4. Lit is the only library for scripts, in `vendor/`. Add no other one, no build step, and nothing from another server.
+   The security policy in `ui.py` stays as it is.
 
 ## Icons
 
 - Icons come from [Lucide](https://lucide.dev), as a `<symbol>` in `index.html`. Do not draw your own or mix sets.
 - An icon stands beside its label. Only well-known actions go without one (play, close, more), and those need an
   `aria-label`.
-- One action has one icon on every page. The list is `ACTIONS` in `page.js`: `button()`, `link()` and `menu()` find the
+- One action has one icon on every page. The list is `ACTIONS` in `parts.js`: `button()`, `link()` and `menu()` find the
   icon by the first words of the label. For a new action, add a line there, not an icon at the button.
-- States have their icons in `SIGNS`, tools in `TOOLS`.
+- States have their icons in `SIGNS`, tools in `TOOLS`. Each card of Settings has one too, as `card()` in `settings.js`.
 - No icons on headings, tabs, "Close", "Cancel" or "It's fine".
 
 ## Buttons and lists
@@ -57,6 +60,7 @@ Movement shows what changed: where something came from, or where it went.
 | ------------------------------------------- | ------------- |
 | Under the pointer, small fades              | 120 to 160 ms |
 | Tabs, rows that close, dialogs, the player  | 120 to 200 ms |
+| A switch, fields that come in, "Save"       | 160 to 180 ms |
 | A cover that opens its album                | 260 ms        |
 | Progress bars                               | 400 ms        |
 | Endless: the bars of the song, the spinners | While it runs |
@@ -77,6 +81,7 @@ another, numbers that count up, colors taken from covers, or "sparkles".
 
 - Build a page as a string in `pages`, then let `draw()` put it in place. It changes only what differs, so the focus, open
   menus and running animations stay. Do not write to `#view` yourself.
+  A page made with Lit gives a template in place of the string.
 - Show the result of a press at once. If groovedex must answer first, use `hold()`: the button shows that it works.
 - Show what is known, and fill in the rest when it comes. No empty page while something loads.
 - Think of 3000 albums. A search or a change to one album should take less than 0.1 s, and a whole page less than 0.3 s.
@@ -95,7 +100,8 @@ be read" and "Try again", not an error code alone. A heading has a capital only 
 
 ## Before you commit
 
-1. Run the tests of the page: `uv run pytest tests/test_accessibility.py tests/test_redraw.py tests/test_page.py`. They
+1. Run the tests of the page:
+   `uv run pytest tests/test_accessibility.py tests/test_redraw.py tests/test_lit.py tests/test_page.py`. They
    check the names of buttons, contrast, missing icons, the focus and redraws. They do not see how the page looks.
 2. Look at the page yourself: dark and light, at 1440, 850 and 390 px, with reduced motion, in Chromium and Firefox. Do
    not use your real library: groovedex may start tasks by itself.

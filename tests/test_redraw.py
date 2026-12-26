@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+from page_script import script
 
 from groovedex import ui
 
@@ -39,7 +40,7 @@ document.title = JSON.stringify(found);
 def test_a_redraw_changes_only_what_differs(tmp_path):
     html = (ui.PAGE / "index.html").read_text()
     html = re.sub(r'<(link|script)[^>]*(href|src)="/[^>]*>(</script>)?', "", html)
-    (tmp_path / "page.html").write_text(html.replace("</body>", f"<script>{(ui.PAGE / 'page.js').read_text()}\n{CHECKS}</script></body>"))
+    (tmp_path / "page.html").write_text(html.replace("</body>", f"<script>{script()}\n{CHECKS}</script></body>"))
     shown = subprocess.run([BROWSER, "--headless=new", "--no-sandbox", "--disable-gpu", f"--user-data-dir={tmp_path / 'profile'}", "--dump-dom", (tmp_path / "page.html").as_uri()],
                            capture_output=True, text=True, timeout=60, check=True).stdout
     found = json.loads(re.search("<title>(.*?)</title>", shown)[1])

@@ -9,6 +9,7 @@ from html import unescape
 from html.parser import HTMLParser
 
 import pytest
+from page_script import script, source
 
 from groovedex import config, matches, ui
 
@@ -156,9 +157,9 @@ MUSIC = {"looked": 1.7e9, "asked": True, "saved": [{"id": ID.format("7a"), "kind
 HARNESS = """
 const vm = require('node:vm'), {readFileSync} = require('node:fs');
 const {script, data, code} = JSON.parse(readFileSync(0, 'utf8')), made = {};
-const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, parentElement: {}, getBoundingClientRect: () => ({}), scrollTo() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
-const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), hidden: false};
-const world = vm.createContext({document, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, matchMedia: () => ({matches: true}), setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
+const element = () => { const el = {addEventListener() {}, toggleAttribute() {}, querySelector: () => element(), querySelectorAll: () => [], setAttribute() {}, focus() {}, play: async () => {}, pause() {}, load() {}, contains: () => false, removeAttribute(name) { delete el[name]; }, parentElement: {}, getBoundingClientRect: () => ({}), scrollTo() {}, replaceChildren() {}, hidePopover() {}, showPopover() {}, dataset: {}, style: {}}; return el; };
+const document = {...element(), getElementById: id => made[id] ??= element(), body: element(), createElement: element, hidden: false};
+const world = vm.createContext({document, ResizeObserver: class { observe() {} }, URL, console, location: {hash: ''}, history: {replaceState() {}}, addEventListener() {}, matchMedia: () => ({matches: true}), setInterval() {}, setTimeout() {}, clearTimeout() {}, requestAnimationFrame() {}, cancelAnimationFrame() {}, scrollTo() {}, scrollY: 0, fetch: () => new Promise(() => {}), data, made});
 vm.runInContext(script, world);
 vm.runInContext('renew = (box, html) => { box.innerHTML = html; }', world); // It needs a real document: test_redraw.py.
 Promise.resolve(vm.runInContext(`(async () => { state = data.state; job = data.state.job; job.end = 0; downloads = data.downloads; asked = true; recent = data.recent; music = JSON.parse(JSON.stringify(data.music)); disco = {...data.disco, chosen: new Set()}; ${code} })()`, world))
@@ -169,7 +170,7 @@ pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 
 def page(code: str, whole=None, **state):
     result = subprocess.run(["node", "-e", HARNESS], capture_output=True, text=True, timeout=30, input=json.dumps({
-        "script": (ui.PAGE / "page.js").read_text(), "code": code,
+        "script": script(), "code": code,
         "data": {"state": whole or STATE | state, "downloads": DOWNLOADS, "disco": DISCO, "recent": RECENT, "music": MUSIC, "releases": [release(at) for at in (1, 2, 3)]}}))
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -219,9 +220,9 @@ RESULTS = {
                                                               {"id": "Muse / Showbiz / To", "title": "Too", "artist": "Muse", "album": "Showbiz", "item": 12, "how": "close title"}]} for name, file in (("Jams", "/lib/j.m3u8"), ("New", None))]}}
 PAGES = {
     "library": "''", "numbers": "'numbers'", "attention": "'attention'", "left": "'left'", "album": "'1'", "inbox": "''", "replaced files": "'replaced'", "automatic imports": "'automatic'",
-    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'",
+    "match": "'/in/Four'", "rematch": "'1'", "discover": f"'{ID.format(9)}/Albums'", "for you": "''", "settings": "''", "services": "'services'", "devices": "'devices'", "maintenance": "'maintenance'", "playlists": "''", "duplicates": "'duplicates'", "playlist": "'checked'",
     "other folders": "'folders'", "check": "'checked'", "comparison": "'compared'", "listenbrainz": "'listenbrainz/1'"}
-FUNCTION = {"for you": "discover", "numbers": "library", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "other folders": "inbox", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
+FUNCTION = {"for you": "discover", "numbers": "library", "attention": "library", "left": "library", "replaced files": "inbox", "automatic imports": "inbox", "services": "settings", "devices": "settings", "maintenance": "library", "duplicates": "library", "playlist": "playlists", "other folders": "inbox", "check": "library", "comparison": "library", "listenbrainz": "playlists"}
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -230,7 +231,7 @@ def test_each_button_says_what_it_is_for(name):
     html = page(f"{code} return pages.{FUNCTION.get(name, name)}({PAGES[name]});", results=RESULTS)
     names = Names(html).found
     assert all(names) and not [one for one, times in Counter(names).items() if times > 1], names
-    assert len(names) >= {"library": 0, "settings": 2, "automatic imports": 2, "check": 0, "comparison": 0, "numbers": 1}.get(name, 3), names
+    assert len(names) >= {"library": 0, "settings": 1, "automatic imports": 2, "check": 0, "comparison": 0, "numbers": 1, "devices": 0}.get(name, 3), names
 
 
 def test_a_match_says_why():
@@ -259,7 +260,7 @@ def test_the_preferred_editions_are_in_settings():
 
 def test_the_music_server_is_in_settings():
     values = STATE["settings"]["values"]
-    code = "job.running = false; return pages.settings('');"
+    code = "job.running = false; return pages.settings('devices');"
     without, with_one = (page(code, settings=STATE["settings"] | {"values": values | more}) for more in ({"server": "", "server_key": False}, {"server": "plex", "server_key": True}))
     assert "Music server" in without and "Ask it now" not in without and not any("music server" in name for name in Names(without).found)
     assert {"Ask it now", "Delete the key of the music server"} <= set(Names(with_one).found) and 'type="password" id="set-server_key"' in with_one
@@ -353,11 +354,11 @@ def test_what_went_wrong_beside_a_task_is_said():
 def test_each_icon_is_there():
     """A name without a drawing shows nothing, and no error."""
     there = set(re.findall(r'<symbol id="i-([\w-]+)"', (ui.PAGE / "index.html").read_text()))
-    script = (ui.PAGE / "page.js").read_text()
-    used = set(re.findall(r"""icon\('([\w-]+)'\)|item\('#([\w-]+)'|empty\('([\w-]+)'""", script)) | {(name,) for name in re.findall(r"""\$?/, '([\w-]+)'\]""", script)}
+    code = source()
+    used = set(re.findall(r"""icon\('([\w-]+)'\)|item\('#([\w-]+)'|empty\('([\w-]+)'|(?:card|choice)\('(\w+)'""", code)) | {(name,) for name in re.findall(r"""\$?/, '([\w-]+)'\]""", code)}
     names = {name for found in used for name in found if name} | set(page("return [...Object.values(TOOLS), ...Object.values(SIGNS), ...Object.keys(SECTIONS)];"))
     assert len(names) > 40 and names <= there, names - there
-    assert set(re.findall(r"""\btool\('([\w-]+)'""", script)) <= set(page("return Object.keys(TOOLS);"))
+    assert set(re.findall(r"""\btool\('([\w-]+)'""", code)) <= set(page("return Object.keys(TOOLS);"))
 
 
 def test_an_artist_with_the_name_of_an_action():
@@ -447,6 +448,7 @@ def test_a_search_in_needs_attention():
 def test_unsaved_changes_are_said():
     before, after = page("const before = pages.settings(); edited.add('set-old'); return [before, pages.settings()];")
     assert "Unsaved changes" not in before and "Unsaved changes" in after
+    assert not {"Save", "Discard"} & set(Names(before).found) and {"Save", "Discard"} <= set(Names(after).found)
 
 
 def test_a_month_keeps_its_capital():
@@ -521,7 +523,7 @@ def test_after_the_setup(sources, address):
 def test_the_services_of_the_setup():
     html = page(SERVER + "draw(); return view();", NEW)
     assert re.findall(r'type="(\w+)" id="set-(slskd_key|slskd_url|genius_token)"', html) == [("password", "slskd_key"), ("text", "slskd_url"), ("password", "genius_token")]
-    assert "A key is saved" in html and "A token is saved" not in html
+    assert html.count("Key saved") == 1
     # What the check said, also to a screen reader. An error stays until it is closed.
     check = """form['set-slskd_url'] = 'http://x'; form['set-slskd_key'] = 'k'; edited.add('set-slskd_url'); draw(); answers['/api/slskd'] = %s; await checkSlskd();
         return [asked_for.at(-1), document.getElementById('%s').textContent, view().includes('Checking')];"""
@@ -901,14 +903,14 @@ def test_the_player_is_not_in_what_is_redrawn():
 
 def test_the_name_at_listenbrainz_is_in_settings_and_playlists():
     settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"listenbrainz_user": "<b>x"}}
-    without, with_it, form = (page("return pages.playlists('');"), page("return pages.playlists('');", settings=settings), page("return pages.settings('');"))
+    without, with_it, form = (page("return pages.playlists('');"), page("return pages.playlists('');", settings=settings), page("return pages.settings('services');"))
     assert "Enter your ListenBrainz name in Settings first" in without and "Enter your ListenBrainz name" not in with_it and "<b>x" not in with_it
     assert 'data-tool="listenbrainz"' in without and 'id="set-listenbrainz_user"' in form
 
 
 def test_the_phone_folder_is_named_in_maintenance():
     settings = STATE["settings"] | {"values": STATE["settings"]["values"] | {"phone": "/mnt/<b>x"}}
-    without, with_it, form = (page("return pages.library('maintenance');"), page("return pages.library('maintenance');", settings=settings), page("return pages.settings('');"))
+    without, with_it, form = (page("return pages.library('maintenance');"), page("return pages.library('maintenance');", settings=settings), page("return pages.settings('devices');"))
     assert "Choose its folder in Settings first" in without and "/mnt/&#60;b&#62;x" in with_it and "<b>x" not in with_it
     choices = re.search(r'id="set-phone_quality">(.*?)</select>', form)[1]
     assert set(re.findall(r'value="([\w-]*)"', choices)) == {"", *config.QUALITIES} - {"opus-160"}
@@ -933,7 +935,7 @@ def test_shops_stay_beside_downloads():
 
 
 def test_settings_say_what_is_missing():
-    before, after = page("""const before = pages.settings(''); state.programs = [{name: 'flac', without: '`groovedex check` finds less'}]; return [before, pages.settings('')];""")
+    before, after = page("""const before = pages.settings('') + pages.settings('services'); state.programs = [{name: 'flac', without: '`groovedex check` finds less'}]; return [before, pages.settings('')];""")
     assert "All of them are installed" in before and "groovedex 1.2.3" in before and "data-check-slskd" in before
     assert "flac is not installed" in after and "<code>groovedex check</code>" in after
 
@@ -945,7 +947,7 @@ def test_the_inbox_shows_the_folders():
 
 
 def test_settings_holds_only_settings():
-    settings, maintenance, playlists = page("return [pages.settings(''), pages.library('maintenance'), pages.playlists('')];")
+    settings, maintenance, playlists = page("return [['', 'services', 'devices'].map(tab => pages.settings(tab)).join(''), pages.library('maintenance'), pages.playlists('')];")
     tools = [re.findall(r'data-tool="([\w-]+)"', html) for html in (settings, maintenance, playlists)]
     assert tools == [[], ["check", "missing", "dedupe", "lyrics", "tags", "changed", "covers", "clean", "backup", "unzip", "phone", "clear", "diff", "share-acoustid", "share-musicbrainz"], ["playlist", "listenbrainz", "concert", "listens", "mix", "smart"]]
     files = [re.findall(r'href="/file\?name=([^"]*)"', html) for html in (settings, maintenance, playlists)]
@@ -959,9 +961,9 @@ def test_a_backup_can_be_restored_into_an_empty_library():
 
 def test_each_link_of_the_page_leads_somewhere():
     """A part that has moved leaves no link to its old place."""
-    script = (ui.PAGE / "page.js").read_text()
-    assert set(re.findall(r"#(?:settings|playlists)/\w+", script)) == {"#playlists/checked", "#playlists/listenbrainz", "#playlists/concert"}
-    assert not re.search(r"\bin Tools\b|Open Tools", script)
+    code = source()
+    assert set(re.findall(r"#(?:settings|playlists)/\w+", code)) == {"#playlists/checked", "#playlists/listenbrainz", "#playlists/concert", "#settings/services", "#settings/devices"}
+    assert not re.search(r"\bin Tools\b|Open Tools", code)
 
 
 # ---- Correct by hand (007, story 5)

@@ -103,7 +103,7 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 .columns.match{gap:32px}.columns.match>.panel{flex-basis:320px}
 .panel{display:grid;gap:14px;padding:20px;background:var(--card);border:1px solid var(--border);border-radius:12px}
 .panel dl{display:grid;gap:14px}.panel dt{font-size:12px;line-height:16px;font-weight:500;color:var(--muted-foreground)}.panel dd{margin-top:2px;overflow-wrap:anywhere}
-.panel b,.toggle b{font-weight:500}.panel hr{border:0;border-top:1px solid var(--border)}.panel .btn{justify-self:start}
+.panel b{font-weight:500}.panel hr{border:0;border-top:1px solid var(--border)}.panel .btn{justify-self:start}
 .songs{width:100%;border-collapse:collapse}
 .songs th{padding:0}
 .songs tr{border-bottom:1px solid var(--border)}
@@ -117,9 +117,17 @@ a.album:hover b,button.album:enabled:hover b{text-decoration:underline;text-unde
 
 .about{display:grid;grid-template-columns:300px minmax(0,1fr);gap:40px;align-items:start}
 .about>div:first-child{display:grid;gap:4px}.about>.panel{gap:20px;grid-template-columns:minmax(0,1fr)}
+/* Settings, from the cards of the tools. Flex, as "Save" could not stay in view in a grid. */
+.lit{display:contents}#settings{display:flex;flex-direction:column;gap:24px}
+#settings .tool{transition:border-color .16s}#settings .tool.changed{border-color:var(--muted-foreground)}#settings .tool h3{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.tool>.select{width:280px}#settings [data-tone=danger]{color:var(--destructive)}.save p .icon{display:inline-block;vertical-align:-3px;margin-inline-end:8px;color:var(--warning)}
+/* The switch: a ring with a small knob while off, filled with a large one while on, 2px from the edge. */
+.input[type=checkbox][role=switch]:not([data-size=sm]){width:36px;height:20px;padding:2px;border:0;box-shadow:inset 0 0 0 1.5px var(--muted-foreground);background:transparent;cursor:pointer;transition:background-color .16s,box-shadow .16s}
+.input[type=checkbox][role=switch]:not([data-size=sm])::before{width:16px;height:16px;flex:none;background:var(--muted-foreground);scale:.7;transition:translate .16s var(--ease),scale .16s var(--ease),background-color .16s}
+.input[type=checkbox][role=switch]:not([data-size=sm]):checked{background:var(--primary);box-shadow:inset 0 0 0 1.5px var(--primary)}
+.input[type=checkbox][role=switch]:not([data-size=sm]):checked::before{translate:16px;scale:1;background:var(--primary-foreground)}
 .field{gap:6px}.field>label,.field label b{font-size:14px;line-height:20px;font-weight:500}
 .field>textarea{min-height:38px;resize:vertical;field-sizing:content}.field>select{width:100%}
-.toggle{display:flex;gap:16px;align-items:center}.toggle>span{flex:1;display:grid;gap:4px}
 .tool{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:16px;border:1px solid var(--border);border-radius:10px}
 .tool>svg{width:20px;height:20px;align-self:flex-start;color:var(--muted-foreground)}.tool>div:nth-of-type(1){flex:1 1 320px;display:grid;gap:4px}.tool h3{font-size:14px;line-height:20px}
 .options{display:flex;flex-wrap:wrap;gap:8px 20px;padding-top:8px}.options label{display:flex;gap:8px;align-items:center;cursor:pointer}
@@ -166,8 +174,9 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
 .face{width:56px;border-radius:50%;flex:none}.face svg{width:24px;height:24px}.head.artist>div:first-of-type{flex:1 1 240px;display:grid;gap:4px}
 .release-card{display:grid;gap:6px;align-content:start;justify-items:start}
 .songs-link,.inline{color:var(--muted-foreground);text-decoration:underline;text-underline-offset:3px;cursor:pointer}.songs-link{font-size:13px}
-/* Save stays in view while something is not saved. */
-@media(min-width:768px){.save.unsaved{position:sticky;z-index:2;bottom:var(--bar);margin:-12px 0;padding:12px 0;background:var(--background);border-top:1px solid var(--border)}}.save b{font-weight:500;color:var(--foreground)}
+/* Save stays in view while something is not saved, and what gets the focus or is said stays above it. */
+.save.unsaved{position:sticky;z-index:2;bottom:var(--bar);margin:-12px 0;padding:12px 0;background:var(--background);border-top:1px solid var(--border);gap:8px}html:has(#settings .save.unsaved){scroll-padding-bottom:calc(var(--bar) + 80px)}html:has(#settings .save.unsaved) #notice{margin-bottom:64px}
+.save b{font-weight:500;color:var(--foreground)}
 .pick:has(>:checked)>.item{border-color:var(--foreground)}
 .pick{display:flex;gap:14px;align-items:center}.pick>.item{flex:1;min-width:0}
 .inner{display:grid;border-top:1px solid var(--border);margin:0 -16px -14px;padding:4px 16px;flex:0 0 calc(100% + 32px)}
@@ -199,7 +208,8 @@ input[type=checkbox]{border-color:var(--muted-foreground)}
   main{padding:20px 16px 160px;gap:16px}
   .head{gap:16px}.head>.search{width:100%}.head>div:first-child{flex-basis:100%}.library>div:first-child p{display:none}
   .covers{grid-template-columns:1fr 1fr;gap:20px}
-  .tool{gap:12px 14px}.tool>svg+div:nth-of-type(1){flex-basis:calc(100% - 40px)}.item>.text{flex-basis:calc(100% - 80px)}.item>.actions{flex-basis:100%}.note>div:nth-of-type(1){flex-basis:calc(100% - 40px)}
+  .save.unsaved{bottom:var(--below,0px)}.save.unsaved>div:first-child{flex:1 1 0}html:has(#settings .save.unsaved){scroll-padding-bottom:calc(var(--below,0px) + 80px)}
+  .tool>.select{width:100%}.tool{gap:12px 14px}.tool>svg+div:nth-of-type(1){flex-basis:calc(100% - 40px)}.item>.text{flex-basis:calc(100% - 80px)}.item>.actions{flex-basis:100%}.note>div:nth-of-type(1){flex-basis:calc(100% - 40px)}
   .columns>:first-child,.columns>.panel{flex:1 1 100%}.top>.art{width:169px}.top>div{flex-basis:100%}
   .brand{position:static;width:auto;border-bottom:1px solid var(--border);padding:8px 8px 8px 16px}
   #side{position:fixed;z-index:4;inset:auto 0 0;height:auto;padding:0;gap:0;flex-direction:column-reverse;overflow:visible}
@@ -236,6 +246,7 @@ dialog[open],dialog[open]::backdrop{opacity:1;transition-duration:.18s;transitio
 @starting-style{dialog[open],dialog[open]::backdrop{opacity:0}dialog[open]{transform:scale(.97)}#log[open]{transform:translateX(40px)}}
 #notice{opacity:0;transition:opacity .12s,display .12s allow-discrete,overlay .12s allow-discrete}#notice:popover-open{opacity:1}
 .menu[open]>div{animation:drop .12s var(--ease)}@keyframes drop{from{opacity:0;transform:translateY(-4px)}}
+.field.fresh{animation:drop .18s var(--ease)}.save.unsaved{animation:lift .18s var(--ease)}@keyframes lift{from{opacity:0;transform:translateY(8px)}}
 #player{transition:transform .2s var(--ease),opacity .2s,display .2s allow-discrete}#player[hidden]{transform:translateY(100%);transition-duration:.15s;pointer-events:none}@starting-style{#player{transform:translateY(100%)}}
 #lyrics{transition:opacity .2s,transform .2s var(--ease),display .2s allow-discrete}#lyrics[hidden]{opacity:0;transform:translateY(12px);transition-duration:.14s;pointer-events:none}@starting-style{#lyrics{opacity:0;transform:translateY(12px)}}
 #lyrics button{transition:color .25s}#lyrics button span{transition:color .15s}

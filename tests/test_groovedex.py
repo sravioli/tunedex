@@ -720,7 +720,7 @@ def test_ui_answers_only_its_own_page(tmp_path, monkeypatch):
         assert call("POST", "/api/trash", {"folders": ["/etc"]}, **own)[0] == 400
         assert call("POST", "/api/ok", {"path": "/etc/passwd", "ok": True}, **own)[0] == 400
         assert call("GET", "/spectrum?path=/etc/passwd")[0] == 404
-        for name in ("/", "/page.css", "/page.js", "/basecoat.css", "/geist.woff2", "/geist-mono.woff2"):
+        for name in ("/", "/page.css", "/page.js", "/parts.js", "/settings.js", "/lit.js", "/basecoat.css", "/geist.woff2", "/geist-mono.woff2"):
             assert call("GET", name)[0] == 200, name
         assert call("GET", "/../ui.py")[0] == call("GET", "/vendor/LICENSES.txt")[0] == 404
         for folder in (tmp_path / "src/Album", tmp_path / "other"):  # Only folders of the sources give a cover.

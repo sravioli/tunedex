@@ -1,4 +1,6 @@
-'use strict';
+import {render} from './lit.js';
+import {WAIT, iconOf} from './parts.js';
+import {KEYS, settings} from './settings.js';
 // The rules for icons, buttons, motion and speed: UI-GUIDELINES.md.
 const $ = id => document.getElementById(id);
 // Names come from file tags: every value goes through here before it joins HTML.
@@ -14,6 +16,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const key = (artist, album) => `${artist}\n${album}`.toLowerCase();
 
 let state = null, job = {waiting: [], lines: []}, downloads = {}, asked = false, recent = [], disco = null, music = null, asking = '', player = null, match = null, group = null;
+let host = null;           // What Lit draws in, while a page of Lit is shown.
 const form = {};           // What the person typed, by input id: a redraw puts it back.
 const edited = new Set();  // The settings that the person changed and has not saved.
 const lost = new Set();    // Pictures that do not exist.
@@ -33,18 +36,11 @@ const queued = () => [...job.waiting, ...sending.filter(s => !like(s, job.reques
 const wants = r => r.albums || (r.songs?.length ? r.songs : [r.folder || (r.suspects ? 'suspects' : 'missing')]);
 const requested = id => ({searching: 'Searching…', queued: 'Queued'})[job.asked?.[id]] || (sending.some(r => !isImport(r) && wants(r).includes(id)) ? 'Queued' : '');
 const stuck = () => job.stuck || []; // Requests of an earlier start that cannot start now, with the reason.
-const waitNote = () => busy() ? '<p class="muted">Some buttons are grey: groovedex does one task at a time. Imports and downloads can still join the queue.</p>' : '';
+const waitNote = () => busy() ? `<p class="muted">${WAIT}</p>` : '';
 const columns = (...names) => `<thead><tr>${names.map(name => `<th scope="col"><span class="sr-only">${name}</span></th>`).join('')}</tr></thead>`;
 
 // ---- Parts
-// The icon of an action, by how its label begins: the same one on every page. The first that fits counts. Labels that are not here have none.
-const ACTIONS = [[/^(Play|Listen)\b/, 'play'], [/^Stop looking/, 'hide'], [/^Stop\b/, 'stop'], [/^Compare$/, 'compare'], [/^Download\b/, 'download'], [/^Get a better copy/, 'better'], [/^(Get another copy|Get copies|Try another copy)/, 'another'],
-  [/^Try (again|both|all)/, 'retry'], [/^Buy\b/, 'buy'], [/^Import options/, 'options'], [/^Import\b/, 'import'], [/^Restore\b/, 'restore'], [/^See spectrum/, 'spectrum'], [/^(Open in )?(MusicBrainz|Bandcamp|Discogs)$|^Search on|^Add it to MusicBrainz/, 'external'], [/^Show log/, 'log'],
-  [/^(Look for new folders|Look now|Ask again|Check again|Search again)/, 'refresh'], [/^(Looking|Asking|Searching)\b/, 'running'], [/^Queued/, 'queued'], [/^Choose a match/, 'choose'], [/^Copy\b/, 'copy'], [/^Delete\b/, 'trash'], [/^Remove\b/, 'remove'],
-  [/^Show again/, 'show'], [/^Hide$/, 'hide'], [/^Save for later/, 'later'], [/^Undo/, 'undo'], [/^Find missing songs/, 'gaps'], [/in Discover$/, 'discover'], [/^Wrong match/, 'disc'], [/^Get tags/, 'tags'],
-  [/^Edit$/, 'edit'], [/^Change cover/, 'image'], [/^Show all tags/, 'table'], [/^Show back cover/, 'booklet'], [/^Open in player/, 'player'], [/^Shuffle/, 'mix'], [/^Numbers$/, 'numbers'], [/^Save the list/, 'file'],
-  [/^Ask (Bandcamp|Discogs) too|^Search for\b/, 'search'], [/^Ask it now/, 'refresh'], [/^Take back/, 'undo'], [/^(Translate|Hide the translation)$/, 'translate'], [/^(No stars|\d stars?)$/, 'star'], [/^Favorite$/, 'heart'], [/^Not a favorite$/, 'unheart']];
-const labelled = label => { const found = ACTIONS.find(([words]) => words.test(label)); return (found ? icon(found[1]) : '') + label; };
+const labelled = label => { const found = iconOf(label); return (found ? icon(found) : '') + label; };
 const button = (label, variant, data, off = false) => `<button type="button" class="btn" data-variant="${variant}" ${data} ${off ? 'disabled' : ''}>${labelled(label)}</button>`;
 const link = (label, href, variant = 'outline') => `<a class="btn" data-variant="${variant}" href="${e(href)}" ${href.startsWith('#') ? '' : 'target="_blank" rel="noreferrer"'}>${labelled(label)}</a>`;
 // `src` may name an icon ("#person") for what has no picture. `behind` is the icon until the picture is there.
@@ -114,7 +110,7 @@ const songsOf = (row, variant) => ask({tool: 'download', songs: row.songs.map(s 
 const titles = row => row.songs.length ? row.songs.map(s => s.title + (downloads[s.id] ? ` (${progress(downloads[s.id]).toLowerCase()})` : '')).join(', ')
   : `Track ${row.holes.join(', ')}. A search finds the titles. It leaves out live songs, and those you have on another album.`;
 const findMissing = () => button('Find missing songs', 'outline', 'data-findmissing', busy());
-const noKey = () => hasKey() ? '' : note('Downloads are off', 'Add an slskd API key to get songs from Soulseek. Everything else works without it.', link('Open Settings', '#settings'));
+const noKey = () => hasKey() ? '' : note('Downloads are off', 'Add an slskd API key to get songs from Soulseek. Everything else works without it.', link('Open Settings', '#settings/services'));
 const songBy = id => state.suspects.find(s => s.id === id) || state.wanted.find(s => s.id === id);
 // The automatic import: when it takes a folder, as the lists say it.
 const hour = seconds => new Date(seconds * 1000).toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
@@ -341,7 +337,7 @@ const pages = {
     if (tab === 'replaced') return top + waitNote() + replaced();
     const gone = state.sources.filter(s => !s.found).map(s => s.path);
     const problem = (gone.length ? note(gone.length === 1 ? 'A source folder is not there' : `${gone.length} source folders are not there`, `${e(gone.join(', '))}. Connect the disk, or change the folder in Settings.`, link('Open Settings', '#settings')) : '')
-      + (downloads.error ? note('slskd does not answer', e(downloads.error), link('Open Settings', '#settings')) : '')
+      + (downloads.error ? note('slskd does not answer', e(downloads.error), link('Open Settings', '#settings/services')) : '')
       + (state.automatic ? `<p class="muted">Automatic import is on. ${state.automatic.last ? `Last look ${ago(state.automatic.last)}. ` : ''}<a class="inline" href="#settings">Change in Settings</a></p>` : '');
     const more = (rows, w) => menu(dots, [...(w.albums > 1 ? [`<button type="button" data-bytags="${rows}">${labelled('Import by the album tags')}</button>`] : []), `<button type="button" data-hidefolders="${rows}">${labelled('Remove from the list')}</button>`, `<hr><button type="button" data-trash="${rows}" data-tone="danger">${labelled('Delete the files')}</button>`], 'end-side');
     const hidden = section('Hidden by you', 'Not offered for import. The files are still there.', state.hidden.map(h => item(`/cover?folder=${encodeURIComponent(h.folder)}`, h.name, e(h.folder.slice(0, -h.name.length - 1)), button('Show again', 'outline', `data-showfolder="${e(h.folder)}"`))))
@@ -433,7 +429,7 @@ const pages = {
     return tab === 'checked' ? playlist() : tab === 'concert' ? fromConcert() : tab.startsWith('listenbrainz') ? recommended(Number(tab.split('/')[1]) || 0) : head('Playlists', 'From the songs in your library') + waitNote() + playlistTools();
   },
 
-  settings: () => head('Settings') + waitNote() + general(),
+  settings: tab => settingsNow().page(tab),
 };
 
 // What the player can play, and the buttons for it.
@@ -723,72 +719,8 @@ function country(code) {
 const field = (id, label, hint = '', more = '') => `<div class="field"><label for="${id}">${label}</label><input type="text" id="${id}" ${more}>${hint && `<p class="muted">${hint}</p>`}</div>`;
 const choice = (id, label, options, hint) => `<div class="field"><label for="${id}">${label}</label><select id="${id}">${options.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select><p class="muted">${hint}</p></div>`;
 const part = (title, about, fields) => `<section class="about"><div><h2>${title}</h2><p class="muted">${about}</p></div><div class="panel">${fields}</div></section>`;
-const secret = (id, label, saved, yes, no) => field(id, label, saved ? yes : no, `autocomplete="off" ${saved ? 'placeholder="••••••••••••"' : ''}`).replace('type="text"', 'type="password"');
-const folders = (more = '') => field('set-library', 'Library folder', `groovedex ties its records to this path, so do not rename the folder later.${more}`, 'required')
-  + '<div class="field"><label for="set-source">Source folders</label><textarea class="textarea" id="set-source" rows="1"></textarea><p class="muted">Where the album folders to import are. One folder per line.</p></div>';
-const services = ({slskd_key: slskd, genius_token: token}, check = '', forget = () => '') => secret('set-slskd_key', 'slskd API key', slskd, 'A key is saved. Type a new one to replace it.', 'Downloads from Soulseek. docs/soulseek.md tells how to make one.') + forget('slskd_key', 'Delete the key')
-  + field('set-slskd_url', 'slskd address', 'Leave it as it is if slskd runs on this computer.', 'placeholder="http://127.0.0.1:5030"') + check
-  + secret('set-genius_token', 'Genius token', token, 'A token is saved. Genius is the last source of lyrics.', 'Adds Genius as the last source of lyrics.') + forget('genius_token', 'Delete the token');
-const byItself = (timer = true) => `<label class="toggle"><span><b>Import new folders by themselves</b><span class="muted">${timer ? 'Every 5 minutes, sure matches only. Folders wait until nothing new arrived for half an hour.' : 'This needs systemd, which is not here.'}</span></span><input class="input" type="checkbox" role="switch" id="set-auto" ${timer ? '' : 'disabled'}></label>`;
-const slskdCheck = () => `<div class="actions">${button('Check slskd', 'outline', 'data-check-slskd')}</div>`;
-const programs = () => part('Programs', 'groovedex uses them for some of its work.', (state.programs.map(({name, without}) => `<div><b>${e(name)} is not installed</b><p class="muted">Without it: ${e(without).replace(/`([^`]+)`/g, '<code>$1</code>')}.</p></div>`).join('') || '<p class="muted">All of them are installed.</p>')
-  + `<div class="actions">${button('Check again', 'outline', 'data-refresh')}</div>`);
-// Each secret: its name, and what is no longer done without it.
-const KEYS = {
-  slskd_key: ['slskd key', 'Downloads from Soulseek stop working until you add a key.'],
-  genius_token: ['Genius token', 'Genius is then no longer a source of lyrics.'],
-  acoustid_key: ['AcoustID key', 'You can then no longer share fingerprints.'],
-  setlist_key: ['setlist.fm key', 'You can then no longer make playlists of concerts.'],
-  discogs_token: ['Discogs token', 'You can then no longer ask Discogs for a match.'],
-  musicbrainz_token: ['MusicBrainz token', 'You can then no longer add your albums to your collection.'],
-  translator_key: ['translator key', 'You can then no longer translate lyrics.'],
-  server_key: ['key of the music server', 'The server may then refuse to look for new files.'],
-};
 const isKey = name => typeof state.settings.values[name] === 'boolean'; // Of a secret, the page only knows whether it is set.
-const forgetKey = name => state.settings.values[name] ? `<div>${button(`Delete the ${KEYS[name][0]}`, 'ghost', `data-tone="danger" data-forget="${name}"`, busy())}</div>` : '';
-const servers = () => { const {server, server_key: key} = state.settings.values;
-  return part('Music server', 'After each change of the library, groovedex asks this server to look for new files.', choice('set-server', 'Server', [['', 'None'], ['subsonic', 'Subsonic, Navidrome, Airsonic'], ['emby', 'Jellyfin, Emby'], ['plex', 'Plex'], ['kodi', 'Kodi'], ['mpd', 'MPD']], 'It reads the same folder as groovedex.')
-    + field('set-server_url', 'Address', 'With its port. For MPD without http://, such as localhost:6600.', 'placeholder="http://127.0.0.1:4533" autocomplete="off"')
-    + field('set-server_user', 'Name', 'Your name there. Only for Subsonic and Kodi.', 'placeholder="Not set" autocomplete="off"')
-    + secret('set-server_key', 'Password or key', key, 'It is saved. Type a new one to replace it.', 'The password for Subsonic, Kodi and MPD, the API key of Jellyfin and Emby, or the token of Plex.') + forgetKey('server_key')
-    + (server ? `<div class="actions">${button('Ask it now', 'outline', 'data-askserver', busy())}</div>` : '')); };
-const otherServices = () => part('Other services', 'Each one is asked only for what is said here.', choice('set-artist_pictures', 'Pictures of artists', [['', 'None'], ['yes', 'In the library']], 'groovedex asks MusicBrainz and Wikidata once for each of your artists. Your browser gets the pictures from Wikimedia.')
-  + secret('set-acoustid_key', 'AcoustID key', state.settings.values.acoustid_key, 'It is saved. Type a new one to replace it.', 'Your own key, from acoustid.org/api-key. Only for “Share” in Library, under Maintenance.') + forgetKey('acoustid_key')
-  + secret('set-setlist_key', 'setlist.fm key', state.settings.values.setlist_key, 'It is saved. Type a new one to replace it.', 'From setlist.fm/settings/api. Only for “From a concert” in Playlists.') + forgetKey('setlist_key')
-  + secret('set-translator_key', 'Microsoft Translator key', state.settings.values.translator_key, 'It is saved. Type a new one to replace it.', 'For “Translate” beside the lyrics of the song that plays. The service gets the lyrics when you press it.') + forgetKey('translator_key')
-  + field('set-translate_to', 'Translate to', 'The code of a language, such as en, it or pt-BR.', 'placeholder="Not set" autocomplete="off"')
-  + secret('set-discogs_token', 'Discogs token', state.settings.values.discogs_token, 'It is saved. Type a new one to replace it.', 'From discogs.com/settings/developers. Only for “Ask Discogs too” when you choose a match.') + forgetKey('discogs_token')
-  + field('set-musicbrainz_user', 'MusicBrainz name', 'For “Share” in Library, under Maintenance.', 'placeholder="Not set" autocomplete="off"')
-  + secret('set-musicbrainz_token', 'MusicBrainz token', state.settings.values.musicbrainz_token, 'It is saved. Type a new one to replace it.', 'From musicbrainz.org/account/applications. Not your password.') + forgetKey('musicbrainz_token'));
-// While there is no library: in place of every page. The form is the one of Settings.
-function setup() {
-  return head('Set up groovedex', 'Only the library folder is needed. You can change everything later in Settings.') + `<form id="settings" style="display:contents">
-    ${part('Folders', 'Where your music is and where new music arrives.', folders(' If it is not there yet, the first import makes it.') + byItself(state.setup.timer))}
-    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, slskdCheck()))}
-    ${programs()}
-    <div class="head"><div><p class="muted">Will be saved in ${e(state.settings.path)}</p></div><button class="btn">Save</button></div></form>`;
-}
-function general() {
-  const {slskd_key: slskd} = state.settings.values;
-  return `<form id="settings" style="display:contents">
-    ${part('Folders', 'Where your music is and where new music arrives.', folders()
-      + field('set-old', 'Old library', 'The library that this one replaces. Sets up the “Left to rebuild” filter in Library.', 'placeholder="Not set"')
-      + byItself())}
-    ${part('What to keep', 'Used when a song or album exists in several versions.', choice('set-keep', 'Version of a song', [['', 'No preference'], ['explicit', 'Explicit (album version)'], ['clean', 'Clean'], ['radio', 'Radio edit']], 'For missing songs and duplicate albums.')
-      + choice('set-prefer', 'Edition of an album', [['', 'Default (the larger edition)'], ['deluxe', 'The larger edition'], ['standard', 'The standard edition']], 'For duplicate albums.'))}
-    ${part('Preferred editions', 'The order in “Choose a match” when releases fit nearly the same. Imports without your choice do not use it.', field('set-prefer_country', 'Countries', 'Codes with two letters, the best first. XE is Europe, XW is worldwide.', 'placeholder="GB,XE" autocomplete="off"')
-      + choice('set-prefer_original', 'First edition', [['', 'No preference'], ['yes', 'Before later ones']], 'The release of the year in which the album came out.'))}
-    ${part('Phone', 'A smaller copy of the library. “Copy for the phone” in Library, under Maintenance, makes it.', field('set-phone', 'Phone folder', 'Where the copy is kept, on this computer or a disk. It must be there already, and must not be in the library or a source folder.', 'placeholder="Not set"')
-      + choice('set-phone_quality', 'Quality', [['', 'Opus 160 (about 70 MB an hour)'], ['opus-96', 'Opus 96 (smallest)'], ['opus-128', 'Opus 128'], ['opus-192', 'Opus 192'], ['opus-256', 'Opus 256'], ['mp3-320', 'MP3 320 (for old players)'], ['flac-16', 'FLAC, 16-bit (no loss for CD quality)'], ['original', 'The original files']], 'Another quality makes the songs again. Lossy songs are always copied as they are.')
-      + field('set-phone_rule', 'Only songs that fit', 'A search, as in Library, such as rating:3.. for songs with three stars or more. The others leave the copy, not the library.', 'placeholder="All songs"'))}
-    ${part('Connections', 'Optional services. Saved keys are never shown.', services(state.settings.values, slskdCheck(), forgetKey)
-      + (slskd ? choice('set-clear_downloads', 'Clear imported downloads', [['', 'Only by hand'], ['yes', 'After each import']], 'Moves Soulseek downloads whose songs are all in the library to the trash, also those of earlier imports, and takes them off the list of slskd. By hand: in Library, under Maintenance.') : '')
-      + field('set-listenbrainz_user', 'ListenBrainz name', 'Your user name there, not a token. For “Playlists from ListenBrainz” in Playlists.', 'placeholder="Not set" autocomplete="off"'))}
-    ${servers()}
-    ${otherServices()}
-    ${programs()}
-    <div class="head save ${edited.size ? 'unsaved' : ''}"><div><p class="muted">${edited.size ? '<b>Unsaved changes</b>' : `Saved in ${e(state.settings.path)} · groovedex ${e(state.version)}`}</p></div><button class="btn" ${busy() ? 'disabled' : ''}>Save</button></div></form>`;
-}
+const settingsNow = () => settings({state, form, edited, busy: busy()});
 // The form of a command: its tick boxes and fields are `<id>-<option>`.
 const TOOLS = {check: 'checkup', missing: 'gaps', dedupe: 'double', lyrics: 'lyrics', tags: 'tags', backup: 'archive', unzip: 'unpack', phone: 'phone', clear: 'clean', diff: 'compare', playlist: 'csv', listenbrainz: 'radio', smart: 'smart',
   rule: 'smart', lacking: 'missing', changed: 'changed', covers: 'image', clean: 'leftover', 'share-acoustid': 'fingerprint', 'share-musicbrainz': 'collection', concert: 'concert', listens: 'plays', mix: 'mix'};
@@ -899,11 +831,15 @@ function draw() {
   if (state.setup || page === 'settings') { for (const [k, v] of Object.entries({auto: state.settings.auto, ...state.settings.values})) if (!isKey(k) && !(state.setup && ['old', 'keep', 'prefer'].includes(k)) && (form[`set-${k}`] === undefined || moved && !edited.has(`set-${k}`))) form[`set-${k}`] = v; }
   form.group ??= 'artist'; form.which ??= 'all'; form['check-unchecked'] ??= true;
   if (!state.setup) askFacts(page, rest);
-  const html = state.setup ? setup() : pages[page](rest);
+  const html = state.setup ? settingsNow().setup() : pages[page](rest);
   const chosen = () => $('view').querySelector('nav.tabs [aria-current]'), tab = moved ? chosen() : null, bar = tab?.parentElement.ariaLabel, was = spot(tab);
-  if (html !== shown || moved) keepFocus(() => {
+  const lit = typeof html !== 'string'; // Lit finds by itself what differs.
+  if (lit || html !== shown || moved) keepFocus(() => {
     const whole = moved || !shown;
-    if (whole) $('view').innerHTML = html; else renew($('view'), html);
+    if (lit) {
+      if (!host?.isConnected) { host = document.createElement('div'); host.className = 'lit'; $('view').replaceChildren(host); }
+      render(html, host);
+    } else if (whole) $('view').innerHTML = html; else renew($('view'), html);
     shown = html;
     for (const [id, value] of Object.entries(form)) { const input = $(id); if (input?.type === 'checkbox') input.checked = value; else if (input && input.value !== value) input.value = value; }
     if (whole) $('view').querySelectorAll('.tabs [aria-current]').forEach(tab => { tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 40; });
@@ -1714,6 +1650,12 @@ document.addEventListener('click', async event => {
   }
   else if ('findmissing' in d) run({tool: 'missing'}, plural(state.albums.length, 'album'));
   else if ('check' in d) { if (await run({tool: 'check'}, plural(state.albums.length, 'album'))) location.hash = RESULTS.check; }
+  else if ('discard' in d) {
+    const typed = [...edited].map(id => [id, form[id]]);
+    for (const [id] of typed) delete form[id];
+    edited.clear(); draw();
+    say('Changes discarded', () => { for (const [id, value] of typed) { form[id] = value; edited.add(id); } draw(); });
+  }
   else if (d.forget) { const [name, about] = KEYS[d.forget]; if (await sure(`Delete the ${name}?`, about, 'Delete', 'danger')) saveSettings({[d.forget]: ''}); }
   else if ('askserver' in d) { if (await run({tool: 'server'})) openLog(); }
 });
@@ -1731,6 +1673,7 @@ document.addEventListener('submit', async event => {
   else if (f.id === 'research') loadMatches(match.folders, match.library);
   else if (f.id === 'settings') {
     const values = options('set');
+    if (!values.library?.trim()) { location.hash = '#settings'; return fail('Enter the library folder.'); } // Its field may be on another tab.
     for (const name of Object.keys(values)) if (isKey(name) && !values[name]) delete values[name]; // Empty: keep the saved one.
     saveSettings(values);
   }
@@ -1778,7 +1721,7 @@ document.addEventListener('input', event => {
   if (input.id === 'tag-song') { drawTags(Number(input.value)); return $('tag-song').focus(); }
   form[input.id] = input.type === 'checkbox' ? input.checked : input.value;
   if (input.id.startsWith('set-') && !edited.has(input.id)) { edited.add(input.id); draw(); }
-  if (['group', 'which', 'kind'].includes(input.id)) { input.blur(); draw(); $(input.id).focus(); }
+  if (['group', 'which', 'kind', 'set-server'].includes(input.id)) { input.blur(); draw(); $(input.id).focus(); }
   else if (['find', 'inbox'].includes(input.id)) { clearTimeout(typing); if (!event.isComposing) typing = setTimeout(draw, 120); }
   // These two exclude each other.
   else if (input.checked && ['check-fast', 'check-unchecked'].includes(input.id)) { const other = input.id === 'check-fast' ? 'check-unchecked' : 'check-fast'; form[other] = false; if ($(other)) $(other).checked = false; }
@@ -1806,6 +1749,7 @@ document.addEventListener('keydown', event => {
   if (step) { event.preventDefault(); $('audio').currentTime = Math.max(0, $('audio').currentTime + step); }
 });
 $('log').addEventListener('close', () => { oldLog = null; drawJob(job); });
+new ResizeObserver(() => document.documentElement.style.setProperty('--below', `${$('side').offsetHeight}px`)).observe($('side')); // On a phone, "Save" stays above it.
 setInterval(look, 5000);
 setInterval(() => { if (state?.automatic && !document.hidden && !busy()) load(); }, 60000); // The timer imports without this page.
 // Until the library is there: the page in its shape, so that nothing jumps.
