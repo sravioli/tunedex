@@ -57,11 +57,9 @@ specs/003-discover/
 ├── plan.md              # This file
 ├── research.md          # Decisions, with what was measured
 ├── data-model.md        # What is stored, and what the commands and the page get
-├── quickstart.md        # How to check that it works
-├── contracts/
-│   ├── commands.md      # The commands and their records
-│   └── page.md          # The requests of the page
-└── tasks.md             # From /speckit-tasks
+└── contracts/
+    ├── commands.md      # The commands and their records
+    └── page.md          # The requests of the page
 ```
 
 ### Source Code (repository root)
@@ -89,7 +87,7 @@ tests/
 ├── test_discover.py     # New: the look, the ranking, the hidden ones, previews, the commands
 ├── test_page.py         # The requests of the page
 └── test_accessibility.py  # The new parts of the page in Node
-README.md, CHANGELOG.md, UI-LEDGER.md, specs/001-cli-engine/contracts/records.md
+README.md, CHANGELOG.md, specs/001-cli-engine/contracts/records.md
 ```
 
 **Structure Decision**: the present flat package stays, with one new module. `discography.py` has 977 lines and is about one artist and its

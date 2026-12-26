@@ -185,7 +185,7 @@ def test_a_music_server_that_is_off_is_only_a_note(run, place):
 
 
 def test_an_import_with_a_music_server_that_is_off(place):
-    """Row 9 of quickstart.md, as a real process."""
+    """As a real process."""
     config.save_user_settings({"server": "mpd", "server_url": "127.0.0.1:9", "server_key": KEY})
     noise(place.tmp / "in/New/1.flac", title="Three", track=1, album="New")
     done = subprocess.run([*ui.GROOVEDEX, "import", str(place.tmp / "in"), "--as-is", "--no-lyrics", "--no-check", "--json"],

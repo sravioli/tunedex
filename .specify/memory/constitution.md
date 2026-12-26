@@ -87,7 +87,7 @@ Rationale: a missing lyric or song is easy to see and to fix. A wrong one stays 
 - Bug fixes and small changes go straight to code and tests, without a spec.
 - Work is committed straight to `main`, without feature branches and without attribution trailers.
 - The README MUST stay a short overview, and `docs/` MUST hold the detail. Both MUST describe the current
-  behavior. `UI-LEDGER.md` MUST list where the page differs from its mockups.
+  behavior.
 
 ## Governance
 
@@ -100,4 +100,4 @@ Rationale: a missing lyric or song is easy to see and to fix. A wrong one stays 
 - Versions follow semantic versioning: MAJOR for a principle removed or redefined, MINOR for a new
   principle or section or materially wider rules, PATCH for clarifications.
 
-**Version**: 1.1.1 | **Ratified**: 2026-12-24 | **Last Amended**: 2026-12-25
+**Version**: 1.1.2 | **Ratified**: 2026-12-24 | **Last Amended**: 2026-12-26

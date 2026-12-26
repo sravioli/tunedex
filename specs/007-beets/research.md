@@ -13,7 +13,7 @@ Tried on 2026-12-25 with beets 2.15.0 in a throwaway library, unless it says oth
    Check the names first against the known ones, and offer the nearest (`difflib`). Text without `field:`, a comma or a sort sign stays in the browser as today.
 5. **Rules in the playlist file.** *Decision*: a line `#TUNEDEX:rule QUERY` in the M3U8 beside `#TUNEDEX:smart`. *Why*: no new record; "delete the file to end it" stays true; the phone copy leaves such lines out already. *Else*: a record of rules: two truths.
 6. **Playlists that follow.** Playlists from Spotify have no mark of ours, so groovedex cannot tell them from the person's. *Decision*: change only lines that name a file which groovedex has just moved, in every playlist of the library folder. Never remove a line, except in smart ones.
-   This differs from the first text in `BUGS.md`, as a removal can be undone. *Else*: beets' `playlist` plugin: it leaves `#EXTINF` lines behind, and does not see changes without beets.
+   This differs from the first text about this fault, as a removal can be undone. *Else*: beets' `playlist` plugin: it leaves `#EXTINF` lines behind, and does not see changes without beets.
 7. **Reasons of a match.** `Distance.items()` gives each reason with its share, `distance.tracks` those of each song. Reasons and shares go into the record as they are; the page has the words.
 8. **Facts from the folder.** Labels and catalogue numbers in *tags* of downloads are often wrong (`config.py`). *Decision*: name of the folder and small text files only, and only to order releases whose scores are within 2 points. Not in `make_config`, so imports cannot change.
    `prefer_country` and `prefer_original` work there too, not through `match.preferred`, which would move scores near the limit of 90%.

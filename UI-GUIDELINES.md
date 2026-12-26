@@ -99,5 +99,4 @@ be read" and "Try again", not an error code alone. A heading has a capital only 
    check the names of buttons, contrast, missing icons, the focus and redraws. They do not see how the page looks.
 2. Look at the page yourself: dark and light, at 1440, 850 and 390 px, with reduced motion, in Chromium and Firefox. Do
    not use your real library: groovedex may start tasks by itself.
-3. If the page now differs from its mockup, add a line to [UI-LEDGER.md](UI-LEDGER.md).
-4. If you changed what a person can do, update [docs/page.md](docs/page.md).
+3. If you changed what a person can do, update [docs/page.md](docs/page.md).

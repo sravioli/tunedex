@@ -60,11 +60,9 @@ specs/001-cli-engine/
 ├── plan.md              # This file
 ├── research.md          # Decisions and what was tried
 ├── data-model.md        # Records and other data
-├── quickstart.md        # How to check that it works
-├── contracts/
-│   ├── commands.md      # Every old command and option, with its new form
-│   └── records.md       # The output of --json
-└── tasks.md             # From /speckit-tasks
+└── contracts/
+    ├── commands.md      # Every old command and option, with its new form
+    └── records.md       # The output of --json
 ```
 
 ### Source Code (repository root)

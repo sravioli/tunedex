@@ -42,7 +42,7 @@ src/groovedex/page/page.js     # The player with a list and with two files, "Pla
 src/groovedex/page/index.html  # The switch, the quality, two icons
 src/groovedex/page/page.css
 tests/test_page.py, tests/test_accessibility.py
-README.md, CHANGELOG.md, UI-LEDGER.md
+README.md, CHANGELOG.md
 ```
 
 ## Design

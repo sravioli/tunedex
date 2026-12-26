@@ -8,7 +8,7 @@
 
 **Input**: "add the fault to a bugs.md file, then /speckit-plan all the features. everything that you said except the 'not worth it'"
 
-The list with the reasons is [BEETS.md](../BEETS.md). In: "Worth doing" and "Nice to have", and the fault in [BUGS.md](../BUGS.md). Out: "Not" and "Only for another library".
+The list with the reasons is [BEETS.md](../BEETS.md). In: "Worth doing" and "Nice to have", and one known fault. Out: "Not" and "Only for another library".
 
 Nine stories, in the order of the work. Each one is complete without those after it, so the work can end after any of them.
 

@@ -146,4 +146,3 @@ With the player you can check songs by ear. The space bar plays and pauses.
 The page has no build step. Its look comes from [Basecoat](https://github.com/hunvreus/basecoat), with
 [Lucide](https://lucide.dev) icons and the [Geist](https://github.com/vercel/geist-font) font. The icons are in
 `src/groovedex/page/index.html`. The other files are in `src/groovedex/page/vendor`, with the licenses of all three.
-[UI-LEDGER.md](../UI-LEDGER.md) lists where the page differs from its mockups.

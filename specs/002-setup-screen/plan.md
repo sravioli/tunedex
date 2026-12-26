@@ -54,10 +54,8 @@ specs/002-setup-screen/
 ├── plan.md              # This file
 ├── research.md          # Decisions
 ├── data-model.md        # What the page gets
-├── quickstart.md        # How to check that it works
-├── contracts/
-│   └── page.md          # The requests of the screen
-└── tasks.md             # From /speckit-tasks
+└── contracts/
+    └── page.md          # The requests of the screen
 ```
 
 ### Source Code (repository root)
@@ -75,7 +73,7 @@ tests/
 ├── test_config.py       # Its wrong values become a list that test_page.py uses too
 ├── test_page.py         # Start, state, refusals, saving, the check of slskd
 └── test_accessibility.py  # The names of the buttons, the screen in Node
-README.md, CHANGELOG.md, UI-LEDGER.md
+README.md, CHANGELOG.md
 ```
 
 **Structure Decision**: the present flat package stays, without a new module.

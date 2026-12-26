@@ -52,14 +52,11 @@ Problems found on 2026-12-24, with the fix for each.
 - **A new album while MusicBrainz is off**: the automatic import tries it again only after a day, as one without a match.
 - **slskd-api** (a package) instead of our own slskd client: check first that it has the batch downloads we use.
 - **A type checker**: try `ty` or mypy once and see what it finds.
-- **Before publishing the repository**: a license, no real album covers in `mockups/covers`, no paths of
-  this computer in the README, and CI.
 
 ## Decided against, for now
 
 - **A rewrite in Rust**: beets is the engine, and it is Python. Little speed to gain.
 - **A web framework for the page**: the present server does its job.
-- **CI, pre-commit and a coverage limit**: one person and no remote repository. The tests run before each commit.
 - **A repository of its own for the download checker**: groovedex and `slsk` share a folder, not code. `slsk` decides
   what is safe to open, inside a container without network. groovedex decides what is good enough for the library, for
   files from any source. Only `cutoff_hz` is in both, about 25 lines. Look at this again if a third program needs
